@@ -44,6 +44,12 @@ PazuA、隔离 MySQL 8，63302「銀ダルマ」用 Lv1 弁丸实测。第一次
 
 阶梯按 `StepUpGacha.GetCommunicaParam`（0x589528–0x589574）及 NetworkManager（0x6D0BAC–0x6D0E34）核对选中组和实际组。0x588DE0、0x58A09C 会自行显示 step+1，numRare 是每次抽取数，非星级。getResultItem（0x58A674）和 getItem（0x58613C）会读首项。票券与免费订单共用实际步数和同一项赠品。事务同时写入武将、步数、道具与赠品回执，防止黑幕和重复发放。三步钥匙是用户指定的本服规则。B87key2、B87key3、B87key1 验证循环，B87sen11all、B87rareall 验证两种十连。
 
+### 阶梯选择、箱抽补充与日期
+
+- 选择页不要求开放多个组。0x58FE20 用 `real_gacha_id` 生成网页参数，0x58FE44 记下当前组号。关页后 0x592518 查询 `request_get_select_stepup_gacha`，没有额外请求字段。原包 0x58EF0C–0x58EF14 收到相同组号或 0 时保持当前画面。网页一次列出三步赠品，三把钥匙必须都有对应道具和名称。缺一时，面板、选择页、回读、建单及抽取都按未开放处理。A104closed、A104refresh 验证关页和回本阵正常。
+- `MyPageGachaTop.EGachaId.BOX` 为 32，`BOX_N` 为 999996。`GACHA_TYPE.FRIEND` 的 1 只用于 `request_friend_gacha`，不允许在 `request_campaign_gacha` 中使用它抽箱或扣幻玉。实测 32 抽一人，箱子仍有余量即可补充。补充请求只多带字符串 `vc="63000"`，回包字段是 `numRemain_`。补充不改变持有数。原包消息 300–302 和按钮使用「魂箱」「魂ガチャ」，[原服活动报道](https://www.gamer.ne.jp/news/201604280033/)也有相关活动。普通箱抽显示「魂×0」取代 0x57AA08–0x57AA30 的空名占位，零消耗沿用本服设定。
+- `CPanelBase.SetData` 0x56DD38–0x56DE48 要求两个日期均为正数才改写场景文字。强敌幻玉、普通幻玉和箱抽共用的面板会保留示例年份 2020。起止时间缺项按本服已有阶梯池的 UTC 周四零时边界显示，配置日期优先。只影响显示，不按周清箱、重置步数或改变开放期。A103period 和 A104normal 见 2026/12/24 至 12/31。限定友情还需通过 `CFriendPanel.checkCampaign`（0x574424，折扣、计时或 lunch）才显示日期，A104other 按原价时不显示。
+
 ### 名单依据与实测
 
 - [玩家 2024 年记录](https://note.com/4ramak1/n/nafc99a29647f)列出阶梯武将。按资料名、星级与实际模型交叉确认 7239（模型 7264）、8800、9171、9491、9495–9497、9547，含妖滅の刃三形态。这份记录还列出战国问卷 2023 的真氷・東郷平八郎（8900）。

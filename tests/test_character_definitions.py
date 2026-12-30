@@ -965,8 +965,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         payload = {**self.payload("user"), "select_chara_no": 2}
         replay = service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
-        self.assertEqual(replay["firstTeamList"], [0])
-        self.assertEqual(replay["stockCharaList"][0]["char_id"], 89)
+        self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
+        self.assertEqual([slot["char_id"] for slot in replay["stockCharaList"]], [89, -1, -1, -1, -1])
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
         self.assertEqual(database.player.starter_selection(self.db, "user"), 0)
         payload["select_chara_no"] = True
@@ -1054,7 +1054,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 400, {"error": "invalid request"})
         for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 2)),
                                (service.ADV_PART_PATH, ("start_event_id", 23)),
-                               (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [0]))):
+                               (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [0, 1, 2, 3, 4]))):
             handler = request(path, {**payload, "select_chara_no": 1}, self.tutorials)
             handler.send_response.assert_called_once_with(200)
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()

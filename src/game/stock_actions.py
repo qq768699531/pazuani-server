@@ -9,6 +9,8 @@ import database.activities
 from game import grace, shop_catalog, shop_limits, wallet
 
 STORAGE_LIMIT = 100
+# MyPageCharaCostumeListResponse carries a count, not a UserItemType ID.
+COSTUME_TICKET = "costume_change_ticket"
 
 
 def costume_models(row):
@@ -70,12 +72,13 @@ def handle(db, user, action, payload, catalog):
             raise LookupError("unknown costume target")
         with database.character.character_inventory_transaction(db, snapshot=True) as tx:
             unit = tx.synthesis_character(user, key, serial)
+            tickets = database.activities.Activities(tx.definition_connection()).value(user, COSTUME_TICKET)
         if not unit:
             raise LookupError("unknown costume target")
         # Only the configured costume is selectable alongside the base model.
         models = costume_models(catalog[key])
         return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
-                "costume_change_price": 0, "costume_change_ticket": 0}
+                "costume_change_price": 0, "costume_change_ticket": tickets}
     if not isinstance(payload.get("chara_list"), str):
         raise ValueError("expected serialized character list")
     rows = json.loads(payload["chara_list"])

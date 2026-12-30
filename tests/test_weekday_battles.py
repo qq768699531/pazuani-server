@@ -91,7 +91,12 @@ class WeekdayTests(SignedRequestCase):
         clock.return_value = MONDAY + 8 * 86400
         active = self.post("request_syn_cam")
         self.assertEqual(active, dict(enableFlag=True, rate=0.5, last_second=172800))
-        self.assertEqual(self.post("request_mypage_chara")["synCamData"], active)
+        page = self.post("request_mypage_chara")
+        self.assertEqual(page["synCamData"], active)
+        # MyPageCharaWork.RequestStockChara refreshes only stock and count.
+        refresh = self.post("request_mypage_chara_stockchara")
+        self.assertEqual(refresh, {"stockCharaList": page["stockCharaList"]})
+        self.assertEqual(self.post("request_num_stock_chara")["num"], len(refresh["stockCharaList"]))
         # The sale halves the bill. Big success multiplies the new exp only.
         for roll, bonus, xp, fee in ((99, 0, 150, 50), (0, 1, 375, 100)):
             self.post("request_battleSeq", area_id=2001, cam_mode=False, help_user_id=-1)

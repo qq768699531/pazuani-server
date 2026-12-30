@@ -62,12 +62,16 @@ def _draw_parameters(self, user_id):
         if kind:
             config = configs[kind]
             panel = data["box"]
-            panel.update(title=config.title, txt=config.description,
-                         start_date=config.starts_at or 0, end_date=config.ends_at or 0)
+            # CMyPageGachaPageFriend.gachaTopIn (0x5772F0) binds the
+            # shared panel without hiding its date label, even on re-entry.
+            panel.update(title=config.title, txt=config.description, **game_views.visible_period(config, now))
             # v63000 的 boxMode 控制自动按钮，boxReset 控制同一位置的补充按钮。
             if kind == "box":
                 box, _ = gacha.box_pool(tx, catalog, user_id)
-                panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)), nowCost=0, defCost=0,
+                # gachaTopIn_box (0x57AA08–0x57AA30) renders an empty
+                # medalName as "-----". The client's 魂箱 costs zero here.
+                panel.update(boxMode=0, boxReset=1, medalName="魂", numRemain=min(10, len(box)),
+                             nowCost=0, defCost=0,
                              numExec=int(bool(box) and not gacha.stock_blocked(tx, user_id)),
                              soldOut=int(not box))
             else:

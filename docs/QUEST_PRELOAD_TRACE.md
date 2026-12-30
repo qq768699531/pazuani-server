@@ -2,6 +2,21 @@
 
 核对项目提供的 Android 6.3.0 arm64 `libil2cpp.so`、同版 `dump.cs` 的 SystemIO 与 QuestMapWork。下列数字为 RVA。[Unity 的异步建包说明](https://docs.unity3d.com/ru/current/ScriptReference/AssetBundle.LoadFromMemoryAsync.html)与[卸载说明](https://docs.unity3d.com/ja/current/ScriptReference/AssetBundle.Unload.html)用于核对 API 语义，具体分支来自原包。
 
+## 2026-12-30 原版建图逻辑复验
+
+在项目专用 PazuA 还原 `clean19`，安装包与既有 `MobageSDK-startup-fix.apk` 的 SHA-256 相同。登录桥接和接口地址用于隔离验证。解包后整个 ARM64 `libil2cpp.so` 与用户提供的原包逐字节相同，SHA-256 为 `b2e1d02cbf15316012ac8569f7a034b02e65fec3f8111f676af57b3e98ccb1cb`。本次未安装或修改 APK。独立 MySQL 8 核对 7547 条资料无身份差异，使用已完成教学的测试档。教程清单 43 行，正式资源清单 74 行。
+
+| 阶段 | 原包和隔离服记录 |
+| --- | --- |
+| 标题至本阵 | `request_exec_asset_update` 传回 `val01=0, val02=0`，本阵和进入探索前的 `request_mypage` 均返回 `quest_id=1`。 |
+| 首次点探索 | `request_quest_init` 仅返回 `map_id=1`、`is_outside_period=false`，与 `QuestInitParam` 的 int 和 bool 一致。`QuestMap/map_001.assetbundle` 实际 GET 一次，HTTP 200。 |
+| 助战选择前 | 同一进程 6737 的 Unity 日志在设备时间 1798613603.431 报 `OneTimeInitMap.MoveNext` 空引用，1798613603.452 才报 `CreateFromMemory is successe`。两条记录相差 21 毫秒。此时尚未关闭助战说明窗。 |
+| 确认出战 | 关闭说明、选择无助战并确认后才发 `request_quest`。服务端两次探索请求间隔约 73 秒。后一次返回 `QuestParam` 定义的全部 14 个顶层字段，活动号与地图号均为 1，起点为 (36,101)。仍然黑屏。 |
+
+日志时差按各自时钟计算，快照中的设备时间与服务器不同步。证据位于 `artifacts/duo19` 下的 `server105d.log`、`quest105-trace.log`、A105pre、A105after、A105direct 和 A105held。结束后已恢复实测前的项目快照。
+
+这排除了最后一份 `request_quest` 回包缺少顶层字段引起**首次取图空引用**的假设。后续回包不能重启已经退出的建图协程。`MyPageQuestInit.update` 在 0x60E988 读取开放状态，正常与战斗返回分支最终在 0x60EA58 读取地图号，在 0x60EA7C 发起初始化。`MyPageDirector.update` 在 0x5C9530 和 0x5C9CA0 读取的全局活动号用于守卫伤害及战败上报。静态调用中 `GetQuestMapLocalFilePath` 只由 0x73818C 引用，`RequestLoadQuestMap` 只由 0x70BC94 引用。未发现更早、可由服务端触发的入内存路径。没有据此排除未解析的动态调用，也没有将首次黑屏列为修复完成。
+
 ## 启动参数与清单
 
 `INetExecAssetListUpdate` 发送 ver_code、dl_status、type_device。回包中 val01 是数据更新标志，val02 是文本更新标志。0x6C80DC–0x6C80E4 判断 val01 是否非零。0x70C364–0x70C38C 保存结果，强制下载另行覆盖。0x70C404 在标志为零时跳过 RequestDownLoad，0x70C454–0x70C460 仍单独传递强制下载标志。0x6FFCDC–0x6FFD40 遍历清单各类别，根据第三列的资源类型选择下载分支。类别号不会触发地图建格。

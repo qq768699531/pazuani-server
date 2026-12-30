@@ -2,7 +2,7 @@
 import tempfile
 import unittest
 
-from database import admin_player, gacha as pools, player
+from database import activities, admin_player, gacha as pools, player
 from game import account_handler, gacha
 from tests import test_news_route
 from tests.mysql_instance import test_db
@@ -84,3 +84,11 @@ class DrawPages(unittest.TestCase):
             account_handler.AccountHandler.do_GET(handler)
             self.assertEqual(handler.respond.call_args.args[0], status)
             handler.send_response.assert_not_called()
+
+    def test_step_selector_does_not_render_a_partial_bonus_table(self):
+        with activities.transaction(self.db) as tx:
+            tx.definition_connection().execute("DELETE FROM item_master WHERE item_id=27")
+        panel = self.page("select_stepup_gacha_page")
+        self.assertIn("開催されていません", panel)
+        self.assertNotIn("ダルマの鍵", panel)
+        self.assertIn("強敵幻玉", self.page("box_gacha_index"))

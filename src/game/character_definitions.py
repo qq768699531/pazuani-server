@@ -7,7 +7,7 @@ import math
 from game import character_growth
 from game.character_sources import research_data
 from database import definitions as definition_database
-from game.character_collection import is_artwork_only
+from game.character_collection import has_description, is_artwork_only
 from game import skill_definitions
 from game import puzzle_rules
 
@@ -220,6 +220,7 @@ def new_instance(catalog, character_id, serial_no, defaults):
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
+    param["has_description"] = has_description(catalog[character_id])
     param.update(character_growth.player_rates(param))
     awake = copy.deepcopy(catalog[character_id]["awake_param"])
     project_awake_model(awake, catalog[character_id])

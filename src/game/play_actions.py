@@ -4,7 +4,7 @@ from game import character_synthesis
 from game import character_growth
 from game import stock_actions
 
-from game import character_evolution, character_definitions
+from game import character_collection, character_evolution, character_definitions
 from game import character_inventory
 from game import puzzle_rules
 import database.activities
@@ -128,13 +128,27 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]
-        if model and model not in stock_actions.costume_models(row):
-            raise LookupError("unknown costume")
-        if action == "costume_change_bill":
-            if model != row.get("costume_model_id") or model == unit.get("costume_change_id"):
+        if model:
+            # UpdateCostumeChangeButton (0x662778–0x6627D8) excludes both
+            # the current appearance and the one shown without a costume.
+            awake = unit["awake_param"].copy()
+            character_definitions.project_awake_model(awake, row)
+            natural = awake["awake_model_id"] if awake["awake_model_id"] > 1 else row["model_id"]
+            if model not in stock_actions.costume_models(row) or model == natural:
                 raise LookupError("no changeable appearance")
+            if model == unit.get("costume_change_id"):
+                if action == "costume_change":
+                    return {}  # The client can resend the same ticket request.
+                raise LookupError("appearance already set")
             if preview:
                 return char, serial, model - 1
+            # 0x6602CC sends the ticket request only for a positive balance.
+            # With zero tickets the client uses the separate billing receipt.
+            if action == "costume_change":
+                tickets = tx.value(user, stock_actions.COSTUME_TICKET)
+                if tickets < 1:
+                    raise LookupError("missing costume change ticket")
+                tx.put(user, stock_actions.COSTUME_TICKET, tickets - 1)
         unit["costume_change_id"] = model
     inv.synthesis_update_character(user, char, serial, unit)
     return {}
@@ -174,7 +188,8 @@ def handle(db, user, action, data, catalog, *, resources=None):
             row = catalog[number(data, "em_id")]
             if row.get("resource_only"):
                 raise LookupError("unknown character")
-            return {**row["param"], **character_growth.player_rates(row["param"])}
+            return {**row["param"], **character_growth.player_rates(row["param"]),
+                    "has_description": character_collection.has_description(row)}
         if action == "syn_cam":
             return character_synthesis.campaign(tx, user)
         raise LookupError("unknown action")

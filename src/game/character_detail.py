@@ -97,12 +97,12 @@ def public_detail(payload, catalog, *, want_status):
     param = row.get("param")
     if not isinstance(param, dict) or param.get("em_id") != key:
         raise LookupError("character identity unavailable")
-    text = row.get("description")
-    available = param.get("has_description") is True and isinstance(text, str) and bool(text.strip())
+    available = character_collection.has_description(row)
     if not want_status:
         if not available:
             raise LookupError("character description unavailable")
-        return description(payload, {key: {"description": {"name": param["em_name"], "description": text}}})
+        return description(payload, {key: {"description": {"name": param["em_name"],
+                                                          "description": row["description"]}}})
 
     fields = {field: param.get(field) for field in STATUS_FIELDS}
     fields["has_description"] = available

@@ -23,7 +23,7 @@ MAX_INVENTORY = character_inventory.MAX_INT
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为项目规则。
 CAMPAIGN = {
-    1: ("box", 1), 32: ("box", 1), 999996: ("box", 10),
+    32: ("box", 1), 999996: ("box", 10),
     16: ("gold", 1), 999999: ("gold", 10),
     17: ("silver", 1), 999998: ("silver", 10),
     24: ("black", 1), 999997: ("black", 10), 25: ("wonder", 1),
@@ -300,6 +300,13 @@ def _boss_pool(configuration, catalog, target, now):
 
 def configured_pool(tx, catalog, kind):
     """项目规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
+    if database.gacha.is_step(kind):
+        # The selector lists the entire three-step cycle. Advertising a
+        # partial cycle also lets an old panel spend a ticket on step one.
+        items = database.gift_store.items(tx.definition_connection())
+        if any(key not in items or items[key][0] != key or not items[key][1].strip()
+               for key in STEP_KEYS):
+            return [], {}
     return _eligible_pool(tx.draw_weights(kind), catalog, kind)
 
 

@@ -139,6 +139,7 @@ class RaidTests(SignedRequestCase):
         self.post("request_approval_friend", "2", tgt_id=1)
         target = self.target()
         self.post("request_bigboss_help", uid=target["uid"])
+        self.give_costume_tickets("2")
         self.post("request_costume_change", "2", em_id=5, serial_no=0, costume_change_id=8)
         self.post("request_bigboss_battleSeq", "2", **target, use_bp=1, helper_id=-1)
         self.post("request_bigboss_result", "2", damage=250, medal_boost_rate=1)

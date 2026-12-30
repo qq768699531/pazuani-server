@@ -78,6 +78,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         target = dict(em_id=key, serial_no=0)
         options = self.post("request_chara_costume_list", **target, awake=0)
         self.assertEqual(options["modelIdList"], [5378, 305378])
+        self.give_costume_tickets()
         self.post("request_costume_change", **target, costume_change_id=305378)
         cards = self.post("request_stock")["stock_array"]
         card, = [row for row in cards if row["char_id"] == key]
@@ -104,6 +105,7 @@ class AccountAndInventoryTests(SignedRequestCase):
             character_inventory.grant(self.db, "1", character_definitions.stock_character(seed, key, db=self.db))
             options = self.post("request_chara_costume_list", em_id=key, serial_no=0, awake=0)
             self.assertEqual(options["modelIdList"], [key - 1, 309303])
+        self.give_costume_tickets()
         self.post("request_costume_change", em_id=9303, serial_no=0, costume_change_id=309303)
         cards = {(u["char_id"], u["serial_no"]): u for u in self.post("request_stock")["stock_array"]}
         for key, _, model in cases:
@@ -119,12 +121,25 @@ class AccountAndInventoryTests(SignedRequestCase):
         def options():
             return self.post("request_chara_costume_list", **target, awake=0)
         self.assertEqual(options()["modelIdList"], [16, 300016])
+        change = dict(**target, costume_change_id=300016)
+        self.assertEqual(options()["costume_change_ticket"], 0)
+        self.post("request_costume_change", **change, expected=400)
+        self.assertEqual(options()["costume_change_id"], -1)
+        self.give_costume_tickets(count=2)
+        self.assertEqual(options()["costume_change_ticket"], 2)
+        self.post("request_costume_change", **target, costume_change_id=16, expected=400)
         self.post("request_costume_change", **target, costume_change_id=26, expected=400)
         self.post("request_costume_change", em_id=73, serial_no=0, costume_change_id=27, expected=400)
-        self.post("request_costume_change", **target, costume_change_id=300016)
+        self.assertEqual(options()["costume_change_ticket"], 2)
+        self.post("request_costume_change", **change)
+        self.post("request_costume_change", **change, session_id="retry")
         self.assertEqual(options()["costume_change_id"], 300016)
+        self.assertEqual(options()["costume_change_ticket"], 1)
         self.post("request_costume_change_cancel", **target)
         self.assertEqual(options()["costume_change_id"], -1)
+        self.assertEqual(options()["costume_change_ticket"], 1)
+        self.post("request_costume_change", **change)
+        self.assertEqual(options()["costume_change_ticket"], 0)
 
     def test_grace_synthesis_flag_does_not_turn_an_ordinary_card_into_a_fox(self):
         unit = self.post("request_stock")["stock_array"][0]

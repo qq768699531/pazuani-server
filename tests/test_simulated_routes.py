@@ -52,6 +52,10 @@ class SignedRequestCase(unittest.TestCase):
             raids.give_item(tx, user, 10, 1)
         self.post("request_use_item", user, item_id=10, num=1)
 
+    def give_costume_tickets(self, user="1", count=1):
+        with database.activities.transaction(self.db) as tx:
+            tx.put(user, "costume_change_ticket", count)
+
     def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
@@ -161,6 +165,31 @@ class PublishedRoutesTests(SignedRequestCase):
             for key in (41, 300001, 999):
                 for action in ("request_chara_description", "request_chara_status"):
                     self.post(action, em_id=key, http=404)
+        self.assertEqual(database.character.collection_state(self.db, "1"), state)
+
+    def test_description_button_tracks_available_text_for_owned_character(self):
+        # The actual detail window reads the inventory / collection flag
+        # before it can send request_chara_description.
+        self.placeholder_defaults = False
+        row = self.catalog[41]
+        row["param"]["has_description"] = True
+        state = database.character.collection_state(self.db, "1")
+
+        def buttons():
+            page = self.post("request_mypage_chara_stockchara")["stockCharaList"][0]["param"]
+            stock = self.post("request_stock")["stock_array"][0]["param"]
+            book = self.post("request_dukan")["chara_array"][0]["param"]
+            direct = self.post("request_CharaParameter", em_id=41)
+            return [r["has_description"] for r in (page, stock, book, direct)]
+
+        self.assertEqual(buttons(), [False] * 4)
+        row["description"] = "テスト用の説明"
+        self.assertEqual(buttons(), [True] * 4)
+        self.assertEqual(self.post("request_chara_description", em_id=41),
+                         {"name": row["name"], "description": row["description"]})
+        row["description"] = "  "
+        self.assertEqual(buttons(), [False] * 4)
+        self.post("request_chara_description", em_id=41, http=404)
         self.assertEqual(database.character.collection_state(self.db, "1"), state)
 
     def test_access_policy(self):
@@ -732,6 +761,7 @@ class SimulationTests(SignedRequestCase):
     def test_costume_list_change_and_cancel_use_wire_indices(self):
         from game.admin import atlas
 
+        self.give_costume_tickets()
         self.catalog[41]["costume_model_id"] = 300017
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
@@ -771,9 +801,9 @@ class SimulationTests(SignedRequestCase):
         self.post("request_chara_description", em_id=73, http=404)
         check_collection({41}, {41})
         with mock.patch.object(gacha.random, "sample", return_value=[41, 89, 73]):
-            result = self.post("request_campaign_gacha", gacha_id=1, local_request_id="campaign")
+            result = self.post("request_campaign_gacha", gacha_id=32, local_request_id="campaign")
         self.assertEqual(result["first_flag"], [1])
-        self.assertEqual(result, self.post("request_campaign_gacha", gacha_id=1, local_request_id="campaign"))
+        self.assertEqual(result, self.post("request_campaign_gacha", gacha_id=32, local_request_id="campaign"))
         unit = {"chara_id": 73, "serial_no": 0}
         rows = json.dumps([unit])
         self.post("request_update_newflag_user_stock", chara_list=rows, isStorageRoom=False)
@@ -1125,6 +1155,12 @@ class SimulationTests(SignedRequestCase):
     def test_zero_limit_disables_free_friend_draw_but_box_cost_stays_zero(self):
         self.enable_tab("friend", 41)
         self.enable_tab("box", 89)
+        # GACHA_TYPE.FRIEND is sent to request_friend_gacha. It must not
+        # select EGachaId.BOX on the campaign endpoint.
+        before = self.post("request_num_stock_chara")
+        self.post("request_campaign_gacha", gacha_id=1, expected=400)
+        self.assertEqual(self.post("request_num_stock_chara"), before)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 1)
         self.set_daily_free("friend", 0)
         with self.assertRaises(ValueError):
             self.set_daily_free("box", 1)
@@ -1165,6 +1201,28 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(result["first_flag"], [1] + [0] * 9)
         self.assertIsNone(result["daruma_type"])
         self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
+
+    def test_visible_normal_draw_periods_replace_the_prefab_dates_without_resetting_the_box(self):
+        from database import admin_player
+
+        fixtures.open_pool(self.db, "box", self.catalog)
+        fixtures.open_pool(self.db, "limited_friend", self.catalog)
+        edge = 3000 * 604800
+        with mock.patch("game.server_clock.unix_seconds", return_value=edge - 1) as clock:
+            panels = self.post("request_gacha_param2")
+            for key in ("box", "friend"):
+                self.assertEqual((panels[key]["start_date"], panels[key]["end_date"]), (edge - 604800, edge))
+            self.post("request_campaign_gacha", gacha_id=32)
+            clock.return_value = edge
+            box = self.post("request_gacha_param2")["box"]
+            self.assertEqual((box["start_date"], box["end_date"], box["numRemain"]), (edge, edge + 604800, 2))
+            current = admin_player.gacha_config(self.db, "box")
+            admin_player.update_gacha_config(self.db, dict(starts_at=edge - 60, ends_at=edge + 120),
+                                             current["revision"], "box")
+            box = self.post("request_gacha_param2")["box"]
+            self.assertEqual((box["start_date"], box["end_date"]), (edge - 60, edge + 120))
+            clock.return_value = edge + 120
+            self.post("request_box_gacha_reset", vc="63000", expected=400)
 
     def test_shared_panel_switch_requires_current_confirmation(self):
         from database import admin_player
@@ -1395,14 +1453,14 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(panel["box"]["title"], "Box")
         self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 0)
         self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1, expected=400)
-        self.post("request_campaign_gacha", gacha_id=1)
+        self.post("request_campaign_gacha", gacha_id=32)
         schedule("stepup", ends_at=None, enabled=True)
         schedule("box", ends_at=1)
         panel = self.post("request_gacha_param2")
         self.assertEqual(panel["stepup"][0]["title"], "Step")
         self.assertEqual(panel["box"]["boxMode"], 0)
         self.post("request_box_gacha_reset", vc="63000", expected=400)
-        self.post("request_campaign_gacha", gacha_id=1, expected=400)
+        self.post("request_campaign_gacha", gacha_id=32, expected=400)
         schedule("boss", enabled=False)
         self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
@@ -1436,12 +1494,12 @@ class SimulationTests(SignedRequestCase):
         self.post("request_boss_gacha", chara_id=73, expected=400)
         self.assertEqual(self.post("request_boss_gacha", chara_id=89)["get_chara"]["char_id"], 89)
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 2)
-        first = self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
+        first = self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"]
         configure("box", [73], 1)
-        second = self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
+        second = self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"]
         self.assertEqual({first, second}, {41, 89})
         self.assertEqual(self.post("request_box_gacha_reset", vc="63000")["numRemain_"], 1)
-        self.assertEqual(self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"], 73)
+        self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 73)
         self.catalog[73]["param"]["rarity_id"] = 3
         self.catalog[89]["param"]["rarity_id"] = 4
         fixtures.publish_rarities(self.db, self.catalog)
@@ -1791,9 +1849,11 @@ class SimulationTests(SignedRequestCase):
         self.post("request_grace_equip", chara_id=41, chara_serial_no=0, grace_id_array="[]")
         self.post("request_grace_hoju_synthesis", chara_id=41, chara_serial_no=0, grace_id_array="[1]",
                   fox_chara_id1=41, fox_chara_serial_no1=0, fox_chara_id2=73, fox_chara_serial_no2=0, expected=400)
-        args = dict(em_id=41, serial_no=0, costume_change_id=16)
+        self.give_costume_tickets()
+        self.catalog[41]["costume_model_id"] = 300017
+        args = dict(em_id=41, serial_no=0, costume_change_id=300016)
         self.post("request_costume_change", **args)
-        self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], 16)
+        self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], 300016)
         self.post("request_costume_change_cancel", em_id=41, serial_no=0)
         self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], -1)
         for mode in ("bill", "bill_apply", "bill_unity"):
@@ -1839,11 +1899,20 @@ class SimulationTests(SignedRequestCase):
         fixtures.open_pool(self.db, "box", self.catalog)
         panel = self.post("request_gacha_param2")["box"]
         self.assertEqual((panel["boxMode"], panel["boxReset"], panel["numRemain"]), (0, 1, 3))
-        draws = [self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
+        self.assertEqual((panel["medalName"], panel["nowCost"]), ("魂", 0))
+        # The actual normal tab posts 32 for a single draw, including before
+        # refilling a partly used box. Refilling grants no additional unit.
+        self.post("request_campaign_gacha", gacha_id=32)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 2)
+        before = self.post("request_stock")
+        self.assertEqual(self.post("request_box_gacha_reset", vc="63000"), {"numRemain_": 3})
+        self.assertEqual(self.post("request_stock"), before)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 3)
+        draws = [self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"]
                  for _ in range(3)]
         self.assertEqual(set(draws), set(self.catalog))
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
-        self.post("request_campaign_gacha", gacha_id=1, expected=400)
+        self.post("request_campaign_gacha", gacha_id=32, expected=400)
         self.assertEqual(self.post("request_box_gacha_reset", vc="63000")["numRemain_"], 3)
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 3)
 

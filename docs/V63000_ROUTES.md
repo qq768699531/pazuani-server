@@ -2,7 +2,7 @@
 
 [原包 43 个返回码与各场景处理](V63000_RESPONSE_IDS.md)覆盖 HTTP 状态、签名头、客户端响应和库存变化。新增接口或分支时同步核对。邮件失效通知、容量不足预览和批量跳过超限邮件使用 RESPONSE_OK，出售及合成遇到收藏素材使用 RETCODE_FAVORITE_ERROR，详见场景表。あに玉兑换 2013–2016 的显示、触发条件和重读顺序也见该表。
 
-见[服务端测试设计与 009 验收场景](V63000_TDD.md)，按 HTTP 契约和重登流程核对全部路径。[客户端验收记录](CLIENT_ACCEPTANCE.md)另列个人版操作、已观察的入口和仅经协议验证的 24 条路径。
+见[服务端测试设计与 009 验收场景](V63000_TDD.md)，按 HTTP 契约和重登流程核对全部路径。[客户端验收记录](CLIENT_ACCEPTANCE.md)另列个人版操作与已观察的入口。[条件接口核对](CLIENT_TRIGGERS.md)区分本轮从游戏内触发的 4 条及仍仅经协议验证的 20 条。
 
 ## 签名接口审核进度
 
@@ -113,7 +113,7 @@
 | POST | `create_bill_gacha.php` | 已开放 | `CreateBankTransactionResponse` | `gacha_id, num, use_item, app_time` |
 | POST | `create_bill_item.php` | 已开放 | `CreateBankTransactionResponse` | `sale_id, quantity, sub_id` |
 | POST | `create_bill_stepup_gacha.php` | 已开放 | `CreateBankTransactionResponse` | `gacha_id, isUseItem, select_stepup, real_gacha_id` |
-| POST | `request_CharaParameter.php` | 已开放 | — | — |
+| POST | `request_CharaParameter.php` | 已开放 | — | `em_id` |
 | POST | `request_adv_part_all_user_stock_home.php` | 已开放 | `AdvPartAllUserStockHomeResponse` | — |
 | POST | `request_adv_part_chara_get.php` | 已开放 | `AdvPartCharaGetResponse` | `chara_id_list` |
 | POST | `request_adv_part_data.php` | 已开放 | `AdvPartDataResponse` | `adv_part_id, area_id` |
@@ -184,7 +184,7 @@
 | POST | `request_grace_synth.php` | 已开放 | `SynthesisResponse` | `synth_json` |
 | POST | `request_home_param.php` | 已开放 | — | `vc` |
 | POST | `request_init_savedata.php` | 已开放 | 空正文 | `session_id`、`user_id`、`device_id` |
-| POST | `request_invite_code.php` | 已开放 | `InviteCodeResponse` | — |
+| POST | `request_invite_code.php` | 已开放 | `InviteCodeResponse` | `invite_code` |
 | POST | `request_invitecode_check.php` | 已开放 | `InviteCheckResponse` | `invite_code` |
 | POST | `request_item_param.php` | 已开放 | `ItemParamResponse` | `itm_id` |
 | POST | `request_loginbonus_itemget.php` | 已开放 | `INetLoginBonusItemGetParam.ResponseParam` | `rmode` |
@@ -234,7 +234,7 @@
 | POST | `request_restaurant_home.php` | 已开放 | `RestaurantHomeParam` | `is_realtime_countdown_end` |
 | POST | `request_return_chara_wating_room.php` | 已开放 | — | `chara_list` |
 | POST | `request_root_flag_update.php` | 已开放 | — | `root_flag` |
-| POST | `request_savedata_check.php` | 已开放 | — | — |
+| POST | `request_savedata_check.php` | 已开放 | `SavedataCheckResponse` | — |
 | POST | `request_savedata_create.php` | 已开放 | — | — |
 | POST | `request_sell_evo_item.php` | 已开放 | `SellEvoItemResult` | `evo_item_id, evo_item_num` |
 | POST | `request_send_chara_storage_room.php` | 已开放 | — | `chara_list` |

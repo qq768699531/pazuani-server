@@ -406,6 +406,22 @@ class ShopLiveTests(SignedRequestCase):
         self.assertIsNone(self.post("request_gacha_param2")["rare_10"])
         self.post("create_bill_gacha", use_item=0, gacha_id=5, num=1, app_time=0, expected=400)
 
+    def test_step_selector_rechecks_all_bonus_definitions_before_an_order_or_draw(self):
+        fixtures.open_pool(self.db, "stepup", [73])
+        self.grant(3)
+        panel, = self.post("request_gacha_param2")["stepup"]
+        args = {key: panel[key] for key in ("gacha_id", "real_gacha_id", "select_stepup")}
+        before = self.post("request_num_stock_chara")
+        with database.activities.transaction(self.db) as tx:
+            tx.definition_connection().execute("DELETE FROM item_master WHERE item_id=27")
+        self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 0)
+        self.assertIsNone(self.post("request_gacha_param2")["stepup"])
+        self.assertFalse(self.post("request_gacha_param")["campaign"]["active"])
+        self.post("create_bill_stepup_gacha", **args, isUseItem=False, expected=400)
+        self.post("request_stepup_gacha", **args, isUseItem=True, expected=400)
+        self.assertEqual(self.post("request_num_stock_chara"), before)
+        self.assertEqual((self.count(3), self.count(25)), (1, 0))
+
     def test_stepup_requires_real_ticket_and_progresses_once(self):
         fixtures.open_pool(self.db, "stepup2", [73])
         self.grant(3)

@@ -35,6 +35,13 @@ def _invite(tx, user, data):
     return {"moba_num": len(selected)}
 
 
+def visible_period(config, now):
+    # CPanelBase.SetData (0x56DD38–0x56DE48) only replaces the scene's
+    # date text if both values are positive. This is display data only.
+    end = server_clock.week_end(now)
+    return dict(start_date=config.starts_at or end - 604800, end_date=config.ends_at or end)
+
+
 def draw_panels(tx, user, catalog, configs, now, data):
     # 项目规则。仅展示开放且仍有可用定义的页签。
     def available(kind):
@@ -42,8 +49,11 @@ def draw_panels(tx, user, catalog, configs, now, data):
 
     def panel(kind, **params):
         config = configs[kind]
-        return dict(title=config.title, txt=config.description, start_date=config.starts_at or 0,
-                    end_date=config.ends_at or 0, campaignTimer=0, pictureName="", **params)
+        # The limited friend label also requires CFriendPanel.checkCampaign
+        # (discount, timer or lunch, 0x574424 and 0x5790C0–0x579120).
+        dates = (visible_period(config, now) if kind == "limited_friend"
+                 else dict(start_date=config.starts_at or 0, end_date=config.ends_at or 0))
+        return dict(title=config.title, txt=config.description, campaignTimer=0, pictureName="", **dates, **params)
 
     friend = "limited_friend" if available("limited_friend") else "friend"
     if available(friend):
@@ -90,13 +100,9 @@ def stepup(tx, user, catalog, config, group, now):
     if not item or item[0] != key or not item[1]:
         return None
     items = [f"{item[1]}×1", "", "", "", ""]
-    # The persistent panel always prints both dates. Bound its weekly display
-    # to the configured window without changing availability or the draw count.
-    end = server_clock.week_end(now)
-    start = config.starts_at or end - 604800
     return dict(num=gacha.ticket_draws(tx, user, kind, now), title=config.title,
                  txt=config.description, defCost=0,
-                 nowCost=0, campaignTimer=0, pictureName="", start_date=start, end_date=config.ends_at or end,
+                 nowCost=0, campaignTimer=0, pictureName="", **visible_period(config, now),
                  step=step, stepMax=step == 2, nextStepMax=step == 1, select_stepup=True,
                  gacha_id=group, real_gacha_id=group, chara_model_id=featured["model_id"], price=0,
                  numRare=1, doubleBonus=0, items=items, dataTableId=group,

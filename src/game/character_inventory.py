@@ -3,6 +3,7 @@
 import copy
 import json
 
+from game import character_collection
 from game import character_definitions
 from game import character_growth
 from game import puzzle_rules
@@ -400,6 +401,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
                 projected["param"]["book_no"] = source["book_no"]
+                projected["param"]["has_description"] = character_collection.has_description(definition)
                 # UICommonCharaList mode 12 (0x743E40–0x743E94) grays
                 # unawakened "first" forms. Project the selectable form
                 # here, leaving acquisition receipts and first_flag intact.

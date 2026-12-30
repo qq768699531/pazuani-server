@@ -60,22 +60,27 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
             tx.put("1", "friend", 17)
         listing = self.post("request_adv_part_present_item_list", **data)["advPartPresentList"]
         self.assertEqual(listing[0]["friendpointsNow"], 17)
+        # INetReqAdvPartPresentItemUserAdd.req (0x6C0998) serializes
+        # the selected AdvPartPresentParam from the preload response.
         gift = self.post("request_adv_part_present_item_user_add", **data,
-                         presentParam='{"id":42}')["advPartPresent"]
+                         presentParam=json.dumps(listing[0]))["advPartPresent"]
         self.assertEqual((gift["friendpoints"], gift["friendpointsNow"]), (0, 17))
+        self.assertEqual(gift, dict(listing[0], evolveitem_numNow=2, isReceived=True))
 
     def test_full_stack_rejects_whole_gift_then_expansion_allows_retry(self):
         data = self.configure_gift(101, 101)
         claim = "request_adv_part_present_item_user_add"
         listing = "request_adv_part_present_item_list"
         fixtures.insert_evolution_item(self.db, "1", 77, 98, 10, (4, 8, 5, 2, "item", ""))
-        self.post(claim, **data, presentParam='{"id":42}', http=409)
         before = self.post(listing, **data)["advPartPresentList"][0]
         self.assertEqual((before["evolveitem_numNow"], before["isReceived"]), (98, False))
+        request = json.dumps(before)
+        self.post(claim, **data, presentParam=request, http=409)
+        self.assertEqual(self.post(listing, **data)["advPartPresentList"], [before])
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "evo_capacity", 1)
         for _ in range(2):
-            gift = self.post(claim, **data, presentParam='{"id":42}')["advPartPresent"]
+            gift = self.post(claim, **data, presentParam=request)["advPartPresent"]
             self.assertEqual((gift["evolveitem_numNow"], gift["isReceived"]), (100, True))
 
     def test_gift_retries_ignore_client_amount_and_do_not_consume_playback(self):

@@ -18,6 +18,13 @@ def is_public(character_id, row):
     return bool(row) and not row.get("resource_only") and not is_artwork_only(character_id, row)
 
 
+def has_description(row):
+    # MyPageCharaStatusDetailTask (0x668ED0) can enable the button directly
+    # from CharacterParamResponse, without a separate request_chara_status.
+    text = row.get("description")
+    return row["param"].get("has_description") is True and isinstance(text, str) and bool(text.strip())
+
+
 def from_stock(stock, catalog=None, resource_paths=(), *, acquired=()):
     owned = {character["char_id"] for character in stock["stock_array"]}
     return from_ids(owned, acquired, catalog)
@@ -38,6 +45,8 @@ def from_ids(owned, acquired, catalog):
         if not is_public(character_id, row):
             continue
         param = copy.deepcopy(row["param"])
+        if "has_description" in param:
+            param["has_description"] = has_description(row)
         if "em_maxlv" in param:  # Identity-only entries have no growth fields.
             param.update(character_growth.player_rates(param))
         entries.append({
