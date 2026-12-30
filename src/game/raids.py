@@ -40,7 +40,7 @@ def available(catalog):
 
 
 def give_item(tx, user, item, amount):
-    items = database.gift_store.items(tx.connection)
+    items = database.gift_store.items(tx)
     reward = dict(kind="item", id=item, amount=amount)
     if item not in items or items[item][0] != item or not gifts.fits(tx, user, [reward], items, {}):
         raise LookupError("battle item unavailable")
@@ -299,7 +299,7 @@ def handle(db, user, action, data, catalog):
     with _raid_gate, core.transaction(db, Activities) as tx:
         now = server_clock.unix_seconds()
         # Listings and rankings do not need update locks on other players.
-        reader = Activities(tx.connection.reader())
+        reader = tx.read_only()
         if action == "bigboss_battleSeq":
             # Match support_bonus lock order before reading either formation.
             friends.lock_participants(tx, user, data.get("helper_id"))

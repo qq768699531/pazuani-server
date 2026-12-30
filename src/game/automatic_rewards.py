@@ -11,7 +11,7 @@ MAIL_LIMIT = 300
 
 
 def deliver_mail(tx, user, uid, subject, body, received_at, is_html, money, anitama, *, item_id=None, item_num=0):
-    MailTransaction(tx.connection).insert_mail(
+    MailTransaction(tx).insert_mail(
         user, uid, subject, body, received_at, is_html, money, anitama,
         item_id=item_id, item_num=item_num, limit=MAIL_LIMIT)
 

@@ -36,7 +36,7 @@ def _evolution(tx, user, action, data, catalog):
         raise LookupError("player save unavailable")
     dst, recipe = character_evolution.available(tx, user, catalog)[src]
     row = catalog[src]
-    rules = character_synthesis.load_rules(tx.connection)
+    rules = character_synthesis.load_rules(tx)
     if action == "evo_chara_id":
         awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv"), rules)
         materials = character_evolution.preview_materials(tx, user, row, recipe)
@@ -149,7 +149,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
-            kind = gacha.active_panel_kind(database.gacha.read_configs(tx.connection), server_clock.unix_seconds())
+            kind = gacha.active_panel_kind(database.gacha.read_configs(tx), server_clock.unix_seconds())
             if kind != "box":
                 raise LookupError("outside draw period")
             pool, _ = gacha.configured_pool(tx, catalog, kind)
@@ -178,7 +178,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
 def view(db, user, action, data, catalog):
     with core.transaction(db, Activities) as tx:
         if action == "shop_item":
-            return {"shop_items": shop_catalog.items(tx.connection)}
+            return {"shop_items": shop_catalog.items(tx)}
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":

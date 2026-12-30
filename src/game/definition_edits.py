@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 
 from database import catalog_queries as queries
-from database import tables, core, definition_fields, definitions as definition_database, gift_store
+from database import core, definition_fields, definitions as definition_database, gift_store
 from database.inventory import grace_capacity
 from game.character_inventory import check_grace_capacity
 from game import character_collection, gifts, character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
@@ -101,7 +101,7 @@ def identities(path, *, ids=None, search=None):
             raise ValueError("invalid character ids")
     elif not isinstance(search, str) or not 1 <= len(search) <= 100:
         raise ValueError("invalid character search")
-    with core.connect(path) as db:
+    with core.read(path) as db:
         return [dict(id=key, name=name, collection_no=number)
                 for key, name, number in queries.identities(db, ids, search)]
 
@@ -112,12 +112,10 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    with core.connect(path) as db:
-        query = queries.characters(search, excluded, attribute, star_level, id_min, id_max,
-                                   collection_no_min, collection_no_max)
-        total, rows = queries.list_page(db, query, CharacterListing,
-                                 {"id", "name", "collection_no", "attribute", "star_level"},
-                                 sort, desc, page, page_size)
+    with core.read(path) as db:
+        total, rows = queries.characters(db, search, excluded, attribute, star_level, id_min, id_max,
+                                         collection_no_min, collection_no_max, CharacterListing,
+                                         sort, desc, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "characters": [row.summary() for row in rows]}
 
@@ -129,7 +127,7 @@ def _available_skill(raw, indexes):
 def character_detail(path, character_id, *, form=False):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
-    with core.connect(path) as db:
+    with core.read(path) as db:
         records, indexes = definition_database.read_connection(db, character_id=character_id)
         grace_max = grace_capacity(db, character_id)
     catalog = character_definitions.parse(*records, indexes=indexes)
@@ -228,7 +226,7 @@ def _apply_statistics(reader, identifier, parameter, values):
 
 
 def _save_statistics(db, identifier, param):
-    db.change(tables.CharacterParameters, {key: param[key] for key in (*_STATISTICS, "em_hpnow")}, id=identifier)
+    definition_database.update_statistics(db, identifier, {key: param[key] for key in (*_STATISTICS, "em_hpnow")})
 
 
 def _apply_initial(db, identifier, character, parameter, values, characters):
@@ -236,9 +234,9 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
         model = values["model_id"]
         if model == 0 or not any(row["model_id"] == model for row in characters):
             raise ValueError("model must be used by an existing character")
-        if db.execute(queries.has_history()).fetchone()[0]:
+        if queries.has_history(db):
             raise ValueError("model cannot be changed while player data or draw history exists")
-        if db.execute(queries.orphaned_model(character['model_id'], identifier)).fetchone()[0]:
+        if queries.orphaned_model(db, character['model_id'], identifier):
             raise ValueError("model is referenced by a story character")
         character["model_id"] = model
         parameter["param"]["model_id"] = model
@@ -255,44 +253,17 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
                                      if key in _AWAKE_DEFAULTS})
 
 
-def _save_initial(db, identifier, character, parameter):
-    db.change(
-        tables.CharacterModels,
-        dict(model_id=character['model_id'], awake_model_id=character['awake_model_id'], costume_model_id=character['costume_model_id']),
-        id=identifier)
-    awake = parameter["awake_param"]
-    db.change(tables.CharacterParameters, dict(awake_hp_up=awake["hp_up"], awake_atk_up=awake["atk_up"],
-                                               awake_rec_up=awake["rec_up"], awake_lv=awake["lv"],
-                                               awake_cost=awake["cost"], awake_lv_max=int(awake["lv_max"])),
-              id=identifier)
-
-
 def _save_character(db, change, identifier, grace_values, row, parameter, collection):
-    _save_overrides(db, change, identifier, grace_values, parameter)
-    db.change(
-        tables.Characters,
-        dict(name=row['name'], star_id=row['star_id'], collection_no=collection['collection_no']), id=identifier)
-    db.change(
-        tables.CharacterParameters,
-        dict(em_attribute=parameter['param']['em_attribute'], em_grace_max=parameter['param']['em_grace_max']),
-        id=identifier)
-    db.change(
-        tables.CharacterSkills,
-        dict(skill_1=parameter['skill_ids']['em_cnat'], skill_2=parameter['skill_ids']['em_cnat2'], skill_3=parameter['skill_ids']['em_cnat3'], skill_4=parameter['skill_ids']['em_cnat4']),
-        id=identifier)
+    if "grace_max" in change:
+        definition_database.save_grace_capacity(db, identifier, grace_values[identifier])
+    if "special" in change:
+        definition_database.save_special_override(db, identifier, parameter["special_override"])
+    definition_database.save_character(db, identifier, row, parameter, collection)
 
 
 def _published_catalog(db, catalog):
-    rules = definition_database.model_rules(db.reader())
+    rules = definition_database.model_rules(db)
     return character_definitions.apply_model_rules(catalog, rules)
-
-
-def _statistics_catalog(db, identifier):
-    # The published catalog is rebuilt from one snapshot after locking the row
-    # we actually edit. No earlier snapshot reads in this transaction.
-    if db.fetch(tables.CharacterParameters, tables.CharacterParameters.id, id=identifier).fetchone() is None:
-        raise LookupError("character not found")
-    return definition_database.read_connection(db.reader())
 
 
 def update_character_statistics(path, identifier, changes, expected):
@@ -302,11 +273,11 @@ def update_character_statistics(path, identifier, changes, expected):
         raise ValueError("invalid character statistics")
     values = _stat_values(changes)
     with core.transaction(path) as db:
-        reader = db.reader(shared=True)
+        reader = definition_database.shared(db)
         if "em_maxlv" in values:
             # Match the grant path: pin the campaign revision before the catalog.
             gift_store.revision(reader)
-        records, indexes = _statistics_catalog(db, identifier)
+        records, indexes = definition_database.read_for_statistics(db, identifier)
         parameter = next((row for row in records[1] if row["id"] == identifier), None)
         if parameter is None:
             raise LookupError("character not found")
@@ -335,7 +306,7 @@ def update_character_initial_values(path, identifier, changes, expected):
             raise ValueError("character initial values changed since they were loaded")
         _apply_initial(db, identifier, character, parameter, values, records[0])
         catalog = character_definitions.parse(*records, indexes=indexes)
-        _save_initial(db, identifier, character, parameter)
+        definition_database.save_initial(db, identifier, character, parameter)
         result = {"values": _initial_values(character, parameter),
                   "revision": _initial_revision(character, parameter)}
         return _published_catalog(db, catalog), result
@@ -354,7 +325,7 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         if type(number) is not int or not 0 <= number < 2 ** 31:
             raise ValueError("invalid collection number")
         if number != collection["collection_no"] and not gifts.valid_collection_number(number):
-            gifts.check_scheduled_rewards(db.reader(shared=True), identifier,
+            gifts.check_scheduled_rewards(definition_database.shared(db), identifier,
                                                server_clock.unix_seconds(), collection_no=number)
         collection["collection_no"] = number
         parameter["param"]["book_no"] = number
@@ -372,12 +343,12 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         parameter["param"]["em_attribute"] = attribute
     if "star_id" in change:
         star_id = change["star_id"]
-        if type(star_id) is not int or not db.exists(tables.Stars, star_id=star_id):
+        if type(star_id) is not int or definition_database.star(db, star_id) is None:
             raise ValueError("star definition is not defined")
         if star_id != row["star_id"]:
             # read_connection already locked the definitions. The first consistent
             # read sees all grants committed before that lock, including storage.
-            owners = queries.owner_count(db.reader(), identifier)
+            owners = queries.owner_count(db, identifier)
             if owners:
                 raise ValueError(f"武将 {identifier} 仍由 {owners} 名玩家持有，不能更改星级")
         row["star_id"] = star_id
@@ -405,20 +376,6 @@ def _apply_character_skills(change, skills, indexes, parameter):
             raise ValueError("invalid special fields")
         override = parameter.setdefault("special_override", {})
         override.update(special)
-
-
-def _save_overrides(db, change, identifier, grace_values, parameter):
-    if "grace_max" in change:
-        maximum = grace_values[identifier]
-        if maximum is None:
-            db.remove(tables.CharacterGraceCapabilities, char_id=identifier)
-        else:
-            db.sync(tables.CharacterGraceCapabilities(identifier, maximum))
-    if "special" in change:
-        override = parameter["special_override"]
-        db.sync(tables.CharacterSpecialOverrides(
-            identifier, *(override.get(key) for key in
-                          ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
 
 
 _SPECIAL = ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")
@@ -467,7 +424,7 @@ def update_character_form(path, identifier, changes, expected):
         basic["special"] = special
     stats, initial = _stat_values(stats), _initial_changes(initial)
     with core.transaction(path) as db:
-        reader = db.reader(shared=True)
+        reader = definition_database.shared(db)
         if basic.get("collection_no") == 0 or "em_maxlv" in stats:
             gift_store.revision(reader)
         records, indexes = definition_database.read_connection(db)
@@ -492,7 +449,7 @@ def update_character_form(path, identifier, changes, expected):
         if stats:
             _save_statistics(db, identifier, parameter["param"])
         if initial:
-            _save_initial(db, identifier, row, parameter)
+            definition_database.save_initial(db, identifier, row, parameter)
         return _published_catalog(db, catalog), {"updated": 1}
 
 
@@ -503,7 +460,7 @@ def update_characters(path, changes):
     with core.transaction(path) as db:
         if any(isinstance(change, dict) and change.get("collection_no") == 0 for change in changes):
             # Lock the revision before definitions, in the same order as claims.
-            gift_store.revision(db.reader(shared=True))
+            gift_store.revision(definition_database.shared(db))
         records, indexes = definition_database.read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
         characters = {row["id"]: row for row in records[0]}
@@ -534,9 +491,8 @@ def update_characters(path, changes):
             _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter)
             _apply_character_skills(change, skills, indexes, parameter)
         catalog = character_definitions.parse(*records, indexes=indexes)
-        for change in changes:
-            if "collection_no" in change:
-                db.change(tables.Characters, dict(collection_no=-change['id'] - 1), id=change['id'])
+        definition_database.reserve_collection_numbers(db, (change["id"] for change in changes
+                                                            if "collection_no" in change))
         for change in changes:
             identifier = change["id"]
             row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
@@ -547,7 +503,7 @@ def update_characters(path, changes):
 
 
 def stars(path):
-    with core.connect(path) as db:
+    with core.read(path) as db:
         return definition_database.stars(db)
 
 
@@ -564,8 +520,8 @@ def list_stars(path, search, page):
 def star_definition(path, star_id):
     if type(star_id) is not int or not 0 <= star_id < 2 ** 31:
         raise ValueError("invalid star id")
-    with core.connect(path) as db:
-        row = db.get(tables.Stars, star_id=star_id)
+    with core.read(path) as db:
+        row = definition_database.star(db, star_id)
     if row is None:
         raise LookupError("star definition not found")
     return row.record()
@@ -610,7 +566,7 @@ _TYPE_LABELS = {
 
 def _type_rows(db, indexes):
     labels = {row.type_index: (row.name, row.description)
-              for row in db.find(tables.SkillTypeLabels)}
+              for row in definition_database.skill_type_labels(db)}
     rows = []
     for index in indexes:
         default = _TYPE_LABELS.get(index, puzzle_rules.SKILL_NAMES[index])
@@ -627,12 +583,12 @@ def update_skill_type(path, identifier, name, description, expected):
             or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
         raise ValueError("invalid skill type text")
     with core.transaction(path) as db:
-        if not db.fetch(tables.SkillTypes, type_index=identifier).fetchone():
+        if not definition_database.skill_type_exists(db, identifier):
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
         if expected != {key: current[key] for key in ("name", "description")}:
             raise ValueError("skill type changed since it was loaded")
-        db.sync(tables.SkillTypeLabels(identifier, name, description))
+        definition_database.save_skill_type_label(db, identifier, name, description)
 
 
 def skill_library(path, kind=None):
@@ -654,7 +610,7 @@ def skill_library(path, kind=None):
         references[row["effect_id"]].append(row["id"])
     metadata = {}
     if kind != "special":
-        with core.connect(path) as db:
+        with core.read(path) as db:
             metadata["skill_types"] = _type_rows(db, indexes["skill"])
         metadata.update(missing_skills=_missing_skills(skills, effects, indexes),
                         skill_names=puzzle_rules.SKILL_NAMES, skill_examples=puzzle_rules.SKILL_EXAMPLES)
@@ -716,8 +672,7 @@ def update_skill_effect(path, identifier, kind, changes, expected):
             raise ValueError("unknown skill type")
         effect["param"].update(values)
         catalog = character_definitions.parse(*records, indexes=indexes)
-        model = tables.SkillEffects if kind == "skill" else tables.SpecialEffects
-        db.change(model, effect["param"], id=identifier)
+        definition_database.update_effect(db, kind, identifier, effect["param"])
         effects = {row["id"]: row for row in records[3]}
         revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
                      if row["effect_id"] == identifier and row["kind"] == kind}
@@ -748,8 +703,7 @@ def update_skill_text(path, identifier, kind, name, description, expected):
             raise ValueError("duplicate skill level")
         row["name"], row["description"] = name, description
         catalog = character_definitions.parse(*records, indexes=indexes)
-        model = tables.Skills if kind == "skill" else tables.Specials
-        db.change(model, dict(name=name, description=description), id=identifier)
+        definition_database.update_skill_text(db, kind, identifier, name, description)
         return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})
 
 

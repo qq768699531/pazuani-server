@@ -62,8 +62,8 @@ def items(conn):
 
 
 def weekly_items(db):
-    with core.connect(db) as conn:
-        return _weekly_items(conn.reader())
+    with core.read(db) as conn:
+        return _weekly_items(conn)
 
 
 def _weekly_items(conn):
@@ -77,7 +77,7 @@ def contents(tx, user, bag, now):
     if bag != server_clock.week_end(now) and not tx.value(user, f"bag.{bag}"):
         raise LookupError("unavailable lucky bag")
     rows = []
-    for (item, name, _, _, icon), amount in _weekly_items(tx.connection):
+    for (item, name, _, _, icon), amount in _weekly_items(tx):
         # MyPageShopLuckyBag.Update 0x5FAD70 checks item_type 3 for usable items.
         rows.append(dict(item_type=3, item_id=item, item_name=name, icon_id=icon, item_num=amount,
                          item_level=0, item_awake=0, attribute=0))
@@ -112,7 +112,7 @@ def purchase(tx, user, sale, quantity, sub, now, *, apply):
         packs = (_PACKS[sale],)
     else:
         raise LookupError("unknown shop selection")
-    definitions = gift_store.items(tx.connection)
+    definitions = gift_store.items(tx)
     rewards = [dict(kind="item", id=_definition(definitions, key)[0], amount=amount)
                for key, amount in packs]
     if not gifts.fits(tx, user, rewards, definitions, {}):
@@ -180,9 +180,8 @@ class ExchangeDestinationFull(LookupError):
 
 
 def exchange(tx, user, action, data, catalog, resources):
-    conn = tx.connection
-    items = gift_store.items(conn)
-    materials = gifts.material_map(gift_store.materials(conn))
+    items = gift_store.items(tx)
+    materials = gifts.material_map(gift_store.materials(tx))
     offers = _offers(catalog, resources, items, materials)
     if action == "exchange_anitama_execute":
         key = number(data, "em_id")

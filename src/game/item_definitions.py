@@ -1,8 +1,7 @@
 """Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
-from database import core
-from database import tables
-from database.core import connect, revision
+from database import core, gift_store
+from database.core import revision
 
 
 _FIELDS = ("use_item_id", "name", "txt", "ctgry_id", "icon_id")
@@ -14,9 +13,8 @@ def _record(row):
 
 
 def catalog(db):
-    with connect(db) as connection:
-        return {"items": [_record(row) for row in connection.fetch(
-                        tables.ItemMaster, order_by=(tables.ItemMaster.item_id,))]}
+    with core.read(db) as connection:
+        return {"items": [_record(row) for row in gift_store.item_rows(connection)]}
 
 
 def _number(value):
@@ -40,7 +38,7 @@ def save(db, item_id, values, expected):
     if isinstance(expected, dict) and set(expected) == set(_FIELDS):
         expected = revision((item_id, *(expected[key] for key in _FIELDS)))
     with core.transaction(db) as connection:
-        current = connection.fetch(tables.ItemMaster, item_id=item_id).fetchone()
+        current = gift_store.item(connection, item_id)
         if current is None:
             raise LookupError("item not found")
         if expected != revision(current):
@@ -48,5 +46,5 @@ def save(db, item_id, values, expected):
         if current[1] != values["use_item_id"]:
             raise ValueError(f"道具 {item_id} 的使用类型固定，不能修改")
         row = (item_id, *(values[key] for key in _FIELDS))
-        connection.change(tables.ItemMaster, {k: values[k] for k in _FIELDS[1:]}, item_id=item_id)
+        gift_store.update_item(connection, item_id, {k: values[k] for k in _FIELDS[1:]})
         return _record(row)

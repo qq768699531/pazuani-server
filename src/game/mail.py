@@ -43,7 +43,7 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
 
     # Preserve the grant lock order. Two first-time recipients may share
     # the same InnoDB gap if their absent item rows are locked first.
-    items = (gift_store.items(transaction.connection)
+    items = (gift_store.items(transaction)
              if any(row[3] is not None for row in rewards) else {})
     selected = []
     item_counts = {}
@@ -65,7 +65,7 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
             continue
         if item is not None:
             if item not in item_counts:
-                held = gift_store.item_balance(transaction.connection, user_id, item)
+                held = gift_store.item_balance(transaction, user_id, item)
                 if item not in items or items[item][0] != item or (held and held[1] != item):
                     logging.warning("Mail attachment deferred: missing or conflicting item id=%s", item)
                     deferred = UNAVAILABLE_ATTACHMENT

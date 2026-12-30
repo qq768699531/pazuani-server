@@ -1,6 +1,6 @@
 from sqlalchemy import delete, select
 
-from . import tables
+from . import core, tables
 
 
 def delete_save_rows(connection, user_id):
@@ -46,6 +46,33 @@ def profiles(db, keys):
     users = (select(account.user_id).where(account.user_id.in_(keys))
              .union(select(home.user_id).where(home.user_id.in_(keys))).subquery())
     user = users.c.user_id
-    return db.execute(select(user, account.display_name, home.display_name, save.user_id.is_not(None))
-                      .select_from(users).outerjoin(account, account.user_id == user)
-                      .outerjoin(home, home.user_id == user).outerjoin(save, save.user_id == user))
+    query = (select(user, account.display_name, home.display_name, save.user_id.is_not(None))
+             .select_from(users).outerjoin(account, account.user_id == user)
+             .outerjoin(home, home.user_id == user).outerjoin(save, save.user_id == user))
+    return core.session(db).execute(query).fetchall()
+
+
+def deadline(db, user):
+    row = db.get(tables.AccountDeletions, user_id=user)
+    return row.deadline if row else None
+
+
+def schedule_deletion(db, user, deadline):
+    db.add(tables.AccountDeletions(user, deadline))
+
+
+def clear_deletion(db, user, deadline):
+    db.remove(tables.AccountDeletions, user_id=user, deadline=deadline)
+
+
+def delete_account(db, user, deadline):
+    delete_save_rows(db, user)
+    db.remove(tables.MobageDevices, user_id=user)
+    db.remove(tables.AccountDisplayNames, user_id=user)
+    db.remove(tables.MobageAccounts, user_id=int(user))
+    clear_deletion(db, user, deadline)
+
+
+def device_user(db, device):
+    row = db.get(tables.MobageDevices, device_id=device)
+    return row.user_id if row else None

@@ -10,11 +10,12 @@ FIELDS = COLUMNS[2:-4]
 
 
 def ordinary(db):
+    db = core.session(db)
     if not hasattr(db, "execute"):
         with core.connect(db) as conn:
             return ordinary(conn)
     rows = []
-    for area in db.find(tables.NormalCampaign, order_by=(tables.NormalCampaign.position,)):
+    for area in db.reader().find(tables.NormalCampaign, order_by=(tables.NormalCampaign.position,)):
         row = json.loads(area.options)
         row.update({field: getattr(area, field) for field in FIELDS})
         row.update(area_id=area.area_id, requires=json.loads(area.prerequisites), enemies=json.loads(area.enemies))
@@ -25,6 +26,6 @@ def ordinary(db):
 
 
 def quest_override(db):
-    row = db.get(tables.QuestMapOverride, id=1)
+    row = core.session(db).reader().get(tables.QuestMapOverride, id=1)
     if row:
         return json.loads(row.map_data), json.loads(row.boards)

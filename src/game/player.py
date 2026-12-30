@@ -1,79 +1,67 @@
 """玩家存档查询与剧情记录。缺少存档和空库存是不同的结果。"""
 
-from database import core, player_queries as queries, tables
-from database.core import connect
+from database import core, player_queries as queries
 
 
 def is_tutorial_complete(db, user_id):
-    with connect(db) as connection:
-        return connection.exists(tables.TutorialCompleted, user_id=user_id)
+    with core.read(db) as connection:
+        return queries.tutorial_completed(connection, user_id)
 
 
 def tutorial_character(db, user_id):
-    with connect(db) as connection:
-        row = connection.execute(queries.character(user_id, pending=True)).fetchone()
-    return row[0] if row else None
+    with core.read(db) as connection:
+        return queries.character(connection, user_id, pending=True)
 
 
 def supported_character(db, user_id):
-    with connect(db) as connection:
-        return supported_character_in_transaction(connection, user_id)
-
-
-def supported_character_in_transaction(connection, user_id):
-    row = connection.execute(queries.character(user_id)).fetchone()
-    return row[0] if row else None
+    with core.read(db) as connection:
+        return queries.character(connection, user_id)
 
 
 def starter_selection(db, user_id):
-    with connect(db) as connection:
-        row = connection.fetch(tables.StarterSelections, tables.StarterSelections.selection, user_id=user_id).fetchone()
-    return None if row is None else row[0]
+    with core.read(db) as connection:
+        return queries.starter_selection(connection, user_id)
 
 
 def items(db, user_id):
-    with connect(db) as connection:
-        rows = connection.execute(queries.items(user_id)).fetchall()
+    with core.read(db) as connection:
+        rows = queries.items(connection, user_id)
     if not rows:
         return None
     return [row for row in rows if row[0] is not None]
 
 
 def played_story_events(db, user_id):
-    with connect(db) as connection:
-        return list(connection.fetch(
-                        tables.StoryPlayed, tables.StoryPlayed.adv_part_id, tables.StoryPlayed.event_type,
-                        order_by=(tables.StoryPlayed.event_type,), user_id=user_id))
+    with core.read(db) as connection:
+        return queries.played_story_events(connection, user_id)
 
 
 def item_parameters(db, user_id, item_id):
-    with connect(db) as connection:
-        return connection.execute(queries.item_parameters(user_id, item_id)).fetchone()
+    with core.read(db) as connection:
+        return queries.item_parameters(connection, user_id, item_id)
 
 
 def incoming_friend_request_count(db, user_id):
-    with connect(db) as connection:
-        row = connection.execute(queries.incoming(user_id)).fetchone()
-    return row[0] if row is not None else None
+    with core.read(db) as connection:
+        return queries.incoming(connection, user_id)
 
 
 def unopened_mail_count(db, user_id):
-    with connect(db) as connection:
-        row = connection.execute(queries.unread(user_id)).fetchone()
-    return row[0] if row is not None else None
+    with core.read(db) as connection:
+        return queries.unread(connection, user_id)
 
 
 def record_story_played(db, user_id, adv_part_id, event_type):
     with core.transaction(db) as connection:
-        if supported_character_in_transaction(connection, user_id) is None:
+        if queries.character(connection, user_id) is None:
             return False
-        connection.add(tables.StoryPlayed(user_id, adv_part_id, event_type), ignore=True)
+        queries.record_story(connection, user_id, adv_part_id, event_type)
         return True
 
 
 def save_exists(db, user_id):
-    with connect(db) as connection:
-        return connection.exists(tables.PlayerSaves, user_id=user_id)
+    with core.read(db) as connection:
+        return queries.save_exists(connection, user_id)
 
 
 def validate_user_id(user_id):
@@ -84,5 +72,5 @@ def validate_user_id(user_id):
 
 
 def require_player(db, user_id):
-    if not db.exists(tables.PlayerSaves, user_id=user_id):
+    if not queries.save_exists(db, user_id):
         raise LookupError("player not found")

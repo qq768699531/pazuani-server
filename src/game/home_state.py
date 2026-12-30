@@ -110,15 +110,14 @@ def initialize_display_name(db, user_id, default_display_name):
 
 def menu(db, user_id, economy_rules, catalog=None):
     """Initialize an existing home's missing name durably before projecting its menu."""
-    with core.transaction(db, CommanderTransaction) as transaction:
+    with core.transaction(db, Activities) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
         name, settings = menu_settings(row)
-        reader = transaction.connection.reader()
-        activities = Activities(reader)
+        activities = transaction.read_only()
         equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)
         party = character_inventory.home_party_from_equipment(equipment)
         if party is None:
@@ -141,7 +140,7 @@ def menu(db, user_id, economy_rules, catalog=None):
             account_name = _account_display_name(transaction, user_id)
             name = _initialize_display_name(
                 transaction, user_id, name,
-                account_name or numeric_rules.load_home_menu(reader)["initial_display_name"])
+                account_name or numeric_rules.load_home_menu(activities)["initial_display_name"])
         return {"name": name, **settings, **dict(zip(fields, thresholds)),
                 "dscr": [], "btn": buttons, "pp": party}
 
@@ -189,13 +188,12 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
 def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog, assets):
     """Recovery commits only with a valid formation, summary and capacity snapshot."""
     # v63000 MyPageResponse. Lock progress and recovery before opening the read snapshot.
-    with core.transaction(db, CommanderTransaction) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user_id):
             return None
         challenge_battles.settle_expired_survival(tx, user_id, now)
         data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
-        reader = tx.connection.reader()
-        activities = Activities(reader)
+        activities = tx.read_only()
         equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)
         if equipment is None:
             raise HomeUnavailable("save_missing")
@@ -204,12 +202,12 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
         leader = next((unit for unit in selected["charaList"] if unit["char_id"] != -1), None)
         if leader is None:
             raise HomeUnavailable("formation_has_no_character")
-        summary = tutorial_rules.mypage_summary(reader, user_id)
+        summary = tutorial_rules.mypage_summary(activities, user_id)
         if summary is None:
             raise HomeUnavailable("save_missing")
         data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"], assets))
         limits = shop_limits.saved_limits(activities, user_id)
-        data["shop_items"] = shop_catalog.items(reader)
+        data["shop_items"] = shop_catalog.items(activities)
         chara_id = leader["char_id"]
         # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector
         # after request_new_tutorial. Only the first run needs it here.

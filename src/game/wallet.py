@@ -9,8 +9,8 @@ class InsufficientFunds(LookupError):
 
 
 def balance(db, user_id):
-    with core.connect(db) as connection:
-        row = connection.execute(player_queries.balance(user_id)).fetchone()
+    with core.read(db) as connection:
+        row = player_queries.balance(connection, user_id)
     return None if row is None else {"money": row[0], "anitama": row[1]}
 
 

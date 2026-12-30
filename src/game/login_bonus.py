@@ -51,7 +51,7 @@ def request(db, user, mode):
             gifts.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
-            rows = login_rewards.schedule(tx.connection.reader(shared=True), month)["rows"] if state[1] else []
+            rows = login_rewards.schedule(tx, month, shared=True)["rows"] if state[1] else []
         except ValueError as exc:
             raise Unavailable from exc
         total = tx.value(user, "login.total")

@@ -2,7 +2,6 @@
 
 import re
 
-from database import tables
 from game import numeric_rules, recovery, server_clock
 from game.domain.experience import ExperienceCurve
 from game.domain.numeric_rules import stamina_cap_for_commander_level
@@ -55,8 +54,8 @@ def edit_progress(transaction, user_id, values, changes):
     if not isinstance(text, str) or not re.fullmatch(r"0|[1-9][0-9]{0,4095}", text):
         raise ValueError("invalid commander experience")
     experience = int(text)
-    commander_rules = numeric_rules.load_commander_progression(transaction.connection)
-    resource_rules = numeric_rules.load_recovery_rules(transaction.connection)
+    commander_rules = numeric_rules.load_commander_progression(transaction)
+    resource_rules = numeric_rules.load_recovery_rules(transaction)
     old_position = position(transaction, user_id, commander_rules)
     old_rules = recovery_rules(old_position.level, resource_rules)
     transaction.save_commander_experience(user_id, experience)
@@ -78,7 +77,5 @@ def edit_progress(transaction, user_id, values, changes):
     previous = transaction.read(user_id)
     stamina_anchor = now if "stamina" in changes else previous[1]
     bp_anchor = now if "bp" in changes else previous[3]
-    transaction.connection.change(
-        tables.PlayerRecovery,
-        dict(stamina=values["stamina"], bp=values["bp"], stamina_anchor=stamina_anchor,
-             bp_anchor=bp_anchor, stamina_max=rules.stamina_max), user_id=user_id)
+    transaction.update_recovery(user_id, values["stamina"], stamina_anchor, values["bp"], bp_anchor,
+                                rules.stamina_max)

@@ -4,7 +4,7 @@ from game.automatic_rewards import deliver_mail
 from game import friends
 from datetime import datetime, timezone
 
-from database import core, tables
+from database import core, player_queries
 from database.activities import Activities
 from game import server_clock
 
@@ -43,7 +43,7 @@ def report(db, user, data):
     # INetReqMissionUpdateBattleParam sends counters without a battle or area ID.
     with core.transaction(db, Activities) as tx:
         # MyPageResult jumps over INetReqMissionUpdateBattleParam for mode 2.
-        if not tx.connection.reader().exists(tables.TutorialCompleted, user_id=user):
+        if not player_queries.tutorial_completed(tx.read_only(), user):
             return False
         receipt = tx.snapshot(user, "battle.mission")
         if not receipt:

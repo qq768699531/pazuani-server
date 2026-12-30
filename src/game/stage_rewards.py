@@ -15,7 +15,7 @@ def validate(item_id):
 def grant(tx, user, item_id):
     """Use the battle transaction so an invalid award cannot consume the first clear."""
     validate(item_id)
-    items = gift_store.items(tx.connection)
+    items = gift_store.items(tx)
     props = items.get(item_id)
     if (not props or props[0] != item_id or not gifts.text(props[1]) or not props[1].strip()
             or not is_client_int(props[4], 1)):

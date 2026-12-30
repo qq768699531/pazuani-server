@@ -70,14 +70,14 @@ class MySQLTests(unittest.TestCase):
 
     def test_admin_locks_target_definitions_before_shared_growth_rules(self):
         from unittest.mock import MagicMock, patch
-        from game import inventory_edits as admin_inventory, definition_edits as admin_definitions
+        from game import inventory_edits as admin_inventory
         from database import definitions
         from database.mysql_store import Session
         from game import numeric_rules
         db = Session(MagicMock())
         db.begin(write=True)
         execute = db.db.cursor.return_value.execute
-        admin_definitions._statistics_catalog(db, 3)
+        definitions.read_for_statistics(db, 3)
         self.assertIn("WHERE character_parameters.id = %s FOR UPDATE", execute.call_args_list[0].args[0])
         for call in execute.call_args_list[1:]:
             self.assertNotIn("FOR UPDATE", call.args[0])
@@ -108,6 +108,27 @@ class MySQLTests(unittest.TestCase):
         self.assertEqual(first.args[0] + " FOR UPDATE", second.args[0])
         with self.assertRaises(ValueError):
             reader.execute("DELETE FROM player_saves")
+
+    def test_shared_operations_keep_the_callers_session_and_lock_mode(self):
+        from unittest.mock import MagicMock
+        from database import definitions, gift_store, player_queries
+        from database.activities import Activities
+        from database.mail import MailTransaction
+        from database.mysql_store import Session
+
+        raw = MagicMock()
+        db = Session(raw)
+        db.begin(write=True)
+        tx = Activities(db)
+        gift_store.item_balance(tx.read_only(), "1", 22)
+        gift_store.item_balance(definitions.shared(tx), "1", 22)
+        gift_store.item_balance(MailTransaction(tx), "1", 22)
+        plain, shared, locked = raw.cursor.return_value.execute.call_args_list
+        self.assertEqual(plain.args[0] + " FOR SHARE", shared.args[0])
+        self.assertEqual(plain.args[0] + " FOR UPDATE", locked.args[0])
+        with self.assertRaises(ValueError):
+            player_queries.add_topics(tx.read_only(), "1", 1)
+        self.assertEqual(raw.cursor.return_value.execute.call_count, 3)
 
     def test_starter_insert_loser_reads_current_state_without_initializing(self):
         from unittest.mock import MagicMock

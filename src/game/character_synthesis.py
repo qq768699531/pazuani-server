@@ -33,7 +33,7 @@ def campaign(tx, user):
 
 def parameters(path, user):
     with core.transaction(path, Activities) as tx:
-        return load_rules(tx.connection.reader()), campaign(tx, user)
+        return load_rules(tx.read_only()), campaign(tx, user)
 
 
 def load_rules(path):
@@ -125,7 +125,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         # Keep rule edits out until commit without blocking other readers.
         if not transaction.save_exists(user_id):
             raise LookupError("player save unavailable")
-        definitions = transaction.connection.reader(shared=True)
+        definitions = definition_database.shared(transaction)
         rules = load_rules(definitions)
         progression = numeric_rules.load_character_progression(definitions)
         target = _read_character(transaction, user_id, target_id)

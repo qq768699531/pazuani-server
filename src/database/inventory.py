@@ -3,7 +3,7 @@ from sqlalchemy.dialects.mysql import insert
 
 from . import player_queries as queries
 from . import structured_values, tables
-from .core import require_save
+from .core import Operations, require_save
 from .tables import EvolutionItems as Item, MobageDevices as Device, PlayerHomeSettings as Home
 
 
@@ -77,12 +77,9 @@ def grace_capacity(connection, character_id):
     return None if rule is None else rule.max_slots
 
 
-class InventoryTransaction:
-    def __init__(self, connection):
-        self.connection = connection
-
+class InventoryTransaction(Operations):
     def save_exists(self, user_id):
-        return self.connection.exists(tables.PlayerSaves, user_id=user_id)
+        return queries.save_exists(self.connection, user_id)
 
     def commander_experience(self, user_id):
         row = self.connection.get(tables.CommanderExperience, user_id=user_id)
@@ -158,7 +155,14 @@ class InventoryTransaction:
         return self.connection.exists(tables.TutorialPending, user_id=user_id)
 
     def tutorial_state(self, user_id):
-        return self.connection.execute(queries.tutorial_state(user_id)).fetchone()
+        return queries.tutorial_state(self.connection, user_id)
+
+    def complete_tutorial(self, user_id):
+        self.connection.add(tables.TutorialCompleted(user_id))
+        self.connection.remove(tables.TutorialPending, user_id=user_id)
+
+    def update_tutorial_progress(self, user_id, progress):
+        self.connection.change(tables.TutorialPending, dict(progress=progress), user_id=user_id)
 
     def record_tutorial_resource_use(self, user_id, bp_after):
         require_save(self.connection, user_id)

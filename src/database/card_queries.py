@@ -33,19 +33,20 @@ def leader(user):
     return and_(Slot.user_id == user, Slot.tbl_id == 0, Slot.position == 0)
 
 
-def settings(user, character, serial):
+def settings(db, user, character, serial):
     save, flags = PlayerSaves, CharacterSettings
     chosen = select(StarterSelections.selection).where(StarterSelections.user_id == save.user_id).exists()
     drawn = select(DrawSerials.last_serial).where(DrawSerials.user_id == save.user_id,
                                                   DrawSerials.char_id == save.character_id).exists()
     owned = select(Card.char_id).where(Card.user_id == save.user_id, Card.char_id == character,
                                        Card.serial_no == serial).exists()
-    return (select(save.character_id, chosen, drawn, owned, func.coalesce(flags.auto_sell, 0),
+    query = (select(save.character_id, chosen, drawn, owned, func.coalesce(flags.auto_sell, 0),
                    func.coalesce(flags.auto_awake, 0), func.coalesce(flags.is_high_resolution, 0),
                    func.coalesce(RestaurantState.manpuku_rate, 0), Slot.char_id, Slot.serial_no)
             .select_from(save).outerjoin(Slot, leader(save.user_id))
             .outerjoin(flags, and_(flags.user_id == save.user_id, flags.char_id == character))
             .outerjoin(RestaurantState, RestaurantState.user_id == save.user_id).where(save.user_id == user))
+    return db.execute(query).fetchone()
 
 
 def card_columns(card):
@@ -103,3 +104,8 @@ def grace_effects(user):
             .where(Formation.user_id == user, Node.parent == 0, Node.field == "grace",
                    effect.field == "em_effect_id", effect.kind == "integer",
                    rarity.field == "em_rarity", rarity.kind == "integer"))
+
+
+def save_settings(db, user, character, auto_sell, auto_awake):
+    db.sync(CharacterSettings(user, character, int(auto_sell), int(auto_awake)),
+            only=(CharacterSettings.auto_sell, CharacterSettings.auto_awake))

@@ -4,7 +4,7 @@ import calendar
 from datetime import date
 import uuid
 
-from database import core, tables
+from database import core, gift_store
 
 
 class RevisionConflict(Exception):
@@ -34,9 +34,9 @@ def validate(month, rows):
             raise ValueError(f"第 {pos} 次奖励类型或数量无效")
 
 
-def schedule(conn, month):
+def schedule(conn, month, *, shared=False):
     rows, revision = [], ""
-    for row in conn.find(tables.LoginRewards, order_by=(tables.LoginRewards.ordinal,), period=month):
+    for row in gift_store.login_schedule(conn, month, shared=shared):
         if row.ordinal != len(rows) + 1 or not row.revision or (rows and row.revision != revision):
             raise ValueError("登录奖励配置不完整")
         revision = row.revision
@@ -47,7 +47,7 @@ def schedule(conn, month):
 
 def get(db, month):
     month_length(month)
-    with core.connect(db) as conn:
+    with core.read(db) as conn:
         return schedule(conn, month)
 
 
@@ -58,10 +58,5 @@ def save(db, month, rows, expected):
     with core.transaction(db) as conn:
         if schedule(conn, month)["revision"] != expected:
             raise RevisionConflict
-        if not rows:
-            conn.remove(tables.LoginRewards, period=month)
-        else:
-            version = uuid.uuid4().hex
-            conn.sync(*(tables.LoginRewards(None, month, day, row["kind"], row["amount"], version)
-                        for day, row in enumerate(rows, 1)))
+        gift_store.save_login_schedule(conn, month, rows, uuid.uuid4().hex if rows else "")
         return schedule(conn, month)

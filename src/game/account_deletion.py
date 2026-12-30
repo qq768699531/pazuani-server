@@ -3,9 +3,8 @@
 import logging
 import time
 
-from database import core
-from database import accounts, tables
-from database.core import StorageError, connect
+from database import accounts, core, player_queries
+from database.core import StorageError
 
 
 COOLING_MS = 7 * 24 * 60 * 60 * 1000
@@ -15,21 +14,16 @@ def now_ms():
     return time.time_ns() // 1_000_000
 
 
-def deadline(db, user):
-    row = db.get(tables.AccountDeletions, user_id=user)
-    return row.deadline if row else None
-
-
 def pending(path, user):
-    with connect(path) as db:
-        return deadline(db, user) is not None
+    with core.read(path) as db:
+        return accounts.deadline(db, user) is not None
 
 
 def _withdraw(db, user, expected=None):
-    due = deadline(db, user)
+    due = accounts.deadline(db, user)
     if due is None or (expected is not None and due != expected) or now_ms() >= due:
         return False
-    db.remove(tables.AccountDeletions, user_id=user, deadline=due)
+    accounts.clear_deletion(db, user, due)
     return True
 
 
@@ -42,16 +36,16 @@ def request(path, user, cancel, matches):
 
 
 def change(db, user, cancel):
-    if not db.exists(tables.PlayerSaves, user_id=user):
+    if not player_queries.save_exists(db, user):
         return False
     if cancel:
         return _withdraw(db, user)
-    due = deadline(db, user)
+    due = accounts.deadline(db, user)
     now = now_ms()
     if due is not None and now >= due:
         return False
     if due is None:
-        db.add(tables.AccountDeletions(user, now + COOLING_MS))
+        accounts.schedule_deletion(db, user, now + COOLING_MS)
     return True
 
 
@@ -65,30 +59,26 @@ def withdraw(path, user, expected):
 
 def expire(path, user):
     with core.transaction(path) as db:
-        due = deadline(db, user)
+        due = accounts.deadline(db, user)
         if due is None or now_ms() < due:
             return
-        accounts.delete_save_rows(db, user)
-        db.remove(tables.MobageDevices, user_id=user)
-        db.remove(tables.AccountDisplayNames, user_id=user)
-        db.remove(tables.MobageAccounts, user_id=int(user))
-        db.remove(tables.AccountDeletions, user_id=user, deadline=due)
+        accounts.delete_account(db, user, due)
 
 
 def expire_device(path, device):
     if not isinstance(device, str):
         raise ValueError("invalid device")
-    with connect(path) as db:
-        row = db.get(tables.MobageDevices, device_id=device)
-        due = deadline(db, row.user_id) if row else None
+    with core.read(path) as db:
+        user = accounts.device_user(db, device)
+        due = accounts.deadline(db, user) if user is not None else None
     if due is not None and due <= now_ms():
-        expire(path, row.user_id)
+        expire(path, user)
 
 
 def sweep(path, stop):
     while not stop.is_set():
         try:
-            with connect(path) as db:
+            with core.read(path) as db:
                 users = accounts.due_deletions(db, now_ms())
             for user in users:
                 if stop.is_set():

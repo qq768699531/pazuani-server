@@ -8,15 +8,24 @@ from .tables import ActivityProgress as Metric, MailRewards as Reward, PlayerMai
 _MATCH = and_(Mail.user_id == Reward.user_id, Mail.uid == Reward.uid)
 
 
-def mail_details(user, uid=None):
+def mail_details(db, user, uid=None):
     columns = (Mail.subject, Mail.body, Mail.received_at, Mail.is_html, Mail.opened, Reward.money,
                Reward.anitama, Reward.claimed, Reward.item_id, Reward.item_num)
     if uid is None:
         columns = (Mail.uid, *columns)
     query = select(*columns).select_from(Mail).outerjoin(Reward, _MATCH).where(Mail.user_id == user)
     if uid is not None:
-        return query.where(Mail.uid == uid)
-    return query.order_by(Mail.received_at.desc(), Mail.uid.desc()).limit(100)
+        return db.execute(query.where(Mail.uid == uid)).fetchone()
+    return db.execute(query.order_by(Mail.received_at.desc(), Mail.uid.desc()).limit(100)).fetchall()
+
+
+def update_unclaimed_reward(db, user, uid, money, anitama):
+    db.change(Reward, dict(money=money, anitama=anitama), user_id=user, uid=uid, claimed=0)
+
+
+def update_message(db, user, uid, values):
+    db.change(Mail, dict(subject=values["subject"], body=values["body"], received_at=values["received_at"],
+                         is_html=int(values["is_html"]), opened=int(values["opened"])), user_id=user, uid=uid)
 
 
 class MailTransaction(Activities):

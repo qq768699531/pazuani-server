@@ -63,7 +63,7 @@ def rate(row, wave, *, material=False):
 
 def _materials(tx):
     try:
-        return gifts.material_map(gift_store.materials(tx.connection))
+        return gifts.material_map(gift_store.materials(tx))
     except ValueError as exc:
         raise LookupError("invalid evolution materials") from exc
 
@@ -139,7 +139,7 @@ def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
     items = {}
     for drop in drops:
         if drop["type"] == BIG_BOSS_TICKET_ICON:
-            items = gift_store.items(tx.connection)
+            items = gift_store.items(tx)
             props = items.get(BIG_BOSS_TICKET)
             if not props or props[0] != BIG_BOSS_TICKET or props[-1] != BIG_BOSS_TICKET_ICON:
                 raise LookupError("missing raid ticket definition")

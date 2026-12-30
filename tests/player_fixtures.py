@@ -34,8 +34,7 @@ def mark_tutorial_complete(db, user_id):
         connection.begin(write=True)
         if connection.exists(tables.TutorialCompleted, user_id=user_id):
             return True
-        row = connection.execute(queries.character(user_id, pending=True)).fetchone()
-        if row is None:
+        if queries.character(connection, user_id, pending=True) is None:
             return False
         connection.add(tables.TutorialCompleted(user_id))
         connection.remove(tables.TutorialPending, user_id=user_id)

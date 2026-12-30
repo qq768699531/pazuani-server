@@ -26,3 +26,8 @@ class CommanderTransaction(InventoryTransaction):
         ).rowcount
         if changed != 1:
             raise LookupError("recovery policy changed")
+
+    def update_recovery(self, user_id, stamina, stamina_anchor, bp, bp_anchor, stamina_max):
+        self.connection.change(tables.PlayerRecovery,
+                               dict(stamina=stamina, stamina_anchor=stamina_anchor, bp=bp,
+                                    bp_anchor=bp_anchor, stamina_max=stamina_max), user_id=user_id)

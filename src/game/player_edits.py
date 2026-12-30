@@ -4,12 +4,11 @@ import math
 import re
 from datetime import datetime
 
-from database import catalog_queries as queries, core, tables
+from database import accounts, catalog_queries as queries, core, mail, player_queries
 from database.activities import Activities
 from database.core import revision
-from database.mail import mail_details
 from database.restaurant import RestaurantTransaction
-from game import account_deletion, commander_state, friends, home_state, numeric_rules, preferences, restaurant, wallet
+from game import commander_state, friends, home_state, numeric_rules, preferences, restaurant, wallet
 from game.domain.recovery import Rules
 from game.player import require_player, validate_user_id
 
@@ -74,7 +73,7 @@ def _section(transaction, user_id, section):
         return {"values": values, "revision": revision(snapshot)}
     if section != "preferences":
         raise ValueError("invalid player section")
-    row = transaction.connection.get(tables.PlayerPreferences, user_id=user_id)
+    row = player_queries.stored_preferences(transaction, user_id)
     if row is None:
         return None
     flags = tuple(getattr(row, key) for key in preferences.FIELDS)
@@ -85,7 +84,7 @@ def _section(transaction, user_id, section):
 def player_state(path, user_id):
     validate_user_id(user_id)
     with core.transaction(path, RestaurantTransaction, write=False) as transaction:
-        require_player(transaction.connection, user_id)
+        require_player(transaction, user_id)
         return {key: _section(transaction, user_id, key) for key in _FIELDS}
 
 
@@ -108,8 +107,7 @@ def update_section(path, user_id, section, changes, expected):
             or not set(changes) <= _FIELDS[section] or not isinstance(expected, str)):
         raise ValueError("invalid player section changes")
     with core.transaction(path, RestaurantTransaction) as transaction:
-        db = transaction.connection
-        require_player(db, user_id)
+        require_player(transaction, user_id)
         current = _section(transaction, user_id, section)
         if current is None:
             raise LookupError("player section is not initialized")
@@ -123,7 +121,7 @@ def update_section(path, user_id, section, changes, expected):
         elif section == "preferences":
             for key in preferences.FIELDS:
                 _flag(values[key], key)
-            preferences.save(db, user_id, {key: int(values[key]) for key in preferences.FIELDS})
+            player_queries.save_preferences(transaction, user_id, {key: int(values[key]) for key in preferences.FIELDS})
         elif section == "restaurant":
             rate = values["manpuku_rate"]
             if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
@@ -143,7 +141,7 @@ def update_mail(path, user_id, uid, changes, expected):
             or not set(changes) <= set(MAIL_FIELDS) or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
     with core.transaction(path) as db:
-        previous = db.execute(mail_details(user_id, uid)).fetchone()
+        previous = mail.mail_details(db, user_id, uid)
         if previous is None:
             raise LookupError("mail not found")
         current = mail_record(previous)
@@ -172,14 +170,9 @@ def update_mail(path, user_id, uid, changes, expected):
                 raise ValueError("only unclaimed mail attachments can be edited")
             for key in ("money", "anitama"):
                 _integer(values[key], f"mail {key}")
-            db.change(
-                tables.MailRewards, dict(money=values['money'], anitama=values['anitama']), user_id=user_id,
-                uid=uid, claimed=0)
-        db.change(
-            tables.PlayerMail,
-            dict(subject=values['subject'], body=values['body'], received_at=date, is_html=int(values['is_html']), opened=int(values['opened'])),
-            user_id=user_id, uid=uid)
-        return mail_record(db.execute(mail_details(user_id, uid)).fetchone())
+            mail.update_unclaimed_reward(db, user_id, uid, values["money"], values["anitama"])
+        mail.update_message(db, user_id, uid, values)
+        return mail_record(mail.mail_details(db, user_id, uid))
 
 
 def list_players(path, search, page, page_size=PAGE_SIZE, *,
@@ -187,25 +180,25 @@ def list_players(path, search, page, page_size=PAGE_SIZE, *,
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    with core.connect(path) as db:
-        query = queries.players(search, character_id, character_id_min, character_id_max)
-        total, rows = queries.list_page(db, query, tables.PlayerSaves, {"user_id", "character_id"}, sort, desc, page, page_size)
+    with core.read(path) as db:
+        total, rows = queries.players(db, search, character_id, character_id_min, character_id_max,
+                                      sort, desc, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "players": [row.record() for row in rows]}
 
 
 def player_detail(path, user_id):
     validate_user_id(user_id)
-    with core.connect(path) as db:
-        player = db.get(tables.PlayerSaves, user_id=user_id)
+    with core.read(path) as db:
+        player = player_queries.player_save(db, user_id)
         if player is None:
             raise LookupError("player not found")
         balance = Activities(db).wallet_balance(user_id)
-        items = db.execute(queries.player_items(user_id)).fetchall()
-        mails = db.execute(mail_details(user_id)).fetchall()
+        items = queries.player_items(db, user_id)
+        mails = mail.mail_details(db, user_id)
         return {
             **player.record(),
-            "deletion_deadline": account_deletion.deadline(db, user_id),
+            "deletion_deadline": accounts.deadline(db, user_id),
             "wallet": None if balance is None else {"money": balance[0], "anitama": balance[1]},
             "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
             "mail": [{"uid": row[0], **mail_record(row[1:])} for row in mails],
@@ -231,8 +224,7 @@ def _update_items(db, user_id, changes):
             raise LookupError("player item not found")
         if quantities[key] != item["expected"]:
             raise ValueError("player item changed since it was loaded")
-    db.change_many(tables.PlayerItems, (tables.PlayerItems.num,),
-                   [(edits[key]["quantity"], user_id, key) for key in sorted(edits)])
+    player_queries.update_item_quantities(db, user_id, {key: item["quantity"] for key, item in edits.items()})
 
 
 def update_player(path, user_id, changes):
@@ -240,9 +232,8 @@ def update_player(path, user_id, changes):
     if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
         raise ValueError("invalid player changes")
     with core.transaction(path, Activities) as tx:
-        db = tx.connection
-        require_player(db, user_id)
+        require_player(tx, user_id)
         if "wallet" in changes:
             wallet.replace(tx, user_id, changes["wallet"])
         if "items" in changes:
-            _update_items(db, user_id, changes)
+            _update_items(tx, user_id, changes)

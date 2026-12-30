@@ -6,7 +6,7 @@ import io
 import json
 import tempfile
 import unittest
-from database import core
+from database import accounts, core
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import test_db
 from .isolated_server import endpoint
@@ -304,7 +304,7 @@ class UpdateMobanameTests(unittest.TestCase):
         raw = wire_protocol.transform(base64.b64decode(stale.wfile.getvalue()), self.cipher)
         self.assertEqual(json.loads(raw.splitlines()[1])["id"], 400)
         with database.core.connect(self.paths) as db:
-            due = account_deletion.deadline(db, user)
+            due = accounts.deadline(db, user)
         stop = mock.Mock()
         stop.is_set.side_effect = [False, False, True]
         with mock.patch.object(account_deletion, "now_ms", return_value=due):

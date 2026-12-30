@@ -1,7 +1,7 @@
 from sqlalchemy import delete, false, func, select, update
 
 from . import card_queries
-from . import tables
+from . import core, tables
 from .activities import Activities
 from .core import StorageConflict, require_save
 from .tables import (
@@ -20,6 +20,7 @@ def _leader(user):
 
 
 def clear_previous_leader(connection, user_id, char, serial, visit_fields):
+    connection = core.session(connection)
     before = select(Slot.char_id).where(card_queries.leader(user_id))
     unchanged = before.where(Slot.char_id.is_not_distinct_from(char),
                              Slot.serial_no.is_not_distinct_from(serial)).exists()

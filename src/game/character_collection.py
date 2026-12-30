@@ -25,8 +25,8 @@ def resource_choices(db, kind, complete):
 
 
 def image_references(db, models):
-    with core.connect(db) as conn:
-        rows = conn.execute(catalog_queries.image_links(list(models))).fetchall()
+    with core.read(db) as conn:
+        rows = catalog_queries.image_links(conn, list(models))
     if len(rows) != len(models):
         raise LookupError("missing Directus image")
     if any(model != models[key] for key, model, _, _ in rows):

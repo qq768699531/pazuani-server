@@ -585,8 +585,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
-        with (mock.patch.object(database.core, "connect", wraps=database.core.connect) as connect,
-              mock.patch.object(game.player, "connect", side_effect=AssertionError("summary lease"))):
+        with mock.patch.object(database.core, "connect", wraps=database.core.connect) as connect:
             page = home_state.mypage(self.db, "user", commander, resources, now=100, catalog=self.characters)
             self.assertEqual(connect.call_count, 1)
         self.assertEqual(page["numStockChara"], 1)
@@ -802,13 +801,13 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with core.transaction(self.db, CommanderTransaction) as transaction:
             old = transaction.home_settings("user")
             transaction.update_home_settings("user", None, *old[1:])
-        rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
+        rules = definition_database.read_rules(self.db, "home_menu_rules")
+        rules["initial_display_name"] = "Configured name"
+        definition_fixtures.save_rules(self.db, "home_menu_rules", rules)
         economy = numeric_rules.load_economy_rewards(seed_db())
-        with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules) as load, \
-                mock.patch.object(core, "connect", wraps=core.connect) as lease:
+        with mock.patch.object(core, "connect", wraps=core.connect) as lease:
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
             lease.assert_called_once_with(self.db)
-            self.assertTrue(hasattr(load.call_args.args[0], "execute"))
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), ("Configured name", *old[1:]))
         with mock.patch.object(CommanderTransaction, "initialize_home_display_name",

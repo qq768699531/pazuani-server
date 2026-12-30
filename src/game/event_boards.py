@@ -6,7 +6,6 @@ from game.automatic_rewards import deliver_mail
 import secrets
 from datetime import datetime, timezone
 
-from database.activities import Activities
 from database import core, gift_store
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
@@ -33,8 +32,8 @@ def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
 
 
 def lap_keys(db):
-    with core.connect(db) as conn:
-        items = gift_store.items(conn.reader())
+    with core.read(db) as conn:
+        items = gift_store.items(conn)
     return [(lap, _key_name(items, key)) for lap, key in sorted(KEY_LAPS.items())]
 
 
@@ -49,7 +48,7 @@ def _lap_prize(tx, lap):
     key = KEY_LAPS.get(lap)
     if key is None:
         return f"{LAP_MONEY}両", LAP_MONEY, None
-    name = _key_name(gift_store.items(tx.connection), key)
+    name = _key_name(gift_store.items(tx), key)
     return f"{name}×1", 0, key
 
 
@@ -143,9 +142,9 @@ def player(tx, user, catalog):
 def social(transaction, user, mode, catalog, prefix):
     # Both friends may already hold their own save locks. Read the display
     # data without locking the other save. Claims still use the writer.
-    tx = Activities(transaction.connection.reader())
+    tx = transaction.read_only()
     others = []
-    rules = numeric_rules.load_commander_progression(tx.connection)
+    rules = numeric_rules.load_commander_progression(tx)
     for friend in tx.friends(user):
         if not tx.value(friend, prefix + "joined"):
             continue

@@ -10,7 +10,6 @@ from contextlib import nullcontext
 from database import core
 from database.activities import Activities
 from game import player
-from database.core import connect
 from game import (
     battle_drops, battles, cat_battles, challenge_battles, character_definitions, event_battles,
     friends, gacha, grace_battles, normal_battles, puzzle_rules, server_clock, stage_rewards,
@@ -225,8 +224,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
             ordinary = True
-            reader = tx.connection.reader()
-            row = normal_battles.schedule(db, user, catalog, reader=reader).get(area)
+            row = normal_battles.schedule(db, user, catalog, reader=tx).get(area)
         if row is None:
             raise LookupError("unknown ordinary battle area")
         if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
@@ -380,8 +378,7 @@ def handle(db, user, action, payload, catalog):
     if action == "battle_return_check":
         # Read the saved key and target from one snapshot. Raid settlement
         # updates the boss before closing other players' outstanding attacks.
-        with connect(db) as connection:
-            tx = Activities(connection.reader())
+        with core.read(db, Activities) as tx:
             if not isinstance(payload.get("return_key"), str) or not payload["return_key"]:
                 raise ValueError("invalid return key")
             raid = tx.snapshot(user, "raid_run")
@@ -456,8 +453,7 @@ def handle(db, user, action, payload, catalog):
     # GamePuzzle 0x524834–0x524844 passes the course morale cost with
     # area_id=-1 for survival. The stage ID is only used for the result.
     if action == "useStamina" and type(area) is int and area == -1 and not pending:
-        with connect(db) as connection:
-            reader = Activities(connection.reader())
+        with core.read(db, Activities) as reader:
             return challenge_battles.survival_stamina(reader, user, payload)
     if type(area) is not int or not 0 < area < 2**31:
         raise ValueError("invalid area ID")

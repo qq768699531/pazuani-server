@@ -81,9 +81,8 @@ def enemy(tx, user, mode, round_no, catalog):
 
 
 def rules(tx, user):
-    db = tx.connection
-    curve = numeric_rules.load_commander_progression(db)
-    resources = numeric_rules.load_recovery_rules(db)
+    curve = numeric_rules.load_commander_progression(tx)
+    resources = numeric_rules.load_recovery_rules(tx)
     pos = commander_state.position(tx, user, curve)
     return curve, resources, pos, commander_state.recovery_rules(pos.level, resources)
 

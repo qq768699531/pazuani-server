@@ -2,7 +2,7 @@
 
 from sqlalchemy import delete, select, update
 
-from . import tables
+from . import core, tables
 from .tables import (
     ActivityProgress as Metric, EvolutionItems as Item, GiftCampaigns as Campaign,
     GiftRewards as Reward, GiftRevision as Revision,
@@ -15,7 +15,7 @@ MATERIAL = ("id", "category", "icon", "price", "anitama", "name", "description")
 
 def claim_reader(connection):
     # Take the revision first, as admin publication does, before items and campaigns.
-    reader = connection.reader(shared=True)
+    reader = core.session(connection).reader(shared=True)
     revision(reader)
     return reader
 
@@ -41,22 +41,34 @@ def campaigns(conn, now=None):
 
 
 def materials(conn):
-    return [dict(zip(MATERIAL, row, strict=True)) for row in conn.fetch(
+    return [dict(zip(MATERIAL, row, strict=True)) for row in core.session(conn).fetch(
                         tables.GiftMaterials, order_by=(tables.GiftMaterials.id,))]
 
 
+def item_rows(conn):
+    return core.session(conn).fetch(tables.ItemMaster, order_by=(tables.ItemMaster.item_id,)).fetchall()
+
+
 def items(conn):
-    return {r[0]: tuple(r[1:]) for r in conn.fetch(tables.ItemMaster, order_by=(tables.ItemMaster.item_id,))}
+    return {r[0]: tuple(r[1:]) for r in item_rows(conn)}
+
+
+def item(conn, item_id):
+    return core.session(conn).fetch(tables.ItemMaster, item_id=item_id).fetchone()
+
+
+def update_item(conn, item_id, changes):
+    conn.change(tables.ItemMaster, changes, item_id=item_id)
 
 
 def item_balance(conn, user, key):
-    return conn.fetch(
+    return core.session(conn).fetch(
                tables.PlayerItems, tables.PlayerItems.num, tables.PlayerItems.use_item_id, user_id=user,
                item_id=key).fetchone()
 
 
 def put_item(conn, user, key, total, props):
-    conn.sync(tables.PlayerItems(user, key, total, *props))
+    core.session(conn).sync(tables.PlayerItems(user, key, total, *props))
 
 
 def revision(conn):
@@ -64,22 +76,23 @@ def revision(conn):
 
 
 def return_campaigns(conn, now, offline_days):
-    return conn.execute(select(Campaign.id).where(
-                Campaign.kind == "return", Campaign.starts <= now, Campaign.ends > now,
-                Campaign.offline_days <= offline_days)).fetchall()
+    query = select(Campaign.id).where(Campaign.kind == "return", Campaign.starts <= now,
+                                      Campaign.ends > now, Campaign.offline_days <= offline_days)
+    return [key for key, in core.session(conn).reader(shared=True).execute(query)]
 
 
 def scheduled_rewards(reader, character, now):
-    return reader.execute(select(Campaign.id, Reward.ordinal, Reward.unit_level)
-            .join(Reward, Reward.campaign == Campaign.id)
-            .where(Campaign.ends > now, Reward.kind == "character", Reward.resource_id == character)
-            .order_by(Campaign.position_no, Reward.ordinal))
+    query = (select(Campaign.id, Reward.ordinal, Reward.unit_level)
+             .join(Reward, Reward.campaign == Campaign.id)
+             .where(Campaign.ends > now, Reward.kind == "character", Reward.resource_id == character)
+             .order_by(Campaign.position_no, Reward.ordinal))
+    return reader.execute(query).fetchall()
 
 
 def held_materials(conn):
-    return conn.reader().execute(select(
-            Item.evo_item_id, Item.ctgry_id, Item.icon_id, Item.price, Item.anitama,
-            Item.evolveitem_name, Item.evolveitem_message).distinct())
+    query = select(Item.evo_item_id, Item.ctgry_id, Item.icon_id, Item.price, Item.anitama,
+                   Item.evolveitem_name, Item.evolveitem_message).distinct()
+    return conn.reader().execute(query).fetchall()
 
 
 def remove_metrics(conn, keys):
@@ -95,3 +108,18 @@ def replace(conn, rows, definitions):
         tables.GiftRewards(row["id"], i, *(reward[k] for k in REWARD))
         for row in rows for i, reward in enumerate(row["rewards"])))
     conn.execute(update(Revision).where(Revision.id == 1).values(revision=Revision.revision + 1))
+
+
+def login_schedule(conn, month, *, shared=False):
+    conn = core.session(conn)
+    if shared:
+        conn = conn.reader(shared=True)
+    return conn.find(tables.LoginRewards, order_by=(tables.LoginRewards.ordinal,), period=month)
+
+
+def save_login_schedule(conn, month, rows, revision):
+    if rows:
+        conn.sync(*(tables.LoginRewards(None, month, day, row["kind"], row["amount"], revision)
+                    for day, row in enumerate(rows, 1)))
+    else:
+        conn.remove(tables.LoginRewards, period=month)

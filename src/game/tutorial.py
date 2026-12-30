@@ -1,6 +1,6 @@
 """教程进度只能前进。首次通关必须同时核对结算、剧情和黑卷发放。"""
 
-from database import core, gift_store, player_queries as queries, tables
+from database import core, gift_store, player_queries as queries
 from database.activities import Activities
 from database.inventory import InventoryTransaction
 from database.commander import CommanderTransaction
@@ -24,17 +24,16 @@ def advance(tx, user_id, progress):
     if pending is None or progress < pending:
         return False
     if progress == TUTORIAL_CLEAR:
-        tx.connection.add(tables.TutorialCompleted(user_id))
-        tx.connection.remove(tables.TutorialPending, user_id=user_id)
+        tx.complete_tutorial(user_id)
     else:
-        tx.connection.change(tables.TutorialPending, dict(progress=progress), user_id=user_id)
+        tx.update_tutorial_progress(user_id, progress)
     return True
 
 
 def add_topics(tx, user_id, seen):
     if type(seen) is not int or not 0 <= seen < 2 ** 32:
         raise ValueError("invalid tutorial topics")
-    return tx.connection.execute(queries.add_topics(user_id, seen)).rowcount > 0
+    return queries.add_topics(tx, user_id, seen)
 
 
 def title_state(db, user_id):
@@ -80,30 +79,27 @@ def finish_first_play(db, user_id, tutorials):
         run = tx.snapshot(user_id, "tutorial.battle")
         if pending != 8 or not run or run["replay"] or not run["settled"]:
             return False
-        conn = tx.connection
-        selection = conn.fetch(tables.StarterSelections, tables.StarterSelections.selection, user_id=user_id).fetchone()
-        if not selection or not tutorials or selection[0] not in tutorials:
+        selection = queries.starter_selection(tx, user_id)
+        if selection is None or not tutorials or selection not in tutorials:
             raise LookupError("tutorial mapping unavailable")
-        played = set(conn.fetch(
-                        tables.StoryPlayed, tables.StoryPlayed.adv_part_id, tables.StoryPlayed.event_type,
-                        order_by=(tables.StoryPlayed.event_type,), user_id=user_id))
+        played = set(queries.played_story_events(tx, user_id))
         if not any(row["area_id"] == -1 and all((row["adv_part_id"], kind) in played for kind in (1, 2))
-                   for row in tutorials[selection[0]]["stories"]):
+                   for row in tutorials[selection]["stories"]):
             return False
-        item = conn.fetch(tables.ItemMaster, item_id=BLACK_SCROLL).fetchone()
+        item = gift_store.item(tx, BLACK_SCROLL)
         if not item or item[1] != BLACK_SCROLL or not item[2].strip():
             raise LookupError("tutorial scroll unavailable")
-        held = gift_store.item_balance(conn, user_id, BLACK_SCROLL)
+        held = gift_store.item_balance(tx, user_id, BLACK_SCROLL)
         if held and (held[1] != BLACK_SCROLL or not 0 <= held[0] < 2**31 - 1):
             return False
         if not advance(tx, user_id, TUTORIAL_CLEAR):
             return False
-        gift_store.put_item(conn, user_id, BLACK_SCROLL, (held[0] if held else 0) + 1, item[1:])
+        gift_store.put_item(tx, user_id, BLACK_SCROLL, (held[0] if held else 0) + 1, item[1:])
         return True
 
 
 def mypage_summary(reader, user_id):
-    row = reader.execute(queries.tutorial_state(user_id, home=True)).fetchone()
+    row = queries.tutorial_state(reader, user_id, home=True)
     if row is None:
         return None
     mail, requests, stock, progress, complete, topics = row

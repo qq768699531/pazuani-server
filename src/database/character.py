@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
 from . import card_queries as cards
-from . import tables
+from . import player_queries, tables
 from .core import StorageConflict, require_save
 from .inventory import (
     _character_value, _decode_character, _read_character, _update_character, _write_character_nodes, grace_capacity,
@@ -103,8 +103,7 @@ class CharacterInventoryTransaction(CommanderTransaction):
             tables.CharacterInstanceNodes, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def starter_selection(self, user_id):
-        row = self.connection.get(tables.StarterSelections, user_id=user_id)
-        return None if row is None else row.selection
+        return player_queries.starter_selection(self.connection, user_id)
 
     def starter_state(self, user_id, *, current=False):
         # Concurrent INSERT IGNORE losers already hold shared locks on this row.

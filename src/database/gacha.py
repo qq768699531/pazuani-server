@@ -8,12 +8,55 @@ from .tables import DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Ro
 
 
 def boss_offer(connection):
-    return connection.fetch(tables.BossOffer, tables.BossOffer.price, tables.BossOffer.stock, id=1).fetchone() or (None, None)
+    offer = tables.BossOffer
+    return core.session(connection).fetch(offer, offer.price, offer.stock, id=1).fetchone() or (None, None)
 
 
 def set_boss_offer(connection, price, stock):
     connection.remove(tables.BossOffer, id=1)
     connection.add(tables.BossOffer(1, price, stock))
+
+
+def daily_free(connection, kind):
+    row = core.session(connection).get(tables.DailyDrawLimits, kind=kind)
+    return row.free_singles if row else None
+
+
+def save_daily_free(connection, kind, count):
+    connection.sync(tables.DailyDrawLimits(kind, count))
+
+
+def create_pool(connection, key, kind, title, description):
+    connection.add(Roster(key, 0), ignore=True)
+    connection.add(PoolConfig(None, kind, title, description, None, None), ignore=True)
+
+
+def update_pool(connection, kind, values):
+    connection.change(PoolConfig, dict(title=values["title"], description=values["description"],
+                                       starts_at=values["starts_at"], ends_at=values["ends_at"],
+                                       enabled=int(values["enabled"])), kind=kind)
+
+
+def delete_pool(connection, kind, *, remove_offer):
+    if not connection.remove(PoolConfig, kind=kind).rowcount:
+        return False
+    if remove_offer:
+        connection.remove(tables.BossOffer, id=1)
+    connection.remove(tables.DailyDrawLimits, kind=kind)
+    return True
+
+
+def has_pool(connection, kind):
+    return connection.exists(PoolConfig, kind=kind)
+
+
+def roster_revision(connection, key):
+    return connection.get(Roster, kind=key).revision
+
+
+def clear_roster(connection, key):
+    advance(connection, key, roster_revision(connection, key))
+    connection.remove(DrawMembers, kind=key)
 
 
 def _close_empty(shared):
@@ -23,7 +66,8 @@ def _close_empty(shared):
 
 
 def roster_keys(connection, prefix):
-    return connection.execute(select(Roster.kind).where(Roster.kind.startswith(prefix)))
+    query = select(Roster.kind).where(Roster.kind.startswith(prefix))
+    return [key for key, in connection.execute(query)]
 
 
 def advance(connection, key, expected):
@@ -32,7 +76,7 @@ def advance(connection, key, expected):
 
 
 def config(connection, kind):
-    row = connection.get(tables.DrawPoolConfig, kind=kind)
+    row = core.session(connection).get(tables.DrawPoolConfig, kind=kind)
     if not row:
         raise LookupError("draw configuration unavailable")
     return row
@@ -43,19 +87,22 @@ def close_shared_pools(connection, kinds):
 
 
 def draw_weights(connection, kind):
-    return dict(connection.fetch(
+    return dict(core.session(connection).fetch(
         DrawMembers, DrawMembers.char_id, DrawMembers.weight,
         order_by=(DrawMembers.sequence_no,), kind=kind))
 
 
-def boss_configuration(connection):
+def boss_configuration(connection, *, shared=False):
+    connection = core.session(connection)
+    if shared:
+        connection = connection.reader(shared=True)
     # Keep the same acquisition order for readers and editors.
     settings = config(connection, "boss")
     return settings, draw_weights(connection, "boss"), boss_offer(connection)
 
 
 def read_configs(connection):
-    return {row.kind: row for row in connection.find(
+    return {row.kind: row for row in core.session(connection).find(
         tables.DrawPoolConfig, order_by=(tables.DrawPoolConfig.sequence_no,))}
 
 

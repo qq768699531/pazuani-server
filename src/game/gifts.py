@@ -34,8 +34,7 @@ def login(tx, user, now):
         return
     tx.put(user, "gift.login", day)
     if previous >= 0:
-        conn = tx.connection.reader(shared=True)
-        for campaign, in store.return_campaigns(conn, now, day - previous):
+        for campaign in store.return_campaigns(tx, now, day - previous):
             key = "gift.earned." + campaign
             tx.put(user, key, tx.value(user, key) + 1)
 
@@ -161,7 +160,6 @@ def validate(rows, catalog, items, materials):
 
 
 def fits(tx, user, rewards, items, materials):
-    conn = tx.connection
     counts = {}
     units = sum(r["amount"] for r in rewards if r["kind"] == "character")
     stock = tx.character_count(user) if units else 0
@@ -179,7 +177,7 @@ def fits(tx, user, rewards, items, materials):
                 if held and material_conflicts(held[1:], materials[key]):
                     raise ValueError("conflicting material definition")
             else:
-                held = store.item_balance(conn, user, key)
+                held = store.item_balance(tx, user, key)
                 if held and held[1] != items[key][0]:
                     raise ValueError("conflicting item type")
             counts[pair] = held[0] if held else 0
@@ -190,7 +188,6 @@ def fits(tx, user, rewards, items, materials):
 
 
 def grant(tx, user, r, characters, items, materials, now, uid, title):
-    conn = tx.connection
     kind, key, amount = r["kind"], r["id"], r["amount"]
     if kind in ("friend", "money", "anitama"):
         result = automatic_rewards.credit(tx, user, kind, amount, uid=uid, title=title or "全員プレゼント",
@@ -218,10 +215,10 @@ def grant(tx, user, r, characters, items, materials, now, uid, title):
             tx.add_gift_item(user, key, total, now, props)
         return dict(evolveitem_id=key, evolveitem_num=amount, evolveitem_name=props[4],
                     evolveitem_icon=props[1], evolveitem_numNow=total)
-    held = store.item_balance(conn, user, key)
+    held = store.item_balance(tx, user, key)
     total = (held[0] if held else 0) + amount
     props = items[key]
-    store.put_item(conn, user, key, total, props)
+    store.put_item(tx, user, key, total, props)
     return dict(use_item_id=props[0], use_item_num=amount, use_item_name=props[1],
                 use_item_icon=props[4], use_item_numNow=total)
 
@@ -236,7 +233,7 @@ def request(db, user, catalog):
         if not state[1]:
             return result
         now = server_clock.unix_seconds()
-        conn = store.claim_reader(tx.connection)
+        conn = store.claim_reader(tx)
         rows = store.campaigns(conn, now)
         if not rows:
             return result

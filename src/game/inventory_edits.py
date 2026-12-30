@@ -1,6 +1,6 @@
 """Management of owned instances and formations, never character definitions."""
 
-from database import catalog_queries as queries, core
+from database import catalog_queries as queries, core, definitions as definition_database
 from database.character import CharacterInventoryTransaction
 from database.core import revision
 from game import character_inventory, character_synthesis, numeric_rules
@@ -36,9 +36,9 @@ def instances(path, user_id, page=1):
     validate_user_id(user_id)
     if type(page) is not int or not 1 <= page <= 2 ** 31:
         raise ValueError("invalid instance page")
-    with core.connect(path) as db:
+    with core.read(path) as db:
         require_player(db, user_id)
-        rows = db.execute(queries.instance_page(user_id, page, PAGE_SIZE)).fetchall()
+        rows = queries.instance_page(db, user_id, page, PAGE_SIZE)
         definitions = {row[0]: row[9:] for row in rows}
         decoded = CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
@@ -51,7 +51,7 @@ def instances(path, user_id, page=1):
 
 def _edit_definitions(db, changes):
     # Lock target definitions in stable order before reading any growth rules.
-    reader = db.reader(shared=True)
+    reader = definition_database.shared(db)
     keys = sorted({change["char_id"] for change in changes})
     definitions = {key: queries.instance_definition(reader, key) for key in keys}
     fields = {field for change in changes for field in change["changes"]}
@@ -81,9 +81,8 @@ def update_instances(path, user_id, changes):
             raise ValueError("duplicate instance change")
         seen.add(key)
     with core.transaction(path, CharacterInventoryTransaction) as tx:
-        db = tx.connection
-        definitions, rules, limit = _edit_definitions(db, changes)
-        require_player(db, user_id)
+        definitions, rules, limit = _edit_definitions(tx, changes)
+        require_player(tx, user_id)
         for change in changes:
             key = (change["char_id"], change["serial_no"])
             data = tx.owned_character(user_id, *key)
@@ -114,11 +113,10 @@ def _formation(transaction, user_id):
 def formation(path, user_id):
     validate_user_id(user_id)
     with core.transaction(path, CharacterInventoryTransaction, write=False) as transaction:
-        db = transaction.connection
-        require_player(db, user_id)
+        require_player(transaction, user_id)
         result = _formation(transaction, user_id)
         result["choices"] = [{"id": key, "sn": serial, "name": name}
-                             for key, serial, name in db.execute(queries.formation_choices(user_id))]
+                             for key, serial, name in queries.formation_choices(transaction, user_id)]
         return result
 
 
@@ -128,7 +126,7 @@ def update_formation(path, user_id, changes, expected):
             or not set(changes) <= {"equip_tbl_id", "tables"} or not isinstance(expected, str)):
         raise ValueError("invalid formation changes")
     with core.transaction(path, CharacterInventoryTransaction) as transaction:
-        require_player(transaction.connection, user_id)
+        require_player(transaction, user_id)
         current = _formation(transaction, user_id)
         if current["revision"] != expected:
             raise ValueError("formation changed since it was loaded")

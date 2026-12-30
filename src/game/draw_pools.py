@@ -2,7 +2,7 @@
 
 from typing import NamedTuple
 
-from database import core, gacha as store, tables
+from database import core, gacha as store
 from game.tutorial import BLACK_SCROLL
 
 SHARED_ROSTERS = {"rare_10": "rare"}
@@ -77,14 +77,14 @@ def draw_cost(connection, kind):
     cost = UNIT_COSTS.get(kind) or REQUEST_COSTS["stepup" if is_step(kind) else kind]
     if not supports_free_singles(kind):
         return cost
-    row = connection.fetch(tables.DailyDrawLimits, tables.DailyDrawLimits.free_singles, kind=kind).fetchone()
-    return cost._replace(daily_free=row[0] if row else int(kind == "friend"))
+    free = store.daily_free(connection, kind)
+    return cost._replace(daily_free=free if free is not None else int(kind == "friend"))
 
 
 def set_daily_free(connection, kind, count):
     if not supports_free_singles(kind) or type(count) is not int or not 0 <= count < 2**31:
         raise ValueError("无效的每日免费单抽次数")
-    connection.sync(tables.DailyDrawLimits(kind, count))
+    store.save_daily_free(connection, kind, count)
 
 
 def roster_kind(kind):
@@ -104,15 +104,14 @@ def create_pool(path, title, kind="stepup"):
         raise ValueError("请填写有效卡池名称")
     with core.transaction(path) as connection:
         if kind == "stepup":
-            numbers = [step_number(row[0]) for row in store.roster_keys(connection, "stepup")]
+            numbers = [step_number(key) for key in store.roster_keys(connection, "stepup")]
             group = max(numbers, default=0) + 1
             if group >= 2**31:
                 raise ValueError("特赏编号已用尽")
             kind = f"stepup{group}"
         elif kind not in POOL_KINDS or is_step(kind) or kind in store.read_configs(connection):
             raise ValueError("卡池入口无效或已存在")
-        connection.add(tables.DrawRosters(roster_kind(kind), 0), ignore=True)
-        connection.add(tables.DrawPoolConfig(None, kind, title.strip(), "対象の武将から抽選", None, None), ignore=True)
+        store.create_pool(connection, roster_kind(kind), kind, title.strip(), "対象の武将から抽選")
         return {"kind": kind, "title": title.strip()}
 
 
@@ -122,25 +121,24 @@ def delete_pool(path, kind):
 
 
 def delete_locked(connection, kind):
-    if not isinstance(kind, str) or not connection.remove(tables.DrawPoolConfig, kind=kind).rowcount:
+    if not isinstance(kind, str) or not store.delete_pool(connection, kind, remove_offer=kind == "boss"):
         raise ValueError("卡池不存在")
-    if kind == "boss":
-        connection.remove(tables.BossOffer, id=1)
-    connection.remove(tables.DailyDrawLimits, kind=kind)
     key = roster_kind(kind)
     if not any(roster_kind(other) == key for other in store.read_configs(connection)):
-        revision = connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind=key).fetchone()[0]
-        store.advance(connection, key, revision)
-        connection.remove(tables.DrawMembers, kind=key)
+        store.clear_roster(connection, key)
     return {"deleted": kind}
 
 
 def read_roster(connection, kind):
-    if not isinstance(kind, str) or not connection.exists(tables.DrawPoolConfig, kind=kind):
+    if not isinstance(kind, str) or not store.has_pool(connection, kind):
         raise ValueError("卡池不存在")
     key = roster_kind(kind)
-    revision = connection.get(tables.DrawRosters, kind=key).revision
-    entries = [{"id": char, "weight": weight} for char, weight in store.draw_weights(connection, key).items()]
+    revision = store.roster_revision(connection, key)
+    return roster(revision, store.draw_weights(connection, key))
+
+
+def roster(revision, weights):
+    entries = [{"id": char, "weight": weight} for char, weight in weights.items()]
     return {"revision": revision, "entries": entries}
 
 

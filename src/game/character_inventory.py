@@ -13,7 +13,7 @@ from game.domain.numeric_rules import (
 )
 from game import character_detail
 from game import commander_state
-from database import card_queries, core, inventory, tables
+from database import card_queries, core, definitions as definition_database, inventory
 from database.restaurant import clear_previous_leader
 from database.character import CharacterInventoryTransaction
 from game import recovery
@@ -43,12 +43,12 @@ def check_grace_capacity(connection, character_id, maximum):
 
 
 def _settings(connection, user_id, character_id, serial_no):
-    row = connection.execute(card_queries.settings(user_id, character_id, serial_no)).fetchone()
+    row = card_queries.settings(connection, user_id, character_id, serial_no)
     return row if row and row[1] and row[2] else None
 
 
 def read_character_settings(path, user_id, character_id, serial_no):
-    with core.connect(path) as connection:
+    with core.read(path) as connection:
         row = _settings(connection, user_id, character_id, serial_no)
     if row is None:
         return None
@@ -66,9 +66,7 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
     with core.transaction(path) as connection:
         if _settings(connection, user_id, character_id, 0) is None:
             return False
-        settings = tables.CharacterSettings
-        connection.sync(settings(user_id, character_id, int(auto_sell), int(auto_awake)),
-                        only=(settings.auto_sell, settings.auto_awake))
+        card_queries.save_settings(connection, user_id, character_id, auto_sell, auto_awake)
         return True
 
 
@@ -157,11 +155,11 @@ class GrantBatch:
         if self.total >= MAX_CLIENT_INT or serial > MAX_CLIENT_INT:
             raise OverflowError("character inventory capacity exceeded")
         if self.initial is None:
-            self.initial = character_definitions.values(self.tx.connection.reader(shared=True))
+            self.initial = character_definitions.values(definition_database.shared(self.tx))
         unit = character_definitions.new_instance(self.catalog, char, serial, self.initial)
         if level is not None:
             if self.progression is None:
-                self.progression = numeric_rules.load_character_progression(self.tx.connection.reader(shared=True))
+                self.progression = numeric_rules.load_character_progression(definition_database.shared(self.tx))
             unit["exp"] = character_cumulative_experience_for_level(
                 level, self.progression, unit["param"]["em_maxlv"])
             unit["lv"] = level
@@ -191,7 +189,7 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
 
 
 def _initialize_player(transaction, user_id, character_id, catalog, display_name):
-    definitions = transaction.connection.reader(shared=True)
+    definitions = definition_database.shared(transaction)
     character = character_definitions.stock_character(catalog, character_id, db=definitions)
     commander_rules = numeric_rules.load_commander_progression(definitions)
     initial_wallet = numeric_rules.load_economy_rewards(definitions)
@@ -298,7 +296,7 @@ def save_player_formation(db, user_id, equip_tbl_id, tables, catalog):
 
 def validate_formation_costs(tx, user_id, catalog, changed):
     equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
-    rules = numeric_rules.load_commander_progression(tx.connection)
+    rules = numeric_rules.load_commander_progression(tx)
     level = commander_state.position(tx, user_id, rules).level
     growth = rules["max_team_cost"]
     limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
@@ -320,7 +318,7 @@ def replace_formation(tx, user, table, slots):
     if table == 0:
         # 指南 0.30。更换第一队总大将重置饱腹度和进店资格，保留当天领奖记录。
         leader = (slots[0] if slots else None) or {}
-        clear_previous_leader(tx.connection, user, leader.get("id"), leader.get("sn"),
+        clear_previous_leader(tx, user, leader.get("id"), leader.get("sn"),
                               ("meal.leader", "meal.serial", "meal.inside"))
     tx.replace_formation(user, table, slots)
 

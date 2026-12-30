@@ -74,7 +74,7 @@ def logout(db, device_id, session_id):
 
 
 def sessions(path, user):
-    with core.connect(path) as db:
+    with core.read(path) as db:
         return accounts.active_sessions(db, user)
 
 
@@ -85,7 +85,7 @@ def profiles(path, user, keys):
         if not keys:
             return []
         names = {key: (account or home, bool(saved))
-                 for key, account, home, saved in accounts.profiles(tx.connection, sorted(set(keys)))
+                 for key, account, home, saved in accounts.profiles(tx, sorted(set(keys)))
                  if account or home}
     # 请求中的顺序和重复项决定分页位置，批量查询只负责补全资料。
     return [(key, *names[key]) for key in keys if key in names]

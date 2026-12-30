@@ -1,6 +1,6 @@
 """初始卡池与后台发布共用同一套开放条件和事务校验。"""
 
-from database import core, gacha as store, tables
+from database import core, gacha as store
 from database.core import revision
 from database.gacha import (
     boss_configuration, boss_offer, close_shared_pools, config as draw_config, read_configs, set_boss_offer,
@@ -25,6 +25,10 @@ def _panel_conflicts(db, kind, start, end, now):
 
 
 def read(db, kind, eligible=None):
+    return _pool_state(db, kind, eligible)[0]
+
+
+def _pool_state(db, kind, eligible):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
     try:
@@ -48,11 +52,12 @@ def read(db, kind, eligible=None):
     if cost.daily_free is not None:
         values["daily_free"] = cost.daily_free
     conflicts = _panel_conflicts(db, kind, config.starts_at, config.ends_at, now)
-    return {"values": values, "empty": empty, "server_time": now,
-            "conflicts": {other: row.title for other, row in conflicts.items()},
-            "switch_token": revision((kind, {key: _settings(row) for key, row in conflicts.items()})) if conflicts else None,
-            "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
-            "revision": revision((kind, *_settings(config), empty, cost, values))}
+    state = {"values": values, "empty": empty, "server_time": now,
+             "conflicts": {other: row.title for other, row in conflicts.items()},
+             "switch_token": revision((kind, {key: _settings(row) for key, row in conflicts.items()})) if conflicts else None,
+             "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
+             "revision": revision((kind, *_settings(config), empty, cost, values))}
+    return state, config.sequence_no, weights
 
 
 def update(db, changes, expected, kind, eligible):
@@ -95,10 +100,7 @@ def update(db, changes, expected, kind, eligible):
             set_boss_offer(db, values["price"], values["stock"])
     if "daily_free" in changes:
         set_daily_free(db, kind, changes["daily_free"])
-    db.change(
-        tables.DrawPoolConfig,
-        dict(title=values['title'], description=values['description'], starts_at=start, ends_at=end, enabled=int(values['enabled'])),
-        kind=kind)
+    store.update_pool(db, kind, values)
     result = read(db, kind, eligible)
     result["closed"] = list(conflicts)
     return result
@@ -130,9 +132,8 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
 
 
 def _pool_form(db, kind, eligible):
-    config = read(db, kind, eligible)
-    roster = draw_pools.read_roster(db, kind)
-    sequence = db.fetch(tables.DrawPoolConfig, tables.DrawPoolConfig.sequence_no, kind=kind).fetchone()[0]
+    config, sequence, weights = _pool_state(db, kind, eligible)
+    roster = draw_pools.roster(store.roster_revision(db, roster_kind(kind)), weights)
     token = revision((sequence, config["revision"], config["switch_token"], roster["revision"]))
     return dict(config["values"], kind=kind, sequence_no=sequence, form_revision=token,
                 entries=roster["entries"], cost=config["cost"], empty=bool(config["empty"]),

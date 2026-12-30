@@ -19,6 +19,7 @@ from game import character_definitions
 from game import character_inventory
 from database import core
 from database.activities import Activities
+from database.mysql_store import Session
 import database
 import game.player
 from game import gacha
@@ -88,8 +89,11 @@ class AdminHttpTests(unittest.TestCase):
             (root / name).write_bytes(data)
             entry[kind] = name
         pool = mock.MagicMock()
-        cursor = pool.connection.return_value.__enter__.return_value.execute.return_value
-        cursor.fetchall.return_value = [(1, model, entry["avatar"], entry["portrait"])]
+        self.image_cursor = mock.Mock()
+        self.image_cursor.fetchall.return_value = [(1, model, entry["avatar"], entry["portrait"])]
+        connection = mock.Mock()
+        connection.cursor.return_value = self.image_cursor
+        pool.connection.return_value.__enter__.return_value = Session(connection)
         self.server.catalog_files = CatalogFiles(mock.Mock(mysql=pool), root)
         entry["version"] = thumb_version(entry["avatar"])
         return entry, data
@@ -119,7 +123,7 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(_thumbnail.cache_info().misses, 1)
             self.assertEqual(_thumbnail.cache_info().hits, 1)
             self.assertEqual(get("/admin/catalog/1/portrait")[1], png)
-            self.server.catalog_files.db.mysql.connection.return_value.__enter__.return_value.execute.assert_called_once()
+            self.image_cursor.execute.assert_called_once()
             self.assertFalse(list(Path(self.directory.name).glob("*.webp")))
             self.assertEqual(get(url + "&file=other")[0], 400)
             self.assertEqual(get(url.replace("avatar", "portrait"))[0], 400)

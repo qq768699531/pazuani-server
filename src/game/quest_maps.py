@@ -3,7 +3,6 @@ from game import draw_pools
 import logging
 import secrets
 
-from database.activities import Activities
 from database import campaigns, core, gift_store
 from game.battle_drops import BIG_BOSS_TICKET
 from game import (
@@ -82,7 +81,7 @@ def validate_map(param, grid):
 
 def point_reward(db):
     # A captured QuestParam has no economy.
-    with core.connect(db) as conn:
+    with core.read(db) as conn:
         if campaigns.quest_override(conn) is not None:
             raise LookupError("missing exploration reward")
     return quest_campaign.POINT_INTERVAL, quest_campaign.POINT_MONEY
@@ -90,7 +89,7 @@ def point_reward(db):
 
 def _read(db, tx, map_id, assets):
     try:
-        override = campaigns.quest_override(tx.connection.reader())
+        override = campaigns.quest_override(tx)
         if override is not None:
             # 导入的 QuestParam 仅定义地图，不能启用项目路线的奖励与收费。
             param, boards = override
@@ -338,14 +337,13 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         elif kind in (21, 22):
             # GetItemText 0x60C480 uses message 928 (不可思議な神符).
             # The map object type and the gacha inventory ID are distinct.
-            conn = tx.connection
             key = BIG_BOSS_TICKET if kind == 21 else draw_pools.UNIT_COSTS["wonder"].item
-            props = gift_store.items(conn).get(key)
-            held = gift_store.item_balance(conn, user, key)
+            props = gift_store.items(tx).get(key)
+            held = gift_store.item_balance(tx, user, key)
             if not props or props[0] != key or held and held[1] != props[0]:
                 raise LookupError("invalid quest ticket definition")
             total = (held[0] if held else 0) + _integer(obj["param1"])
-            gift_store.put_item(conn, user, key, _integer(total), props)
+            gift_store.put_item(tx, user, key, _integer(total), props)
         tx.put(user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
     ticket = None
@@ -465,7 +463,7 @@ def _ally(tx, user, action, data, catalog, quest_id):
     if type(helper) is not int or not -1 <= helper < 2**31:
         raise LookupError("invalid quest helper")
     selection = f"quest.{quest_id}.helper"
-    view = Activities(tx.connection.reader())
+    view = tx.read_only()
     if helper in (friends.NO_HELPER, 0):
         if action == "quest" and view.snapshot(user, selection) is not None:
             tx.store(user, selection, None)
@@ -500,7 +498,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if action in ("quest_init", "quest"):
         # The caller already holds this player's save lock. Avoid locking
         # absent receipt ranges while both friends refresh their maps.
-        view = Activities(tx.connection.reader())
+        view = tx.read_only()
         if view.snapshot(user, prefix+"move") is not None:
             tx.store(user, prefix+"move", None)
     if action == "quest_init":

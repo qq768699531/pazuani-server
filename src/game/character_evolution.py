@@ -19,12 +19,10 @@ def routes(db, catalog):
 def available(tx, user, catalog):
     """Only show resolved routes with a complete, published material recipe."""
     owned = tx.evolution_candidates(user)
-    conn = tx.connection
-    reader = conn.reader()
-    materials = {m["id"]: m for m in gift_store.materials(conn)}
-    recipes = definitions.evolution_recipes(reader)
+    materials = {m["id"]: m for m in gift_store.materials(tx)}
+    recipes = definitions.evolution_recipes(tx)
     result = {}
-    for src, dst in routes(reader, catalog).items():
+    for src, dst in routes(tx, catalog).items():
         if src not in owned or src in grace.FOX_IDS:
             continue
         source = catalog[src]

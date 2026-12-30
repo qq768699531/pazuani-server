@@ -4,25 +4,28 @@ from sqlalchemy import and_, func, literal, or_, select, true
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import aliased
 
+from . import core
 from .card_queries import stock_count
 from .tables import (
     FriendIds, Friendships, ItemMaster as Master, PendingFriendRequests as Request,
     PlayerHomeSettings, PlayerItems as Item, PlayerMail as Mail, PlayerPreferences as Pref,
     PlayerSaves as Save, PlayerWallets,
     TutorialCompleted as Done, TutorialPending as Pending,
-    TutorialTopics as Topics,
+    TutorialTopics as Topics, StarterSelections, StoryPlayed,
 )
 
 
-def preferences(user):
-    return (select(*(func.coalesce(column, 0) for column in Pref.__table__.columns if not column.primary_key))
+def preferences(db, user):
+    query = (select(*(func.coalesce(column, 0) for column in Pref.__table__.columns if not column.primary_key))
             .select_from(Save).outerjoin(Pref, Pref.user_id == Save.user_id).where(Save.user_id == user))
+    return db.execute(query).fetchone()
 
 
-def balance(user):
+def balance(db, user):
     wallet = PlayerWallets
-    return (select(func.coalesce(wallet.money, 0), func.coalesce(wallet.anitama, 0)).select_from(Save)
+    query = (select(func.coalesce(wallet.money, 0), func.coalesce(wallet.anitama, 0)).select_from(Save)
             .outerjoin(wallet, wallet.user_id == Save.user_id).where(Save.user_id == user))
+    return db.execute(query).fetchone()
 
 
 def _supported():
@@ -30,15 +33,18 @@ def _supported():
             | select(Done.user_id).where(Done.user_id == Save.user_id).exists())
 
 
-def character(user, *, pending=False):
+def character(db, user, *, pending=False):
     query = select(Save.character_id).where(Save.user_id == user)
-    return query.join(Pending, Pending.user_id == Save.user_id) if pending else query.where(_supported())
+    query = query.join(Pending, Pending.user_id == Save.user_id) if pending else query.where(_supported())
+    row = core.session(db).execute(query).fetchone()
+    return row[0] if row else None
 
 
-def add_topics(user, seen):
+def add_topics(db, user, seen):
     stmt = insert(Topics.__table__).from_select(
         ["user_id", "seen"], select(Save.user_id, literal(seen)).where(Save.user_id == user))
-    return stmt.on_duplicate_key_update(seen=Topics.seen.bitwise_or(stmt.inserted.seen))
+    query = stmt.on_duplicate_key_update(seen=Topics.seen.bitwise_or(stmt.inserted.seen))
+    return core.session(db).execute(query).rowcount > 0
 
 
 def item_fields():
@@ -46,43 +52,50 @@ def item_fields():
         (Master.name, Item.name), (Master.txt, Item.txt), (Master.ctgry_id, Item.ctgry_id), (Master.icon_id, Item.icon_id)))
 
 
-def items(user):
-    return (select(Item.item_id, Item.num, Item.use_item_id, *item_fields()).select_from(Save)
+def items(db, user):
+    query = (select(Item.item_id, Item.num, Item.use_item_id, *item_fields()).select_from(Save)
             .outerjoin(Item, Item.user_id == Save.user_id)
             .outerjoin(Master, and_(Master.item_id == Item.item_id, Master.use_item_id == Item.use_item_id))
             .where(Save.user_id == user).order_by(Item.item_id))
+    return db.execute(query).fetchall()
 
 
-def item_parameters(user, item):
-    return (select(func.coalesce(Item.use_item_id, Master.use_item_id), *item_fields()).select_from(Save)
+def item_parameters(db, user, item):
+    query = (select(func.coalesce(Item.use_item_id, Master.use_item_id), *item_fields()).select_from(Save)
             .outerjoin(Item, and_(Item.user_id == Save.user_id, Item.item_id == item))
             .outerjoin(Master, and_(Master.item_id == item, or_(Item.item_id.is_(None), Master.use_item_id == Item.use_item_id)))
             .where(Save.user_id == user))
+    return db.execute(query).fetchone()
 
 
 def _incoming():
     return select(func.count()).select_from(Request).where(Request.recipient_id == Save.user_id).scalar_subquery()
 
 
-def incoming(user):
-    return select(_incoming()).select_from(Save).where(Save.user_id == user)
+def incoming(db, user):
+    query = select(_incoming()).select_from(Save).where(Save.user_id == user)
+    row = db.execute(query).fetchone()
+    return row[0] if row else None
 
 
-def unread(user):
-    return (select(func.count(Mail.uid)).select_from(Save)
+def unread(db, user):
+    query = (select(func.count(Mail.uid)).select_from(Save)
             .outerjoin(Mail, and_(Mail.user_id == Save.user_id, Mail.opened == 0))
             .where(Save.user_id == user).group_by(Save.user_id))
+    row = db.execute(query).fetchone()
+    return row[0] if row else None
 
 
-def tutorial_state(user, *, home=False):
+def tutorial_state(db, user, *, home=False):
     columns = []
     if home:
         mail = select(func.count()).select_from(Mail).where(Mail.user_id == Save.user_id, Mail.opened == 0)
         columns = [mail.scalar_subquery(), _incoming(), stock_count(Save.user_id).scalar_subquery()]
-    return (select(*columns, Pending.progress, Done.user_id.is_not(None), func.coalesce(Topics.seen, 0))
+    query = (select(*columns, Pending.progress, Done.user_id.is_not(None), func.coalesce(Topics.seen, 0))
             .select_from(Save).outerjoin(Pending, Pending.user_id == Save.user_id)
             .outerjoin(Done, Done.user_id == Save.user_id).outerjoin(Topics, Topics.user_id == Save.user_id)
             .where(Save.user_id == user))
+    return core.session(db).execute(query).fetchone()
 
 
 def request(recipient, sender):
@@ -107,3 +120,44 @@ def friend_data(user):
             .outerjoin(Save, Save.user_id == friends.other_id).outerjoin(FriendIds, FriendIds.user_id == Save.user_id)
             .outerjoin(Pref, Pref.user_id == Save.user_id).where(home.user_id == user)
             .order_by(friends.since, friends.other_id))
+
+
+def save_exists(db, user):
+    return core.session(db).exists(Save, user_id=user)
+
+
+def player_save(db, user):
+    return db.get(Save, user_id=user)
+
+
+def tutorial_completed(db, user):
+    return core.session(db).exists(Done, user_id=user)
+
+
+def starter_selection(db, user):
+    row = core.session(db).fetch(StarterSelections, StarterSelections.selection, user_id=user).fetchone()
+    return row[0] if row else None
+
+
+def played_story_events(db, user):
+    return list(core.session(db).fetch(StoryPlayed, StoryPlayed.adv_part_id, StoryPlayed.event_type,
+                         order_by=(StoryPlayed.event_type,), user_id=user))
+
+
+def record_story(db, user, part, event):
+    db.add(StoryPlayed(user, part, event), ignore=True)
+
+
+PREFERENCE_FIELDS = tuple(name for name in Pref.columns() if name != "user_id")
+
+
+def stored_preferences(db, user):
+    return core.session(db).get(Pref, user_id=user)
+
+
+def save_preferences(db, user, changes):
+    core.session(db).sync(Pref(user, **changes), only=tuple(getattr(Pref, key) for key in changes))
+
+
+def update_item_quantities(db, user, quantities):
+    core.session(db).change_many(Item, (Item.num,), [(quantity, user, key) for key, quantity in sorted(quantities.items())])

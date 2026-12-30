@@ -102,6 +102,7 @@ def stars(db):
 
 
 def model_rules(db):
+    db = db.reader()
     levels = dict(db.fetch(t.CharacterAppearances))
     profiles = {row.model_id: row.record() for row in db.find(t.BattleProfiles)}
     return levels, profiles
@@ -114,13 +115,16 @@ def read_catalog(path):
 
 
 def evolution_routes(db):
+    db = core.session(db)
     if not hasattr(db, "execute"):
         with core.connect(db) as conn:
             return evolution_routes(conn)
-    return [(row[:4], row[4:]) for row in db.fetch(t.EvolutionRoutes)]
+    return [(row[:4], row[4:]) for row in db.reader().fetch(t.EvolutionRoutes)]
 
 
 def evolution_recipes(db):
+    db = core.session(db)
+    db = db.reader()
     recipes = {}
     r = t.EvolutionRecipes
     for book, model, slot, material, name in db.fetch(r, order_by=(r.book_no, r.model_id, r.slot_no)):
@@ -215,6 +219,7 @@ def _decode_rule_rows(rows):
 
 
 def read_rules(path, domain):
+    path = core.session(path)
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
     if not hasattr(path, "execute"):
@@ -222,3 +227,83 @@ def read_rules(path, domain):
             return read_rules(db, domain)
     rows = path.find(_RULE_TABLES[domain])
     return _decode_rule_rows((row.path, row.kind, json.loads(row.value)) for row in rows)
+
+
+def shared(db):
+    """发放和编辑共用定义，在事务结束前保持读取到的配置不变。"""
+    return core.session(db).reader(shared=True)
+
+
+def read_for_statistics(db, identifier):
+    # 先锁住修改的行，再用同一个快照重建目录。
+    if not db.exists(t.CharacterParameters, id=identifier):
+        raise LookupError("character not found")
+    return read_connection(db.reader())
+
+
+def update_statistics(db, identifier, values):
+    db.change(t.CharacterParameters, values, id=identifier)
+
+
+def save_initial(db, identifier, character, parameter):
+    db.change(t.CharacterModels, {key: character[key] for key in
+                                  ("model_id", "awake_model_id", "costume_model_id")}, id=identifier)
+    awake = parameter["awake_param"]
+    db.change(t.CharacterParameters, dict(awake_hp_up=awake["hp_up"], awake_atk_up=awake["atk_up"],
+                                          awake_rec_up=awake["rec_up"], awake_lv=awake["lv"],
+                                          awake_cost=awake["cost"], awake_lv_max=int(awake["lv_max"])),
+              id=identifier)
+
+
+def reserve_collection_numbers(db, identifiers):
+    # 同一批可以互换图鉴号，写入最终编号前先释放唯一键。
+    rows = [(-key - 1, key) for key in identifiers]
+    if rows:
+        db.change_many(t.Characters, (t.Characters.collection_no,), rows)
+
+
+def save_character(db, identifier, row, parameter, collection):
+    db.change(t.Characters, dict(name=row["name"], star_id=row["star_id"],
+                                 collection_no=collection["collection_no"]), id=identifier)
+    param = parameter["param"]
+    db.change(t.CharacterParameters, dict(em_attribute=param["em_attribute"], em_grace_max=param["em_grace_max"]),
+              id=identifier)
+    skills = parameter["skill_ids"]
+    db.change(t.CharacterSkills, dict(skill_1=skills["em_cnat"], skill_2=skills["em_cnat2"],
+                                      skill_3=skills["em_cnat3"], skill_4=skills["em_cnat4"]), id=identifier)
+
+
+def save_grace_capacity(db, identifier, maximum):
+    if maximum is None:
+        db.remove(t.CharacterGraceCapabilities, char_id=identifier)
+    else:
+        db.sync(t.CharacterGraceCapabilities(identifier, maximum))
+
+
+def save_special_override(db, identifier, override):
+    db.sync(t.CharacterSpecialOverrides(identifier, override.get("em_geo"), override.get("em_spattribute"),
+                                        override.get("em_spaticonid"), override.get("em_spateffectid")))
+
+
+def star(db, star_id):
+    return db.get(t.Stars, star_id=star_id)
+
+
+def skill_type_labels(db):
+    return db.find(t.SkillTypeLabels)
+
+
+def skill_type_exists(db, identifier):
+    return db.exists(t.SkillTypes, type_index=identifier)
+
+
+def save_skill_type_label(db, identifier, name, description):
+    db.sync(t.SkillTypeLabels(identifier, name, description))
+
+
+def update_effect(db, kind, identifier, values):
+    db.change(_LIBRARIES[kind][1], values, id=identifier)
+
+
+def update_skill_text(db, kind, identifier, name, description):
+    db.change(_LIBRARIES[kind][0], dict(name=name, description=description), id=identifier)

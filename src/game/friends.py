@@ -4,11 +4,10 @@ import secrets
 from game import draw_pools
 from game import character_inventory
 from game import commander_state
-from database import core
+from database import core, player_queries
 from database.activities import Activities
 from database.friends import Friends
 import database.friends
-from game import player
 from game import numeric_rules
 from game import preferences
 from game import server_clock
@@ -129,7 +128,7 @@ def public_id(tx, user):
 def account(tx, number):
     # Don't take a gap lock on the unique index before inserting a new
     # mapping. Revalidate existing aliases with a current read.
-    reader = Friends(tx.connection.reader())
+    reader = tx.read_only()
     if reader.registered_account(number) is not None:
         return tx.registered_account(number)
     user = str(number)
@@ -181,7 +180,7 @@ def lock_participants(tx, user, public_id):
     """Lock both saves in account order before checking eligibility or reading equipment."""
     accounts = {user}
     if type(public_id) is int and 0 < public_id < 2**31:
-        reader = Friends(tx.connection.reader())
+        reader = tx.read_only()
         other = reader.registered_account(public_id)
         if other:
             accounts.add(other)
@@ -244,7 +243,7 @@ def support_bonus(db, user, payload):
             return dict(friend_p_add=0, friend_p_new=tx.value(user, "friend"),
                         friend_p_max=shop_limits.FRIEND_POINT_LIMIT)
         # Read the account first without taking the public-ID lock ahead of a player lock.
-        reader = Friends(tx.connection.reader())
+        reader = tx.read_only()
         other = reader.registered_account(payload["tgtId"])
         if not other or other == user or not all(tx.save_exists(k) for k in sorted((user, other))):
             raise LookupError("unavailable helper")
@@ -279,12 +278,12 @@ def support_bonus(db, user, payload):
 # 借出者重读的是已入账通知。断开连接或再次进入首页都不能再发一次。
 def support_notice(db, user):
     with core.transaction(db, Activities) as tx:
-        if player.supported_character_in_transaction(tx.connection, user) is None:
+        if player_queries.character(tx, user) is None:
             return None
         balance = tx.value(user, "friend")
         data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),
                     getPoint=tx.value(user, "support_pending"), nowPoint=balance,
-                    gachaPoint=max(0, draw_pools.draw_cost(tx.connection, "friend").amount - balance))
+                    gachaPoint=max(0, draw_pools.draw_cost(tx, "friend").amount - balance))
         if data["getPoint"]:
             for key in ("helpers", "wanderers", "support_pending"):
                 tx.put(user, key, 0)
@@ -353,7 +352,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 # 存档行串行化同一玩家的展示时间写入。预览用快照，避免锁住尚不存在的冷却记录。
                 if not tx.save_exists(user):
                     raise LookupError("missing player")
-                view = Activities(tx.connection.reader())
+                view = tx.read_only()
             linked = view.friends(user)
             keys = _friend_keys(view, user, linked, action)
             if action == "battle_friend_list":
@@ -384,7 +383,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             if changing:
                 # As in support_bonus, take both save locks in the same order
                 # before locking a target ID or checking either player's capacity.
-                reader = Friends(tx.connection.reader())
+                reader = tx.read_only()
                 candidate = reader.registered_account(target) or str(target)
                 if candidate == user:
                     raise LookupError("friend unavailable")

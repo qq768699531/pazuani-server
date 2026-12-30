@@ -39,7 +39,7 @@ def for_player(db, user, catalog):
         items = None
         for group, kind in gacha.steps(rosters).items():
             if items is None:
-                items = gift_store.items(tx.connection)
+                items = gift_store.items(tx)
             step = tx.value(user, kind) % len(gacha.STEP_KEYS)
             featured = catalog[rosters[kind][0][0]]["param"]
             result.steps.append((configs[kind], group, step, featured, items[gacha.STEP_KEYS[step]][1],
@@ -61,8 +61,7 @@ class Offer:
 
 def public_offers(db, catalog, name):
     # 公示按新箱计算，不读取个人库存和已抽走的名单。
-    with core.connect(db) as conn:
-        reader = conn.reader()
+    with core.read(db) as reader:
         tx = Activities(reader)
         now = server_clock.unix_seconds()
         rosters = {}

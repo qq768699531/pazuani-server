@@ -26,6 +26,29 @@ class PackageTests(unittest.TestCase):
                     with self.subTest(path=path.name, line=node.lineno):
                         self.assertNotIn("database", {name.split(".")[0] for name in names})
 
+    def test_game_uses_data_operations_instead_of_tables_and_statements(self):
+        forbidden = {"sqlalchemy", "pymysql", "database.tables", "database.access", "database.mysql_store",
+                     "database.core.connect", "database.core.session"}
+        calls = {"connect", "session", "reader", "execute", "executemany", "fetch", "fetchone", "fetchall",
+                 "change_many", "replace_all", "cursor", "commit", "rollback", "begin", "sync", "add_all"}
+        for path in (package_server.ROOT / "src" / "game").rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_bytes())):
+                if isinstance(node, ast.ImportFrom):
+                    names = [f"{node.module}.{alias.name}" for alias in node.names]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.Attribute) and node.attr in {"connection", "__table__"}:
+                    self.fail(f"{path.name}:{node.lineno} accesses {node.attr}")
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    if node.func.attr in calls:
+                        self.fail(f"{path.name}:{node.lineno} calls {node.func.attr}")
+                    continue
+                else:
+                    continue
+                for name in names:
+                    self.assertFalse(any(name == key or name.startswith(key + ".") for key in forbidden),
+                                     f"{path.name}:{node.lineno} imports {name}")
+
     def test_game_loads_without_http_client_or_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "release.zip"
