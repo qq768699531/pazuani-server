@@ -12,7 +12,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-EXT = "game/admin/directus/"
+EXT = "admin/directus/"
 SERVICES = ("pazuani", "pazuani-directus", "pazuani-mirror")
 
 
@@ -45,6 +45,11 @@ def differences(old, new):
     return sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
 
 
+def extension_files(files):
+    # Directus 独立安装的扩展只比较扩展名和内容，程序内的包位置可能变化。
+    return {name.split("/directus/", 1)[1]: value for name, value in files.items() if "/directus/" in name}
+
+
 def verify(base, expected):
     current = base / "current"
     extensions = base / "directus/extensions"
@@ -52,7 +57,7 @@ def verify(base, expected):
         if not path.is_dir() or path.resolve() != path:
             raise RuntimeError(f"unexpected directory: {path}")
     drift = differences(expected, inventory(current, True))
-    ext = {k[len(EXT):]: v for k, v in expected.items() if k.startswith(EXT)}
+    ext = extension_files(expected)
     drift += ["extensions/" + k for k in differences(ext, inventory(extensions))]
     if drift:
         raise RuntimeError("unexpected production differences: " + ", ".join(drift))
@@ -143,7 +148,7 @@ def publish(base, archive):
     new = {}
     for name in archive.namelist():
         if (name in new or ".." in Path(name).parts or name.startswith("game/assets/")
-                or not (name == "server.py" or name.startswith(("game/", "database/", "tools/")))):
+                or not (name == "server.py" or name.startswith(("game/", "admin/", "host/", "database/", "tools/")))):
             raise ValueError(name)
         data = archive.read(name)
         if name.endswith(".py"):
@@ -161,7 +166,7 @@ def publish(base, archive):
         raise RuntimeError("Review and install dependency changes separately")
     check_sessions(changes)
     services = ["pazuani"]
-    if any(k.startswith(EXT) for k in changes):
+    if extension_files(old) != extension_files(new):
         services.append("pazuani-directus")
     if info["check"]:
         return

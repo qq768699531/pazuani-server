@@ -32,7 +32,7 @@ import database.mail
 import database.player
 from database import definitions as definition_database
 from game import gacha
-from game import launcher as server_main
+from host import launcher as server_main
 from game import numeric_rules
 from game import recovery
 from game import service
@@ -304,7 +304,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             self.assertEqual(catalog[41]["param"][field][type_field],
                              0 if index is None else index + 1)
         stock = definitions.stock_character(catalog, 41, db=seed_db())
-        character_inventory._encode_character(stock)
+        character_inventory.encode_character(stock)
         status = {field: catalog[41]["param"][field] for field in character_detail.STATUS_FIELDS}
         self.assertEqual(character_detail.status({"em_id": 41}, {41: {"status": status}}), status)
         stock["param"]["em_cnat"]["em_cnat_red"] = 999
@@ -339,7 +339,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             load.assert_called_once_with(db)
             loaded = create.call_args.kwargs["character_catalog"]
             self.assertEqual(len(loaded), 7547)
-            character_inventory._encode_character(definitions.stock_character(loaded, next(iter(loaded)), db=db))
+            character_inventory.encode_character(definitions.stock_character(loaded, next(iter(loaded)), db=db))
 
     def test_bundled_catalog_exactly_covers_models_with_fox_protocol_ids(self):
         with self.assertNoLogs(level="INFO"):
@@ -352,7 +352,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         for character_id, row in catalog.items():
             with self.subTest(character_id=character_id):
                 character = definitions.stock_character(catalog, character_id, db=seed_db())
-                character_inventory._encode_character(character)
+                character_inventory.encode_character(character)
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
                 character_detail.status({"em_id": character_id}, {character_id: {"status": status}})
                 for field in ("em_spat", *definitions.SKILLS):

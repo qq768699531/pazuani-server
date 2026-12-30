@@ -9,7 +9,8 @@ from unittest.mock import patch
 import database.activities
 import database.gacha
 import database.player
-from game import gacha, gifts, wallet
+from game import gacha, wallet
+from admin import campaigns
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -188,9 +189,9 @@ class BattleDropTests(SignedRequestCase):
 
     def material(self, icon=5):
         server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
-        state = gifts.admin(server)
+        state = campaigns.gifts(server)
         definitions = [dict(id=777, category=3, icon=icon, price=5, anitama=1, name="素材", description="説明")]
-        gifts.admin(server, dict(rows=[], materials=definitions, expected=state["revision"]))
+        campaigns.gifts(server, dict(rows=[], materials=definitions, expected=state["revision"]))
 
     def test_evolution_drop_uses_published_icon_and_increases_saleable_stock(self):
         self.material()

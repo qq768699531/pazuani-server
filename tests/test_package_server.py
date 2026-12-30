@@ -10,6 +10,24 @@ from tools import package_server
 
 
 class PackageTests(unittest.TestCase):
+    def test_game_loads_without_management_or_host(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "release.zip"
+            with patch.object(package_server, "runtime_files", return_value=()):
+                package_server.build(archive)
+            with ZipFile(archive) as package:
+                for name in package.namelist():
+                    if name.startswith(("game/", "database/")):
+                        self.assertNotIn("admin", Path(name).parts)
+                        package.extract(name, folder)
+            result = subprocess.run([sys.executable, "-E", "-B", "-c", """
+import game, importlib, pkgutil, sys
+for module in pkgutil.walk_packages(game.__path__, "game."):
+    importlib.import_module(module.name)
+assert not {"admin", "host"}.intersection(sys.modules)
+"""], cwd=folder, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_runtime_allowlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -51,18 +69,18 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith("tests/")
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
-                                 {"game", "database", "server.py", "tools"})
+                                 {"game", "database", "admin", "host", "server.py", "tools"})
                 for entry in ("database/seed.json", "game/normal_campaign.json", "game/requirements.txt",
-                              "game/__main__.py", "database/mysql_store.py",
-                              "game/admin/directus/directus-extension-pazuani-module/index.js",
-                              "game/admin/directus/directus-extension-pazuani-hook/index.js",
-                              "game/admin/directus/directus-extension-pazuani-players/index.js",
-                              "game/admin/directus/directus-extension-pazuani-operations/index.js",
-                              "game/admin/directus/directus-extension-pazuani-models/index.js",
-                              "game/admin/directus/directus-extension-pazuani-interface/index.js",
-                              "game/admin/directus/directus-extension-pazuani-endpoint/package.json"):
+                              "host/__main__.py", "admin/statements.sql", "database/mysql_store.py",
+                              "admin/directus/directus-extension-pazuani-module/index.js",
+                              "admin/directus/directus-extension-pazuani-hook/index.js",
+                              "admin/directus/directus-extension-pazuani-players/index.js",
+                              "admin/directus/directus-extension-pazuani-operations/index.js",
+                              "admin/directus/directus-extension-pazuani-models/index.js",
+                              "admin/directus/directus-extension-pazuani-interface/index.js",
+                              "admin/directus/directus-extension-pazuani-endpoint/package.json"):
                     self.assertIn(entry, package.namelist())
-                self.assertFalse(any(name.startswith("game/admin/frontend/") for name in package.namelist()))
+                self.assertFalse(any(name.startswith("admin/frontend/") for name in package.namelist()))
                 self.assertNotIn("game/skill_research.py", package.namelist())
                 package.extractall(deployed)
             for action in ([], ["check", "--runtime", str(root / "state")]):

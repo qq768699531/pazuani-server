@@ -7,8 +7,8 @@ from unittest import TestCase, mock
 from http.server import HTTPServer
 
 from database.mysql_store import Pool
-from game import launcher
-from game.config import Settings, configure
+from host import launcher
+from host.config import Settings, configure
 from game.resource_catalog import ResourceCatalog
 from game.service import VERSION_PATH
 from .isolated_server import endpoint

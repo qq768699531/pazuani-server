@@ -20,8 +20,8 @@ import database.player
 import database.wallet
 from database import definitions as definition_database
 from game import service
-from database import admin_definitions as admin
-from database import admin_inventory as inventory_database
+from admin import definitions as admin
+from admin import inventory as inventory_database
 from . import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -95,7 +95,7 @@ class SynthesisTests(unittest.TestCase):
                 for serial in range(3):
                     data = transaction.synthesis_character(user, 1, serial)
                     data["param"]["rarity_id"] = star_id
-                    transaction.synthesis_update_character(user, 1, serial, character_inventory._encode_character(data))
+                    transaction.synthesis_update_character(user, 1, serial, character_inventory.encode_character(data))
             transaction.commit()
         self.catalog[1]["param"]["rarity_id"] = star_id
 

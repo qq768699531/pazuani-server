@@ -31,7 +31,7 @@ import database.commander
 import database.core
 import database.player
 import database.restaurant
-from game import launcher as server_main
+from host import launcher as server_main
 from database import definitions as definition_database
 from game import service
 from game import wire_protocol

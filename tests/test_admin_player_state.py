@@ -18,8 +18,8 @@ from game import numeric_rules
 from game import preferences
 from game import recovery
 from game import server_clock
-from database import admin_definitions as admin_database
-from database import admin_player as state
+from admin import definitions as admin_database
+from admin import player as state, pools as pool_forms
 from . import fixtures
 
 
@@ -162,19 +162,19 @@ class PlayerStateTests(unittest.TestCase):
         character_inventory.initialize_starter_inventory(
             self.path, "one", character_definitions.stock_character(self.catalog, 1, db=seed_db()))
         fixtures.open_pool(self.path, "friend", [1])
-        original = state.gacha_config(self.path)
+        original = pool_forms.gacha_config(self.path)
         from unittest.mock import patch
         self.assertEqual(set(original["values"]), {"title", "description", "starts_at", "ends_at", "enabled", "daily_free"})
         for invalid in ({"amount": 0}, {"daily_free": True}, {"daily_free": -1}, {"daily_free": 2147483648}, {"enabled": 1}, {"max_inventory": 2}, {"starts_at": True},
                         {"starts_at": 100, "ends_at": 100}, {"ends_at": -1}):
             with self.assertRaises(ValueError):
-                state.update_gacha_config(self.path, invalid, original["revision"])
-        current = state.update_gacha_config(self.path, {"title": "Custom", "starts_at": 100, "ends_at": 200},
+                pool_forms.update_gacha_config(self.path, invalid, original["revision"])
+        current = pool_forms.update_gacha_config(self.path, {"title": "Custom", "starts_at": 100, "ends_at": 200},
                                             original["revision"])
         with self.assertRaisesRegex(ValueError, "changed since"):
-            state.update_gacha_config(self.path, {"title": "stale"}, original["revision"])
+            pool_forms.update_gacha_config(self.path, {"title": "stale"}, original["revision"])
         gacha.initialize(self.path)
-        self.assertEqual(state.gacha_config(self.path)["revision"], current["revision"])
+        self.assertEqual(pool_forms.gacha_config(self.path)["revision"], current["revision"])
         self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
         with patch("game.server_clock.unix_seconds", return_value=99), self.assertRaises(LookupError):
             gacha.draw(self.path, "one", 1, "early", catalog=self.catalog)
@@ -184,7 +184,7 @@ class PlayerStateTests(unittest.TestCase):
             self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
             with self.assertRaisesRegex(LookupError, "outside draw period"):
                 gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
-        state.update_gacha_config(self.path, {"starts_at": None, "ends_at": None, "enabled": True}, current["revision"])
+        pool_forms.update_gacha_config(self.path, {"starts_at": None, "ends_at": None, "enabled": True}, current["revision"])
         gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
         with connect(self.path) as db:
             count = db.execute("SELECT count(*) FROM information_schema.tables "

@@ -6,7 +6,7 @@ from database.core import connect
 class MySQLTests(unittest.TestCase):
     def test_serving_never_inspects_or_provisions_tables(self):
         from unittest import mock
-        from game import launcher
+        from host import launcher
         with mock.patch.object(launcher.Pool, "from_runtime") as factory:
             with launcher._mysql_database(None, None) as db:
                 self.assertIs(db.mysql, factory.return_value)
@@ -22,14 +22,14 @@ class MySQLTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import MagicMock, patch
         from database.mysql_store import Session
-        from game import gifts
+        from admin import campaigns
         session = Session(MagicMock())
         cursor = session.db.cursor.return_value
         cursor.fetchone.return_value = (3,)
         cursor.__iter__.return_value = []
         with patch("database.core.connect") as connect:
             connect.return_value.__enter__.return_value = session
-            result = gifts.admin(SimpleNamespace(db=None, character_catalog={}))
+            result = campaigns.gifts(SimpleNamespace(db=None, character_catalog={}))
             connect.assert_called_once()
         self.assertEqual(result["revision"], "3")
         queries = [call.args[0] for call in cursor.execute.call_args_list]
@@ -62,11 +62,12 @@ class MySQLTests(unittest.TestCase):
 
     def test_admin_locks_target_definitions_before_shared_growth_rules(self):
         from unittest.mock import MagicMock, patch
-        from database import admin_inventory, admin_definitions, definitions
+        from admin import inventory as admin_inventory, definitions as admin_definitions, records
+        from database import definitions
         from database.mysql_store import Session
         from game import numeric_rules
         db = Session(MagicMock())
-        db.execute(admin_inventory._STATEMENTS["begin_write"])
+        db.execute(records.SQL["begin_write"])
         execute = db.db.cursor.return_value.execute
         admin_definitions._statistics_catalog(db, 3)
         self.assertIn("WHERE id=%s FOR UPDATE", execute.call_args_list[0].args[0])
@@ -205,7 +206,8 @@ class MySQLTests(unittest.TestCase):
 
     def test_boss_reads_one_pool_in_publication_order(self):
         from unittest.mock import MagicMock
-        from database import core, gacha, admin_player, activities
+        from database import core, gacha, activities
+        from game import draw_settings
         from database.mysql_store import Session
         for mode, suffix in (("panel", ""), ("grant", " FOR SHARE"), ("admin", " FOR UPDATE")):
             raw = MagicMock()
@@ -217,7 +219,7 @@ class MySQLTests(unittest.TestCase):
             if mode == "grant":
                 activities.Activities(db).boss_configuration()
             elif mode == "admin":
-                admin_player._gacha_config(db, "boss")
+                draw_settings.read(db, "boss")
             else:
                 gacha.boss_configuration(db)
             calls = cursor.execute.call_args_list

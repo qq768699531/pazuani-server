@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import extension, { allowed } from '../src/admin/directus/directus-extension-pazuani-endpoint/index.js';
+import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/admin/directus/directus-extension-pazuani-hook/index.js';
 
 const characters = {
   characters:'武将图鉴', character_models:'武将模型', character_parameters:'武将属性', character_skills:'武将技能'
@@ -24,7 +24,7 @@ async function studio(t) {
     }
   });
   t.after(()=>hooks.deregister());
-  const {default:field} = await import('../src/game/admin/directus/directus-extension-pazuani-interface/index.js');
+  const {default:field} = await import('../src/admin/directus/directus-extension-pazuani-interface/index.js');
   const {api} = await import('@directus/extensions-sdk');
   return {field,api,vue:await import('vue')};
 }
@@ -63,7 +63,7 @@ test('Studio has just one model entry without loading bookmarks',async t=>{
   const {api,vue}=await studio(t);
   const requests=[];
   api.get=async path=>{requests.push(path);return {data:{access:'editor'}};};
-  const {default:module}=await import('../src/game/admin/directus/directus-extension-pazuani-module/index.js');
+  const {default:module}=await import('../src/admin/directus/directus-extension-pazuani-module/index.js');
   const render=module.routes[0].component.setup();
   await vue.mount();
   assert.deepEqual(requests,['/pazuani/access']);
@@ -124,7 +124,7 @@ test('switching forms for the same ID starts with a clean snapshot',async t=>{
 
 test('the shared model resource layout opens the model editor using the character ID',async t=>{
   await studio(t);
-  const {default:layout}=await import('../src/game/admin/directus/directus-extension-pazuani-models/index.js');
+  const {default:layout}=await import('../src/admin/directus/directus-extension-pazuani-models/index.js');
   const model={id:304707,images:[],characters:[],links:[{id:37,name:'武士',usage:'觉醒模型',playable:true}]};
   const render=layout.component.setup({page:1,total:1,size:24,images:{},rows:[model],selected:model});
   assert.deepEqual(links(render()),[['/content/character_models/37','武士 #37 · 觉醒模型']]);

@@ -1,5 +1,6 @@
 """Semantic access to character, skill and star definitions."""
 
+from pathlib import Path
 import math
 import json
 from database import core
@@ -10,7 +11,7 @@ from database import definition_fields as fields
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 
-_SQL = core._load_statements("definition_statements.sql")
+_SQL = core.load_statements(Path(__file__).with_name("definition_statements.sql"))
 _RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
                           "character_synthesis_rules", "character_initial_values", "recovery_rules",
                           "economy_rules", "boss_combat_rules", "home_menu_rules"))

@@ -2,7 +2,8 @@
 from types import SimpleNamespace
 import json
 import database.player
-from game import character_definitions, character_inventory, gifts
+from game import character_definitions, character_inventory
+from admin import campaigns
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -15,7 +16,7 @@ class CampaignInventoryTests(SignedRequestCase):
         database.player.mark_tutorial_complete(self.db, "8")
 
     def test_fresh_material_catalog_matches_starter_recipes_without_granting_inventory(self):
-        definitions = gifts.admin(SimpleNamespace(db=self.db, character_catalog=self.catalog))["materials"]
+        definitions = campaigns.gifts(SimpleNamespace(db=self.db, character_catalog=self.catalog))["materials"]
         names = {row["name"]: row["icon"] for row in definitions}
         self.assertEqual(len(names), 35)
         self.assertEqual((names["炎丸薬"], names["嵐の枝"], names["氷の神酒"]), (5, 14, 28))

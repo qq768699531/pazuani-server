@@ -12,7 +12,7 @@ STAGES = store.STAGES
 FIELDS = {"chara_id", "start_date", "end_date", "atk_rate", *STAGES}
 
 
-def _available(character):
+def available(character):
     return (character and not character.get("resource_only")
             and "param" in character and "awake_param" in character)
 
@@ -26,7 +26,7 @@ def validate(rows, catalog):
         if not isinstance(row, dict) or set(row) != FIELDS:
             raise ValueError(f"{where}字段有误")
         key = row["chara_id"]
-        if type(key) is not int or not 0 < key < 2**31 or not _available(catalog.get(key)):
+        if type(key) is not int or not 0 < key < 2**31 or not available(catalog.get(key)):
             raise ValueError(f"{where}未指定可用武将")
         start, end = row["start_date"], row["end_date"]
         if type(start) is not int or type(end) is not int or not 0 <= start < end < 2**31:
@@ -43,22 +43,6 @@ def validate(rows, catalog):
         times.sort()
         if any(a[1] > b[0] for a, b in zip(times, times[1:])):
             raise ValueError(f"武将 ID {key} 的加成时间重叠")
-
-
-def admin_data(server, changes=None):
-    catalog = server.character_catalog
-    if not catalog:
-        raise ValueError("武将定义尚未加载")
-    if changes is None:
-        rows, revision = store.read(server.db)
-    else:
-        if not isinstance(changes["expected"], str) or not changes["expected"]:
-            raise ValueError("缺少武将加成配置版本")
-        validate(changes["rows"], catalog)
-        rows, revision = store.save(server.db, changes["rows"], changes["expected"])
-    characters = [{"id": key, "name": character["name"]} for key, character in sorted(catalog.items())
-                  if key > 0 and _available(character)]
-    return dict(rows=rows, revision=revision, characters=characters, now=server_clock.unix_seconds())
 
 
 def response(db, catalog):

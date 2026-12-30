@@ -1,4 +1,4 @@
-"""Decode registered original character textures for administration previews."""
+"""Decode registered original character textures for resource generation and previews."""
 
 import hashlib
 import io
@@ -200,7 +200,7 @@ class _ResidentWorker:
             return
         self._stop_locked()
         command = self._command or [
-            sys.executable, "-E", "-m", "game.admin.preview_worker", "--resident"]
+            sys.executable, "-E", "-m", "game.resources.preview_worker", "--resident"]
         responses = queue.Queue()
         try:
             process = subprocess.Popen(

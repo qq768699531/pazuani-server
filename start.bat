@@ -16,7 +16,7 @@ exit /b 2
 
 :run
 pushd "%~dp0src" || exit /b 1
-python -E -B -m game %action% --runtime "..\runtime"
+python -E -B -m host %action% --runtime "..\runtime"
 set "result=%errorlevel%"
 popd
 exit /b %result%

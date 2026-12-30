@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from game.launcher import cli
+from host.launcher import cli
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 import hashlib
 import json
 
-from . import preview, resources
+from game.resources import preview
+from . import resources
 
 
 def digest(data):

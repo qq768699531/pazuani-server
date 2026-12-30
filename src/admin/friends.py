@@ -1,10 +1,9 @@
 """Read friendships and pending requests for the player browser."""
 
-import database.activities
-from game import friends
-from game import numeric_rules
-from database.admin_definitions import _user_id
-from database.admin_player import revision
+from database import activities
+from database.core import revision
+from game import friends, numeric_rules
+from .records import validate_user_id
 
 
 def _state(tx, user, rules):
@@ -19,5 +18,5 @@ def _state(tx, user, rules):
 
 def detail(db, user_id):
     rules = numeric_rules.load_commander_progression(db)
-    with database.activities.transaction(db) as tx:
-        return _state(tx, _user_id(user_id), rules)
+    with activities.transaction(db) as tx:
+        return _state(tx, validate_user_id(user_id), rules)

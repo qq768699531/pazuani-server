@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from game import account_server, character_definitions, launcher, mobage_sdk, server_clock, service
+from game import account_server, character_definitions, mobage_sdk, server_clock, service
+from host import launcher
 from game import tutorial_catalog, wire_protocol
 from game.resource_catalog import ResourceCatalog
 from tests.isolated_server import endpoint

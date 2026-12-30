@@ -79,23 +79,6 @@ def validate(rows, catalog, items, materials):
                 raise ValueError("请指定有效的奖励类型与资源")
 
 
-def admin(server, changes=None):
-    catalog = server.character_catalog or {}
-    with store.admin_configuration(server.db, publish=changes is not None) as conn:
-        version = store.revision(conn)
-        items = store.items(conn)
-        if changes is not None:
-            validate(changes["rows"], catalog, items, material_map(changes["materials"]))
-            store.replace(conn, changes["rows"], changes["materials"], changes["expected"],
-                          now=server_clock.unix_seconds())
-            version = store.revision(conn)
-        rows, materials = store.campaigns(conn), store.materials(conn)
-    return dict(revision=version, rows=rows, materials=materials,
-                items=[dict(id=k, name=v[1], detail=f"使用类型 {v[0]}") for k, v in items.items()],
-                characters=[dict(id=k, name=v["name"], detail=f"最高等级 {v['param']['em_maxlv']}")
-                            for k, v in catalog.items() if available(k, v)])
-
-
 def fits(tx, user, rewards, items, materials):
     conn = tx.definition_connection()
     counts = {}

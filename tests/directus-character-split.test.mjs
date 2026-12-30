@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import register, {characterCommand} from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, {characterCommand} from '../src/admin/directus/directus-extension-pazuani-hook/index.js';
 
 const tables = ['characters', 'character_models', 'character_parameters', 'character_skills'];
 const token = '1'.repeat(64);

@@ -10,8 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from game.admin import routes as admin
-from game.admin import preview as admin_preview
+from game import character_collection
+from admin import routes as admin
+from game.resources import preview as admin_preview
 from game import character_definitions
 from game import character_inventory
 import database
@@ -19,7 +20,7 @@ import database.activities
 import database.player
 import database.restaurant
 from game import gacha
-from game import launcher as main
+from host import launcher as main
 from .isolated_server import endpoint
 from game import mail
 from game import preferences
@@ -76,7 +77,7 @@ class AdminHttpTests(unittest.TestCase):
     def catalog_files(self, color="red"):
         from PIL import Image
         from hashlib import sha256
-        from game.admin.catalog_files import CatalogFiles, thumb_version
+        from admin.catalog_files import CatalogFiles, thumb_version
         from tools.render_avatars import file_id
 
         root = Path(self.directory.name)
@@ -99,7 +100,7 @@ class AdminHttpTests(unittest.TestCase):
         return entry, data
 
     def test_public_thumbnails_follow_library_versions_and_visibility(self):
-        from game.admin.catalog_files import _thumbnail
+        from admin.catalog_files import _thumbnail
         _thumbnail.cache_clear()
         entry, png = self.catalog_files()
         self.server.admin_gateway = "a" * 64
@@ -312,7 +313,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(row["dialogue"][1]["speaker"], 475)
 
     def test_edit_event_timeline(self):
-        from game.admin import story_timeline as timeline
+        from admin import story_timeline as timeline
         xml = """<root><TotalFrame>6</TotalFrame><MessageFile>Event_000101.txt</MessageFile>
         <Element Type="2"><Text/><StartFrame>0</StartFrame><EndFrame>5</EndFrame><ID>0</ID></Element>
         <Element Type="1"><Text>街</Text><StartFrame>0</StartFrame><EndFrame>6</EndFrame><ID>132</ID>
@@ -377,8 +378,8 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("GET", "/admin/api/" + invalid)[0], 400)
 
     def test_catalog_edit_matches_restart_and_conflict_keeps_snapshot(self):
-        from game.admin import atlas
-        from database import admin_definitions as definitions
+        from admin import atlas
+        from admin import definitions
         server = self.server
         server.resource_catalog.complete_models = {1, 300001}
         original = server.character_catalog
@@ -392,15 +393,15 @@ class AdminHttpTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             atlas.edit(server, definitions.update_characters, [change])
         self.assertIs(server.character_catalog, current)
-        atlas.publish(server, character_definitions.load(server.db))
+        character_collection.publish(server, character_definitions.load(server.db))
         self.assertEqual(current, server.character_catalog)
 
     def test_native_form_links_only_configured_awakening_and_costume_models(self):
-        from game.admin import atlas
+        from admin import atlas
 
         self.server.resource_catalog.complete_models = {1, 2, 3, 300001}
         self.server.character_catalog[2]["model_id"] = 300001
-        atlas.publish(self.server, self.server.character_catalog)
+        character_collection.publish(self.server, self.server.character_catalog)
         self.assertIn(2, atlas.excluded(self.server))
         self.assertEqual(self.request("GET", "/admin/api/characters/2")[0], 404)
         self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
@@ -437,9 +438,7 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("POST", endpoint, body, origin="http://192.168.1.2:53184")[0], 404)
 
     def test_completed_portrait_is_a_character_and_respects_discovery(self):
-        from game.admin import atlas
         from game.resource_catalog import ROOT_PATH
-        from game import character_collection
 
         def get(query):
             status, raw, _ = self.request("GET", "/admin/api/atlas?" + query)
@@ -452,7 +451,7 @@ class AdminHttpTests(unittest.TestCase):
             "img_character/texture_char/No_2", "img_character/texture_char/No_100138")}
         self.server.resource_catalog = self.server.preview_catalog = SimpleNamespace(
             configured=True, complete_models={1}, files=files, manifests={})
-        atlas.publish(self.server, self.server.character_catalog)
+        character_collection.publish(self.server, self.server.character_catalog)
         choices = json.loads(self.request("GET", "/admin/api/resources?kind=model&q=2")[1])
         self.assertFalse(next(r for r in choices["items"] if r["id"] == 2)["selectable"])
         portraits = json.loads(self.request("GET", "/admin/api/resources?kind=portrait&q=2")[1])
@@ -482,7 +481,7 @@ class AdminHttpTests(unittest.TestCase):
         files[prefix + "img_character_s/texture_char_s/S_No_100138.assetbundle"] = None
         self.server.resource_catalog.complete_models.add(100138)
         self.server.resource_catalog.generated_avatars = {100138}
-        atlas.publish(self.server, self.server.character_catalog)
+        character_collection.publish(self.server, self.server.character_catalog)
         linked, = get("kind=models&filter=generated")["items"]
         self.assertTrue(linked["generated_avatar"])
         self.assertFalse(linked["pending"])
@@ -916,7 +915,7 @@ class AdminHttpTests(unittest.TestCase):
     def test_image_manifest_and_immutable_urls_follow_content(self):
         import re
         from game.resource_catalog import ROOT_PATH
-        from game.admin import image_versions
+        from admin import image_versions
         avatar = Path(self.directory.name) / "avatar"
         avatar.write_bytes(b"aaa")
         prefix = ROOT_PATH + "/Android/UI/"

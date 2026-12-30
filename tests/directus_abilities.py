@@ -21,16 +21,19 @@ from database import activities, player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
-from game.admin.catalog_files import CatalogFiles
+from admin.catalog_files import CatalogFiles
 from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
 from game import character_definitions, character_inventory, gacha
 from tools.directus_pools import configure as configure_pools
-from game.admin import atlas, preview, stories, image_versions
+from game import character_collection
+from admin import atlas, image_versions
+from database import story_store
+from game.resources import events, preview
 from game.resource_catalog import load_runtime_catalog
 from tools.directus_stories import configure as configure_stories
-from game.launcher import ServerHandler
+from host.launcher import ServerHandler
 from tests.isolated_server import endpoint
 from tests.mysql_instance import instance, seed_db
 from tools.directus_abilities import configure, EXCLUDED
@@ -74,7 +77,7 @@ def studio():
 def run_studio(mysql, db, temp, lab, extensions):
     for kind in ("interface", "hook", "module", "endpoint", "players", "operations", "models"):
         name = "directus-extension-pazuani-" + kind
-        shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
+        shutil.copytree(ROOT / "src/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -92,7 +95,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         game.admin_gateway = secrets.token_hex(36)
         game.resource_catalog = None
         game.diagnostic_path = None
-        atlas.publish(game, character_definitions.load(db))
+        character_collection.publish(game, character_definitions.load(db))
         (temp / "wiki-gateway.key").write_text(game.admin_gateway)
         (temp / "listeners.json").write_text(json.dumps(dict(
             bind="127.0.0.1", port=game.server_port, public_origin=game.game_endpoint.origins[0])))
@@ -415,7 +418,7 @@ def verify(url, env, game):
     assert updated["form_revision"] == "1" and updated["actors"] == actors and updated["lines"] == lines
     assert api(path, user) == updated
     assert api("/items/story_schedule?search=edited", user)[0]["payload"] == "edited story"
-    assert stories.event_bundle(game, 101, "txt")
+    assert events.bundle(catalog, 101, "txt", story_store.edits(game.db))
     api(path, user, "PATCH", old, 409)
     api(path, user, "DELETE", expected=403)
     api("/items/story_schedule", user, "PATCH", dict(keys=[101], data={"payload":"bulk"}), 403)

@@ -2,7 +2,8 @@
 import tempfile
 import unittest
 
-from database import activities, admin_player, gacha as pools, player
+from database import activities, gacha as pools, player
+from admin import pools as pool_forms
 from game import account_handler, gacha
 from tests import test_news_route
 from tests.mysql_instance import test_db
@@ -48,8 +49,8 @@ class DrawPages(unittest.TestCase):
         self.assertIn("25.0000%", page)
         self.assertIn("75.0000%", page)
         self.assertNotIn("武将&lt;156&gt;", page)
-        row = admin_player.gacha_config(self.db, "gold")
-        admin_player.update_gacha_config(self.db, {"enabled": False}, row["revision"], "gold")
+        row = pool_forms.gacha_config(self.db, "gold")
+        pool_forms.update_gacha_config(self.db, {"enabled": False}, row["revision"], "gold")
         closed = self.page("gold_gacha_index_v53000")
         self.assertIn("開催されていません", closed)
         self.assertNotIn("25.0000%", closed)

@@ -1,7 +1,6 @@
 """Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
-from .admin_player import revision
-from .core import _sql, _write_transaction, connect
+from database.core import _sql, _write_transaction, connect, revision
 
 
 _FIELDS = ("use_item_id", "name", "txt", "ctgry_id", "icon_id")

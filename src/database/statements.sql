@@ -1414,6 +1414,15 @@ DELETE FROM draw_pool_config WHERE kind=?
 -- name: stepup_numbers
 SELECT kind FROM draw_rosters WHERE kind LIKE 'stepup%'
 
+-- name: gacha_config
+SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHERE kind=?
+
+-- name: close_shared_pool
+UPDATE draw_pool_config SET enabled=0 WHERE kind=?
+
+-- name: update_gacha_config
+UPDATE draw_pool_config SET title=?, description=?, starts_at=?, ends_at=?, enabled=? WHERE kind=?
+
 -- name: begin_pool_snapshot
 START TRANSACTION
 

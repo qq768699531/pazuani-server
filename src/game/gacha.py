@@ -7,7 +7,7 @@ import random
 from game import character_inventory
 from game import character_definitions
 from game import character_synthesis
-from game import grace
+from game import grace, draw_settings
 import database.character
 import database.gacha
 import database.gift_store
@@ -176,7 +176,7 @@ def seed_guide_pools(db, catalog, *, startup=False):
                for key, stars in roster.items()):
             complete[kind] = roster
     if complete:
-        database.gacha.seed_rosters(db, complete, open_tabs=_INITIAL_TABS if startup else None)
+        draw_settings.seed_rosters(db, complete, open_tabs=_INITIAL_TABS if startup else None)
 
 
 class MissingTicket(LookupError):
@@ -380,7 +380,7 @@ class GrantBatch:
                 level, self.progression, unit["param"]["em_maxlv"])
             unit["lv"] = level
         unit["is_first"] = previous is None
-        self.tx.add_character(self.user, char, serial, character_inventory._encode_character(unit))
+        self.tx.add_character(self.user, char, serial, character_inventory.encode_character(unit))
         self.total += 1
         self.last[char] = serial
         return character_inventory.project_grace_capability(unit, self.grace[char])
@@ -413,7 +413,7 @@ def apply_stock_settings(transaction, user, unit, catalog):
             character_definitions.project_awake_model(updated["awake_param"], catalog[char])
             updated["skill"] = puzzle_rules.active_skills(unit["param"], updated["awake_param"]["lv"])
             inv.synthesis_update_character(user, char, target["serial_no"],
-                                            character_inventory._encode_character(updated))
+                                            character_inventory.encode_character(updated))
             break
         else:
             return
@@ -628,7 +628,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
     if save is None:
         raise LookupError("save not found")
     char_id = save[0]
-    if not character_inventory._integer(char_id):
+    if not character_inventory.is_inventory_number(char_id):
         raise ValueError("invalid starter character id")
     if not random_pool:
         if char_id not in transaction.progress.draw_weights(kind):
@@ -638,7 +638,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
             raise LookupError("starter character not owned")
         original = character_inventory._project_character(
             source[1], char_id, source[0], catalog, None, None, None, "gacha.starter")
-        character_inventory._encode_character(original)
+        character_inventory.encode_character(original)
         if original["char_id"] != char_id or original["serial_no"] != source[0]:
             raise ValueError("inconsistent character instance")
 
@@ -698,7 +698,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
             "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
             "new_flag": True,
         }
-        data = character_inventory._encode_character(character)
+        data = character_inventory.encode_character(character)
         transaction.add_character(user_id, char_id, serial_no, data)
         results.append(data)
     if mode == "boss" and sale is None and request_id:
@@ -713,7 +713,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
             transaction.progress.store(user_id, "battle.capture", capture)
         transaction.progress.put(user_id, f"boss.draw.{target}", 1)
     transaction.record_draw(user_id, request_id, count,
-                            [character_inventory._encode_character(unit) for unit in results])
+                            [character_inventory.encode_character(unit) for unit in results])
     return results
 
 

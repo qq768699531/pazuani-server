@@ -5,9 +5,10 @@ from unittest import mock
 
 from game import character_inventory
 from game import evolution_inventory
-from game import gifts
+from admin import campaigns
 from game import wallet
-from database import activities, admin_items, core, mail, player
+from database import activities, core, mail, player
+from admin import items as admin_items
 from .test_simulated_routes import SignedRequestCase
 
 
@@ -33,8 +34,8 @@ class GiftTests(SignedRequestCase):
         self.material = dict(id=9, category=1, icon=8, price=4, anitama=0, name="石", description="素材")
 
     def save(self, *rows):
-        return gifts.admin(self.server, dict(rows=list(rows), materials=[self.material],
-                           expected=gifts.admin(self.server)["revision"]))
+        return campaigns.gifts(self.server, dict(rows=list(rows), materials=[self.material],
+                           expected=campaigns.gifts(self.server)["revision"]))
 
     def claim(self, user="1"):
         return self.post("request_gift_param_list", user)
@@ -98,7 +99,7 @@ class GiftTests(SignedRequestCase):
                                      use_item_name="薬", use_item_icon=45))
         self.assertFalse(self.claim()["comebackGiftList"])
         self.assertEqual(player.items(self.db, "1")[0][:3], (707, 2, 3))
-        saved = gifts.admin(self.server)["rows"]
+        saved = campaigns.gifts(self.server)["rows"]
         saved[0]["ends"] = 15*86400
         self.save(*saved)
         self.login(11)
@@ -159,19 +160,19 @@ class GiftTests(SignedRequestCase):
     def test_material_conflict_rejected_before_publication_even_after_removal(self):
         self.save(campaign(reward("material", 1, 9)))
         self.claim()
-        before = gifts.admin(self.server, dict(rows=[], materials=[],
-                                                expected=gifts.admin(self.server)["revision"]))
+        before = campaigns.gifts(self.server, dict(rows=[], materials=[],
+                                                expected=campaigns.gifts(self.server)["revision"]))
         self.assertEqual(before["materials"], [])
         self.material["description"] = "新版说明"
         with self.assertRaisesRegex(ValueError, "9 .*description"):
             self.save(campaign(reward("material", 1, 9)))
-        self.assertEqual(gifts.admin(self.server), before)
+        self.assertEqual(campaigns.gifts(self.server), before)
         self.material["description"] = "素材"
         self.save(campaign(reward("material", 1, 9)))
         self.assertEqual(self.claim()["allGiftList"][0]["evolveitem_numNow"], 2)
 
     def test_collection_edit_protects_pending_gifts(self):
-        from database import admin_definitions as admin
+        from admin import definitions as admin
         from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         rows = self.save(campaign(reward("money", 8)), campaign(reward("character", 1, 1, 1)))["rows"]
@@ -189,7 +190,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(updated[1]["collection_no"], 0)
 
     def test_level_cut_checks_active_and_future_character_rewards(self):
-        from database import admin_definitions as admin
+        from admin import definitions as admin
         from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         detail = admin.character_detail(self.db, 1)
@@ -335,4 +336,4 @@ class GiftTests(SignedRequestCase):
                     campaign(reward("character", 1, 73, 99999)), campaign(reward("money", True))]:
             with self.assertRaises(ValueError):
                 self.save(row)
-        self.assertFalse(gifts.admin(self.server)["rows"])
+        self.assertFalse(campaigns.gifts(self.server)["rows"])

@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 import struct
 
-from game.admin import preview
+from game.resources import preview
 
 
 MAP_IDS = tuple(range(1, 51))

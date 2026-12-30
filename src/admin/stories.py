@@ -8,31 +8,8 @@ import xml.etree.ElementTree as ET
 
 from game.resource_catalog import ROOT_PATH
 from game import story_progress
-from . import preview, story_timeline
-
-
-def _source(catalog, event, kind):
-    name = f"{kind}_Event_{event:06d}"
-    path = catalog.files.get(f"{ROOT_PATH}/Android/Event/{kind}/{name}.assetbundle")
-    if not path:
-        raise LookupError("missing bundle")
-    path = path.resolve(strict=True)
-    if not path.is_relative_to(catalog.source_root):
-        raise LookupError("invalid bundle path")
-    stat = path.stat()
-    return path, stat.st_size, stat.st_mtime_ns
-
-
-def _text(source, header):
-    path, size, _ = source
-    if preview.UnityPy is None:
-        raise LookupError("missing UnityPy")
-    data, _ = preview._read_bundle(path, size, header)
-    bundle = preview.UnityPy.load(data)
-    asset, = [obj.read() for obj in bundle.objects if obj.type.name == "TextAsset"]
-    if asset.m_Name != path.stem.split("_", 1)[1]:
-        raise ValueError("unexpected text asset")
-    return asset.m_Script.lstrip("\ufeff")
+from game.resources import events
+from . import story_timeline
 
 
 def parse(xml, text, event):
@@ -66,7 +43,7 @@ def parse(xml, text, event):
 
 @lru_cache(maxsize=96)
 def _script(event, xml, txt, header):
-    return _read_script(event, _text(xml, header), _text(txt, header))
+    return _read_script(event, events.text(xml, header), events.text(txt, header))
 
 
 @lru_cache(maxsize=96)
@@ -93,8 +70,8 @@ def view(server):
             item.update(_read_script(event, **saved))
         elif catalog.configured:
             try:
-                item.update(_script(event, _source(catalog, event, "xml"),
-                                    _source(catalog, event, "txt"), server.preview_metadata))
+                item.update(_script(event, events.source(catalog, event, "xml"),
+                                    events.source(catalog, event, "txt"), server.preview_metadata))
             except Exception as exc:
                 # An unreadable Unity bundle must not hide the remaining scripts.
                 logging.warning("Story atlas Event %s unavailable (%s)", event, type(exc).__name__)
@@ -130,34 +107,11 @@ def _validate_graph(rows):
         visit(part)
 
 
-@lru_cache(maxsize=16)
-def _rewrite(source, header, content):
-    path, size, _ = source
-    data, prefix = preview._read_bundle(path, size, header)
-    env = preview.UnityPy.load(data)
-    asset, = [o.read() for o in env.objects if o.type.name == "TextAsset"]
-    asset.m_Script = ("\ufeff" if asset.m_Script.startswith("\ufeff") else "") + content
-    asset.save()
-    output = env.file.save()
-    check, = [o.read() for o in preview.UnityPy.load(output).objects if o.type.name == "TextAsset"]
-    if check.m_Script != asset.m_Script or (prefix and output[:29] != data[:29]):
-        raise ValueError("剧情文本资源校验失败")
-    return prefix + output[29:] if prefix else output
-
-
-def event_bundle(server, event, kind, changes=None):
-    if changes is None:
-        changes = story_store.edits(getattr(server, "db", None))
-    script = changes.get("scripts", {}).get(str(event))
-    if script:
-        return _rewrite(_source(server.resource_catalog, event, kind), server.preview_metadata, script[kind])
-
-
 def _event(row):
-    events = [row[field] for field in story_progress.EVENTS if row[field]]
-    if len(events) != 1 or events[0] not in story_progress.STORY_IDS:
+    ids = [row[field] for field in story_progress.EVENTS if row[field]]
+    if len(ids) != 1 or ids[0] not in story_progress.STORY_IDS:
         raise ValueError("篇章未对应单个普通剧情事件")
-    return events[0]
+    return ids[0]
 
 
 def form(server, part, snapshot=None):
@@ -169,7 +123,7 @@ def form(server, part, snapshot=None):
     saved = snapshot.edits.get("scripts", {}).get(str(event))
     catalog = server.resource_catalog
     script = (_read_script(event, **saved) if saved else
-              _script(event, _source(catalog, event, "xml"), _source(catalog, event, "txt"), server.preview_metadata))
+              _script(event, events.source(catalog, event, "xml"), events.source(catalog, event, "txt"), server.preview_metadata))
     actors = []
     for key in script["actors"]:
         role = snapshot.actors.get(key)
@@ -238,7 +192,7 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
         if not isinstance(stage, dict) or set(stage) != {"part", "name", "requires"}:
             raise ValueError("无效的剧情关卡")
         part, requires = stage["part"], stage["requires"]
-        if type(part) is not int or part not in valid or not story_progress._conditions(requires):
+        if type(part) is not int or part not in valid or not story_progress.valid_conditions(requires):
             raise ValueError("无效的剧情或前置条件")
         valid.remove(part)
         if requires != rows[part]["requires"]:
@@ -251,8 +205,8 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
     if actors or dialogue:
         saved = changes.get("scripts", {}).get(str(event))
         original = (_read_script(event, **saved) if saved else
-                    _script(event, _source(server.resource_catalog, event, "xml"),
-                            _source(server.resource_catalog, event, "txt"), server.preview_metadata))
+                    _script(event, events.source(server.resource_catalog, event, "xml"),
+                            events.source(server.resource_catalog, event, "txt"), server.preview_metadata))
         for key, actor in actors.items():
             if key not in {str(k) for k in original["actors"]}:
                 raise ValueError("无效的出场角色")
@@ -263,8 +217,8 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
                 raise ValueError("立绘资源或星级无效")
             changes["actors"][key] = actor
         if dialogue:
-            xml = saved["xml"] if saved else _text(
-                _source(server.resource_catalog, event, "xml"), server.preview_metadata)
+            xml = saved["xml"] if saved else events.text(
+                events.source(server.resource_catalog, event, "xml"), server.preview_metadata)
             script = story_timeline.compile_script(xml, dialogue)
             parsed = _read_script(event, **script)
             roles = snapshot.actors
@@ -277,6 +231,6 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
                 raise ValueError("剧情角色或说话人编号无效")
             changes.setdefault("scripts", {})[str(event)] = script
             for kind in ("xml", "txt"):
-                event_bundle(server, event, kind, changes)
+                events.bundle(server.resource_catalog, event, kind, changes)
     story_store.save(db, changes, expected)
     return view(server) if form_part is None else form(server, form_part)

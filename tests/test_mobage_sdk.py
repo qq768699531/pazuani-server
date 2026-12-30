@@ -58,12 +58,13 @@ class MobageSDKTests(unittest.TestCase):
         self.assertEqual(profile["id"], login["message"])
         self.assertEqual(profile["nickname"], login["nickname"])
         self.assertEqual(json.loads(self.post("GetFriends", **auth)["message"])["entry"], [])
-        self.assertEqual(self.post("getBalance", **auth)["message"], "100000")
-        from database import admin_player
+        balance = self.post("getBalance", **auth)
+        self.assertEqual((balance["callback"], balance["message"]), ("OnGetBalanceSuccess", "0"))
+        from admin import pools as pool_forms
         from tests.test_character_definitions import catalog
         fixtures.open_pool(self.db, "boss", [73])
-        config = admin_player.gacha_config(self.db, "boss")
-        admin_player.update_gacha_config(self.db, dict(price=120), config["revision"], "boss")
+        config = pool_forms.gacha_config(self.db, "boss")
+        pool_forms.update_gacha_config(self.db, dict(price=120), config["revision"], "boss")
         order = mobage_billing.create(self.db, "100000000", "create_bill_boss_gacha", dict(chara_id=73), catalog())
         result = self.post("ContinueTransaction", argument=order["id"], **auth)
         self.assertEqual(result["callback"], "TransactionWithDialogCompleteSuccess")

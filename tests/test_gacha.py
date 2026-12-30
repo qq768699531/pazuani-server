@@ -15,7 +15,7 @@ from game import account_handler
 from game import account_server
 from game import character_inventory as inventory
 import database
-from database import admin_player
+from admin import pools as pool_forms
 import database.activities
 import database.character
 import database.core
@@ -98,10 +98,10 @@ class GachaTests(unittest.TestCase):
 
     def test_native_pool_version_and_shared_roster(self):
         def read(kind):
-            return admin_player.pool_form(self.db, kind, {7})
+            return pool_forms.pool_form(self.db, kind, {7})
 
         def save(row, **changes):
-            return admin_player.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
+            return pool_forms.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
 
         ten = read("rare_10")
         entries = [dict(id=7, weight=9)]
@@ -121,10 +121,10 @@ class GachaTests(unittest.TestCase):
 
     def test_native_pool_switch_requires_current_confirmation(self):
         def read(kind):
-            return admin_player.pool_form(self.db, kind, {7})
+            return pool_forms.pool_form(self.db, kind, {7})
 
         def save(row, **changes):
-            return admin_player.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
+            return pool_forms.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
 
         entries = [dict(id=7, weight=1)]
         box = save(read("box"), entries=entries, enabled=True)
@@ -141,20 +141,20 @@ class GachaTests(unittest.TestCase):
 
     def _check_empty_pool(self, path, kind):
         self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, entries=[]))
-        config = admin_player.gacha_config(path, kind)
+        config = pool_forms.gacha_config(path, kind)
         self.assertFalse(config["values"]["enabled"])
         self.assertTrue(config["empty"])
         with self.assertRaisesRegex(ValueError, "卡池为空"):
-            admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
+            pool_forms.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
         fixtures.open_pool(path, kind, [7])
-        opened = admin_player.gacha_config(path, kind)
+        opened = pool_forms.gacha_config(path, kind)
         self.assertTrue(opened["values"]["enabled"])
         empty = []
         database.gacha.save_pools(path, kind, empty, 1, set())
         self.assertEqual(database.gacha.pools_for(path, kind)["entries"], empty)
-        self.assertFalse(admin_player.gacha_config(path, kind)["values"]["enabled"])
+        self.assertFalse(pool_forms.gacha_config(path, kind)["values"]["enabled"])
         with self.assertRaisesRegex(ValueError, "changed since"):
-            admin_player.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
+            pool_forms.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
 
     def test_empty_pools_close_and_cannot_be_enabled(self):
         with tempfile.TemporaryDirectory() as root:
@@ -199,9 +199,9 @@ class GachaTests(unittest.TestCase):
         fixtures.publish_rarities(path, catalog)
         roster = [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]
         saved = database.gacha.save_pools(path, "friend", roster, 0, {7, 9})
-        from database import admin_player
-        current = admin_player.gacha_config(path)
-        admin_player.update_gacha_config(path, dict(enabled=True), current["revision"])
+        from admin import pools as pool_forms
+        current = pool_forms.gacha_config(path)
+        pool_forms.update_gacha_config(path, dict(enabled=True), current["revision"])
         gacha.initialize(path)
         with database.activities.transaction(path) as tx:
             tx.put("a", "friend", 1000)
@@ -290,7 +290,7 @@ class GachaTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
             with database.character.character_inventory_transaction(self.db, write=True) as transaction:
                 updated = {**self.starter, "lv": 31, "extension": ["modified"]}
-                transaction.synthesis_update_character("a", 7, 0, inventory._encode_character(updated))
+                transaction.synthesis_update_character("a", 7, 0, inventory.encode_character(updated))
                 raise RuntimeError("rollback")
         self.assertEqual(inventory.stock(self.db, "a")["stock_array"], [self.starter])
 

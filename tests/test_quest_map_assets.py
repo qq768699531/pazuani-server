@@ -35,7 +35,7 @@ class QuestAssetsTests(unittest.TestCase):
     def test_text_asset_without_a_main_asset_cannot_initialize_a_map(self):
         import UnityPy
         from fsspec.implementations.memory import MemoryFileSystem
-        from game.admin import preview
+        from game.resources import preview
 
         root = Path("runtime/resource").resolve()
         original = root / "QuestMap/map_001.assetbundle"

@@ -2,7 +2,7 @@
 import json
 from unittest.mock import patch
 
-from database import admin_definitions, admin_player
+from admin import definitions as admin_definitions, player as admin_player
 from game import mail as mailbox, server_clock
 from tests.test_board_events import BoardEventCase
 

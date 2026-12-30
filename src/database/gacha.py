@@ -295,45 +295,13 @@ def pools_for(path, kind):
         return read_roster(connection, kind)
 
 
-def _replace(connection, kind, rows, expected):
+def replace_entries(connection, kind, rows, expected):
     key = roster_kind(kind)
     if connection.execute(_sql("replace_draw_settings"), (key, expected)).rowcount != 1:
         raise ValueError("卡池已被修改，请重新读取后再编辑")
     connection.execute(_sql("clear_draw_entries"), (key,))
     connection.executemany(_sql("insert_draw_entry"), ((key, char, weight) for char, weight in rows))
     connection.execute(_sql("close_empty_draw_pools"))
-
-
-def seed_rosters(path, rosters, *, open_tabs=None):
-    with _write_transaction(path) as connection:
-        configs = read_configs(connection)
-        available = {roster_kind(kind) for kind in configs}
-        published = {roster_kind(kind) for kind, settings in configs.items() if settings.enabled}
-        for kind, roster in rosters.items():
-            if kind not in available or kind in published:
-                continue
-            if connection.execute(_sql("roster_revision"), (kind,)).fetchone()[0] != 0:
-                continue
-            if connection.execute(_sql("draw_weights"), (kind,)).fetchone():
-                continue
-            if kind == "boss" and boss_offer(connection) != (None, None):
-                continue
-            _replace(connection, kind, ((char, 1) for char in roster), 0)
-            if open_tabs:
-                # Use the same database validation and publication checks as
-                # the editor, atomically with first-install roster creation.
-                from . import admin_player
-                for tab, (title, description) in open_tabs.items():
-                    if tab not in configs or roster_kind(tab) != kind:
-                        continue
-                    settings = configs[tab]
-                    if settings.starts_at is not None or settings.ends_at is not None:
-                        continue
-                    changes = dict(title=title, description=description, enabled=True)
-                    if tab == "boss":
-                        changes.update(price=120, stock=0)
-                    current = admin_player._gacha_config(connection, tab)
-                    admin_player._update_config(connection, changes, current["revision"], tab, None)
 
 
 def save_pools(path, kind, entries, expected, eligible):
@@ -357,5 +325,5 @@ def replace_roster(connection, kind, entries, expected, eligible):
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
     read_roster(connection, kind)
-    _replace(connection, kind, rows.items(), expected)
+    replace_entries(connection, kind, rows.items(), expected)
     return read_roster(connection, kind)

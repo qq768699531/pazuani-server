@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dynamic = ["dependencies"]
 
 [project.scripts]
-pazuani-server = "game.launcher:cli"
+pazuani-server = "host.launcher:cli"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -20,11 +20,11 @@ dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["game", "game.*", "database"]
+include = ["game", "game.*", "database", "admin", "host"]
 namespaces = false
 
 [tool.setuptools.package-data]
 game = ["*.csv", "*.json"]
 "game.news" = ["index.html"]
 database = ["*.sql", "seed.json"]
-"game.admin" = ["directus/*/index.js", "directus/*/package.json"]
+admin = ["statements.sql", "directus/*/index.js", "directus/*/package.json"]

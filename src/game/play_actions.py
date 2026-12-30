@@ -88,7 +88,7 @@ def _evolution(tx, user, action, data, catalog):
     character_definitions.project_awake_model(awake, catalog[dst])
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
-    inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory._encode_character(evolved))
+    inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
     if inv.synthesis_character_in_formation(user, src, source_sn):
         _replace_evolved_slots(inv, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
     # MyPageCharaEvolution replaces user_status.ryo with this field.

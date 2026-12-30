@@ -3,11 +3,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tests.mysql_instance import test_db
-from game import launcher as main
+from host import launcher as main
 
 
 def endpoint(port, host="127.0.0.1", network="127.0.0.0/8"):
-    from game.config import Endpoint
+    from host.config import Endpoint
     import ipaddress
     return Endpoint((host, port), (f"http://{host}:{port}",), (ipaddress.IPv4Network(network),))
 

@@ -1,6 +1,6 @@
 # Pazuani Server
 
-本地运行 [start.bat](start.bat)。首次使用先配置连接，在空库初始化后检查配置。命令见 [启动入口](src/game/launcher.py)。
+本地运行 [start.bat](start.bat)。首次使用先配置连接，在空库初始化后检查配置。命令见 [启动入口](src/host/launcher.py)。
 
 [发布脚本](publish.bat) 双击即发布。用 `publish.bat --check` 只读预检，`publish.bat --help` 查看选项。
 

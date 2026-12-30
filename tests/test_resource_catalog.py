@@ -106,8 +106,8 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(catalog.complete_models, {2969})
             records = {i: dict(model_id=i, param={}, awake_param={}) for i in (2969, 4916)}
             server = SimpleNamespace(resource_catalog=catalog, character_catalog=records)
-            from game.admin import atlas
-            atlas.publish(server, records)
+            from game import character_collection
+            character_collection.publish(server, records)
             self.assertEqual(gacha.pool_ids(server.character_catalog), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
@@ -137,7 +137,8 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertTrue(refreshed.portrait_available(5))
 
     def test_reviewed_avatar_is_persisted_and_shared_by_preview_and_download(self):
-        from game.admin import preview, resources
+        from game.resources import preview
+        from admin import resources
         from game.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
@@ -188,7 +189,7 @@ class ResourceCatalogTests(unittest.TestCase):
                 make.assert_not_called()
 
     def test_new_avatar_directory_and_concurrent_original(self):
-        from game.admin import preview
+        from game.resources import preview
         from game.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
@@ -227,7 +228,7 @@ class ResourceCatalogTests(unittest.TestCase):
                 ResourceCatalog(root, {"AssetList_android.txt": index})
 
     def test_model_image_index_is_reused_for_catalog_instance(self):
-        from game.admin import resources
+        from admin import resources
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

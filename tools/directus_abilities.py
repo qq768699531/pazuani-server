@@ -4,7 +4,8 @@ from contextlib import closing
 import json
 from pathlib import Path
 
-from database import admin_definitions, definition_fields
+from admin import definitions as admin_definitions
+from database import definition_fields
 from database.mysql_store import Pool, Session, TABLES
 
 TEXT = ("name", "description")

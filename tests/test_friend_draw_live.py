@@ -9,10 +9,11 @@ import unittest
 from unittest import mock
 
 import database.activities
-from database import admin_player
+from admin import pools as pool_forms
 import database.gacha
 import database.player
-from game import account_server, character_definitions, character_inventory, gacha, launcher
+from game import account_server, character_definitions, character_inventory, gacha
+from host import launcher
 from tests import fixtures
 from tests.isolated_server import run as run_isolated
 from tests.mysql_instance import test_db
@@ -255,8 +256,8 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         fixtures.open_pool(self.db, "friend", [1])
-        settings = admin_player.gacha_config(self.db, "friend")
-        admin_player.update_gacha_config(self.db, dict(daily_free=0), settings["revision"], "friend")
+        settings = pool_forms.gacha_config(self.db, "friend")
+        pool_forms.update_gacha_config(self.db, dict(daily_free=0), settings["revision"], "friend")
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 90)
         self.assertEqual(self.post("request_gacha_param2")["friend"]["numExec"], 0)

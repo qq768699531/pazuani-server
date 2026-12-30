@@ -86,7 +86,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(p["em_spat"]["em_spatname"], "神荒れ")
         self.assertEqual([p[k] for k in puzzle_rules.AWAKE_THRESHOLDS], [12, 0, 0])
         unit = character_definitions.stock_character(catalog, 164, 0, db=self.db)
-        saved = character_inventory._encode_character(unit)
+        saved = character_inventory.encode_character(unit)
         self.assertTrue(set(saved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
         self.assertEqual(unit["param"]["awake_skill_1"], 12)
         self.assertEqual(catalog[163]["param"]["em_cnat"]["em_cnat_leaderat"], 0.2)
@@ -112,7 +112,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(restore_fc2.restore(self.db), [])
 
     def test_portrait_sources_restore_all_forms_without_copying_identity(self):
-        from game.admin.avatars import CROPS
+        from game.resources.avatars import CROPS
 
         matches = {model: row for model, row, _ in research_data.portrait_evidence()}
         self.assertEqual(len(matches), 128)

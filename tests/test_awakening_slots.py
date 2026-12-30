@@ -2,7 +2,8 @@
 
 import json
 
-from database import activities, admin_definitions, player
+from database import activities, player
+from admin import definitions as admin_definitions
 from game import character_definitions, character_inventory, wallet
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase

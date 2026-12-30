@@ -102,9 +102,9 @@ class PublishedRoutesTests(SignedRequestCase):
         database.player.mark_tutorial_complete(self.db, "1")
 
     def configure(self, **changes):
-        from database import admin_player
-        before = admin_player.gacha_config(self.db, "boss")
-        return admin_player.update_gacha_config(self.db, changes, before["revision"], "boss")
+        from admin import pools as pool_forms
+        before = pool_forms.gacha_config(self.db, "boss")
+        return pool_forms.update_gacha_config(self.db, changes, before["revision"], "boss")
 
     def test_route_ownership_and_unhandled_requests(self):
         from game import signed_dispatch
@@ -123,7 +123,7 @@ class PublishedRoutesTests(SignedRequestCase):
                 self.post("request_user_item", http=503)
 
     def test_star_change_preserves_existing_stock_and_home(self):
-        from database import admin_definitions as admin
+        from admin import definitions as admin
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "9", 0, 1, self.catalog)
         database.player.mark_tutorial_complete(self.db, "9")
@@ -492,7 +492,7 @@ class PublishedRoutesTests(SignedRequestCase):
 
     def test_boss_config_and_weighted_draw(self):
         self.placeholder_defaults = False
-        from database import admin_player
+        from admin import pools as pool_forms
         args = dict(chara_id=73, area_id=1, chara_lv=1)
         panel = "request_boss_get_gacha_param"
         self.post(panel, **args, expected=400)
@@ -505,7 +505,7 @@ class PublishedRoutesTests(SignedRequestCase):
         first = self.configure(price=0)
         self.configure(stock=17, enabled=True)
         with self.assertRaises(ValueError):
-            admin_player.update_gacha_config(self.db, {"stock": 1}, first["revision"], "boss")
+            pool_forms.update_gacha_config(self.db, {"stock": 1}, first["revision"], "boss")
         self.assertEqual(self.post(panel, **args), dict(cost=0, stock=17, web_page_view_chara_id=73))
         self.post(panel, chara_id=41, expected=400)
         self.post("create_bill_boss_gacha", **args, expected=400)
@@ -757,13 +757,13 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_costume_list_change_and_cancel_use_wire_indices(self):
-        from game.admin import atlas
+        from game import character_collection
 
         self.give_costume_tickets()
         self.catalog[41]["costume_model_id"] = 300017
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
-        atlas.publish(server, self.catalog)
+        character_collection.publish(server, self.catalog)
         self.catalog = server.character_catalog
         target = dict(em_id=41, serial_no=0)
         def options():
@@ -973,10 +973,10 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(self.post("request_user_item")["user_items"], [])
 
     def positive_boss_price(self):
-        from database import admin_player
+        from admin import pools as pool_forms
         fixtures.open_pool(self.db, "boss", self.catalog)
-        row = admin_player.gacha_config(self.db, "boss")
-        admin_player.update_gacha_config(self.db, {"price": 120}, row["revision"], "boss")
+        row = pool_forms.gacha_config(self.db, "boss")
+        pool_forms.update_gacha_config(self.db, {"price": 120}, row["revision"], "boss")
 
     def test_receipt_retry_window_and_concurrent_orders(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -1028,10 +1028,10 @@ class SimulationTests(SignedRequestCase):
         self.post("apply_bill_item", transaction_id=item["id"], expected=400)
 
     def enable_tab(self, kind, key):
-        from database import admin_player
+        from admin import pools as pool_forms
         fixtures.open_pool(self.db, kind, [key])
-        current = admin_player.gacha_config(self.db, kind)
-        admin_player.update_gacha_config(self.db, dict(title=kind), current["revision"], kind)
+        current = pool_forms.gacha_config(self.db, kind)
+        pool_forms.update_gacha_config(self.db, dict(title=kind), current["revision"], kind)
 
     def test_empty_panels_and_clear_close_all_draw_paths(self):
         panel = self.post("request_gacha_param2")
@@ -1112,9 +1112,9 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(panel()["numExec"], 0)
 
     def set_daily_free(self, kind, count):
-        from database import admin_player
-        config = admin_player.gacha_config(self.db, kind)
-        return admin_player.update_gacha_config(self.db, {"daily_free": count}, config["revision"], kind)
+        from admin import pools as pool_forms
+        config = pool_forms.gacha_config(self.db, kind)
+        return pool_forms.update_gacha_config(self.db, {"daily_free": count}, config["revision"], kind)
 
     def test_daily_free_limit_is_independent_of_price_and_scoped_to_user_pool_day(self):
         self.enable_tab("wonder", 89)
@@ -1201,7 +1201,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
 
     def test_visible_normal_draw_periods_replace_the_prefab_dates_without_resetting_the_box(self):
-        from database import admin_player
+        from admin import pools as pool_forms
 
         fixtures.open_pool(self.db, "box", self.catalog)
         fixtures.open_pool(self.db, "limited_friend", self.catalog)
@@ -1214,8 +1214,8 @@ class SimulationTests(SignedRequestCase):
             clock.return_value = edge
             box = self.post("request_gacha_param2")["box"]
             self.assertEqual((box["start_date"], box["end_date"], box["numRemain"]), (edge, edge + 604800, 2))
-            current = admin_player.gacha_config(self.db, "box")
-            admin_player.update_gacha_config(self.db, dict(starts_at=edge - 60, ends_at=edge + 120),
+            current = pool_forms.gacha_config(self.db, "box")
+            pool_forms.update_gacha_config(self.db, dict(starts_at=edge - 60, ends_at=edge + 120),
                                              current["revision"], "box")
             box = self.post("request_gacha_param2")["box"]
             self.assertEqual((box["start_date"], box["end_date"]), (edge - 60, edge + 120))
@@ -1223,13 +1223,13 @@ class SimulationTests(SignedRequestCase):
             self.post("request_box_gacha_reset", vc="63000", expected=400)
 
     def test_shared_panel_switch_requires_current_confirmation(self):
-        from database import admin_player
+        from admin import pools as pool_forms
 
         def config(kind):
-            return admin_player.gacha_config(self.db, kind)
+            return pool_forms.gacha_config(self.db, kind)
 
         def save(kind, **changes):
-            return admin_player.update_gacha_config(self.db, changes, config(kind)["revision"], kind)
+            return pool_forms.update_gacha_config(self.db, changes, config(kind)["revision"], kind)
 
         for kind in ("medal", "tough_medal", "box"):
             database.gacha.save_pools(self.db, kind, [{"id": 73, "weight": 1}], 0, {73})
@@ -1256,11 +1256,11 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(self.post("request_gacha_param2")["box"]["boxMode"], 0)
 
     def test_medal_pools_use_weights_and_materials_without_boxes(self):
-        from database import admin_player
+        from admin import pools as pool_forms
 
         def toggle(kind, enabled):
-            state = admin_player.gacha_config(self.db, kind)
-            admin_player.update_gacha_config(self.db, {"enabled": enabled}, state["revision"], kind)
+            state = pool_forms.gacha_config(self.db, kind)
+            pool_forms.update_gacha_config(self.db, {"enabled": enabled}, state["revision"], kind)
 
         for kind, key in (("medal", 73), ("tough_medal", 89)):
             database.gacha.save_pools(self.db, kind, [{"id": key, "weight": 7}], 0, {key})
@@ -1380,9 +1380,9 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 89)
         steps = self.post("request_gacha_param2")["stepup"]
         self.assertEqual([(tab["gacha_id"], tab["step"]) for tab in steps], [(1, 0), (2, 1), (3, 1)])
-        from database import admin_player
-        current = admin_player.gacha_config(self.db, "stepup")
-        admin_player.update_gacha_config(self.db, dict(enabled=False), current["revision"], "stepup")
+        from admin import pools as pool_forms
+        current = pool_forms.gacha_config(self.db, "stepup")
+        pool_forms.update_gacha_config(self.db, dict(enabled=False), current["revision"], "stepup")
         self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 2)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["gacha_id"], 2)
 
@@ -1438,11 +1438,11 @@ class SimulationTests(SignedRequestCase):
         fixtures.open_pool(self.db, "boss", self.catalog)
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "box", self.catalog)
-        from database import admin_player
+        from admin import pools as pool_forms
 
         def schedule(kind, **changes):
-            row = admin_player.gacha_config(self.db, kind)
-            admin_player.update_gacha_config(self.db, changes, row["revision"], kind)
+            row = pool_forms.gacha_config(self.db, kind)
+            pool_forms.update_gacha_config(self.db, changes, row["revision"], kind)
 
         schedule("stepup", title="Step", description="Steps", ends_at=1)
         schedule("box", title="Box", description="Boxes")

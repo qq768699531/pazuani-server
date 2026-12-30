@@ -54,6 +54,17 @@ class PublishTests(unittest.TestCase):
         self.release()
         self.system.assert_not_called()
 
+    def test_move_extensions_out_of_game(self):
+        previous = self.current / "game" / remote.EXT
+        previous.parent.mkdir(parents=True, exist_ok=True)
+        (self.current / remote.EXT).rename(previous)
+        self.old = remote.inventory(self.current, True)
+        self.files["host/launcher.py"] = b"pass"
+        self.release()
+        self.assertEqual(self.live.read_bytes(), b"new")
+        self.assertFalse(previous.exists())
+        remote.verify(self.base, remote.inventory(self.current, True))
+
     def test_failed_health_restores_both_and_rechecks(self):
         self.health.side_effect = [None, RuntimeError("bad response"), None]
         with self.assertRaisesRegex(RuntimeError, "bad response"):

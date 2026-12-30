@@ -34,7 +34,7 @@ def initialize(db):
     database.character.initialize_character_inventory(db)
 
 
-def _integer(value):
+def is_inventory_number(value):
     return type(value) is int and 0 <= value <= MAX_INT
 
 
@@ -69,14 +69,14 @@ def _clone_issues(character):
     return issues
 
 
-def _encode_character(character):
+def encode_character(character):
     issues = _clone_issues(character)
     if issues:
         raise ValueError("invalid character instance: " + json.dumps(issues, ensure_ascii=True))
-    if (not isinstance(character, dict) or not _integer(character.get("char_id"))
-            or not _integer(character.get("serial_no"))
-            or not _integer(character.get("lv")) or character["lv"] == 0
-            or not _integer(character.get("exp"))
+    if (not isinstance(character, dict) or not is_inventory_number(character.get("char_id"))
+            or not is_inventory_number(character.get("serial_no"))
+            or not is_inventory_number(character.get("lv")) or character["lv"] == 0
+            or not is_inventory_number(character.get("exp"))
             or not isinstance(character.get("param"), dict)
             or character["param"].get("em_id") != character["char_id"]
             or type(character["param"].get("em_id")) is not int):
@@ -94,7 +94,7 @@ def _encode_character(character):
 
 def grant(db, user_id, character):
     """仅供服务内部授予已经准备好的实例，不提供客户端授予接口。"""
-    data = _encode_character(character)
+    data = encode_character(character)
     with database.character.character_inventory_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
@@ -140,7 +140,7 @@ def _create_save(db, user_id, selection, character_id, catalog, helper_name=None
         initial_wallet = numeric_rules.load_economy_rewards(definitions)
         resource_rules = numeric_rules.load_recovery_rules(definitions)
         home_rules = numeric_rules.load_home_menu(definitions)
-        data = _encode_character(character)
+        data = encode_character(character)
         transaction.initialize_commander_experience(user_id, commander_rules["initial_total_experience"])
         transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
         rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
@@ -161,7 +161,7 @@ def _create_save(db, user_id, selection, character_id, catalog, helper_name=None
 
 def initialize_starter_inventory(db, user_id, character):
     """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
-    data = _encode_character(character)
+    data = encode_character(character)
     with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as transaction:
         row = transaction.starter_character(user_id)
         if row is None:
@@ -296,12 +296,12 @@ def validate_formation_costs(tx, user_id, catalog, changed):
 # 后排可以为空。编队费用取 CharacterParamResponse.cost (0x753F68)，与觉醒费用无关。
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
     """内部规范格式为 tblId 和 slotList；None 表示保留当前选择或空槽。"""
-    if (equip_tbl_id is not None and not _integer(equip_tbl_id)) or not isinstance(tables, list):
+    if (equip_tbl_id is not None and not is_inventory_number(equip_tbl_id)) or not isinstance(tables, list):
         raise ValueError("invalid formation")
     seen_tables = set()
     for table in tables:
         if (not isinstance(table, dict) or set(table) != {"tblId", "slotList"}
-                or not _integer(table["tblId"]) or table["tblId"] in seen_tables
+                or not is_inventory_number(table["tblId"]) or table["tblId"] in seen_tables
                 or not isinstance(table["slotList"], list)
                 or len(table["slotList"]) > FORMATION_SLOTS):
             raise ValueError("invalid formation table")
@@ -311,7 +311,7 @@ def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
             if slot is None:
                 continue
             if (not isinstance(slot, dict) or set(slot) != {"id", "sn"}
-                    or not _integer(slot["id"]) or not _integer(slot["sn"])):
+                    or not is_inventory_number(slot["id"]) or not is_inventory_number(slot["sn"])):
                 raise ValueError("invalid formation slot")
             key = (slot["id"], slot["sn"])
             if key in seen_characters:
@@ -508,8 +508,8 @@ def home_party_from_equipment(equipment):
             continue
         param = character.get("param")
         if (not isinstance(param, dict)
-                or not _integer(param.get("model_id"))
-                or not _integer(param.get("em_attribute"))):
+                or not is_inventory_number(param.get("model_id"))
+                or not is_inventory_number(param.get("em_attribute"))):
             raise LookupError("character appearance unavailable")
         party.append({"iImageNo": display_model(character), "iAttribute": param["em_attribute"]})
         occupied = True

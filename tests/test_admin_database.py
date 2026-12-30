@@ -3,7 +3,7 @@ import unittest
 
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
-from database import admin_definitions as admin_database
+from admin import definitions as admin_database
 from game import character_definitions
 from game import character_collection
 from game import character_inventory
@@ -105,7 +105,7 @@ class AdminDatabaseTests(unittest.TestCase):
 
     def test_resource_choices_and_special_link(self):
         from types import SimpleNamespace
-        from game.admin import resources
+        from admin import resources
         from game.resource_catalog import ROOT_PATH
 
         prefix = ROOT_PATH + "/Android/UI/img_character/texture_char/No_"

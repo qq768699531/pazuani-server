@@ -3,7 +3,7 @@
 import json
 from types import SimpleNamespace
 
-from game import gifts
+from admin import campaigns
 from tests import test_board_events, test_quest_campaign
 
 
@@ -19,10 +19,10 @@ class BoardHomeTests(test_board_events.BoardEventCase):
 
     def test_invalid_guard_material_hides_only_quest_and_rejects_initialization(self):
         server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
-        state = gifts.admin(server)
+        state = campaigns.gifts(server)
         material, = [row for row in state["materials"] if row["id"] == 1001]
         material["icon"] = 1
-        gifts.admin(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
+        campaigns.gifts(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
         self.assertEqual(self.entries(), (1, 1, 0))
         self.act("quest_init", expected=2502)
 

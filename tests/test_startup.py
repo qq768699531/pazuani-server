@@ -55,7 +55,7 @@ class StartupTest(unittest.TestCase):
                     process.terminate()
 
     def test_production_requires_mysql_and_closes_pool_on_failure(self):
-        from game import launcher as main
+        from host import launcher as main
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)

@@ -1,4 +1,4 @@
-"""Memory-limited, offline Unity texture decoder for administration previews."""
+"""Memory-limited, offline Unity texture decoder for resource generation and previews."""
 
 import ctypes
 import io
@@ -215,7 +215,7 @@ def _serve_frames(protocol_in, protocol_out):
             if opcode == 0:
                 result = _decode(data, expected_name)
             elif opcode == 1:
-                from game.admin import avatars
+                from game.resources import avatars
                 result = avatars.build(*_texture(data, expected_name))
             else:
                 return 2

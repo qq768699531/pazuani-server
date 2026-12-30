@@ -65,7 +65,7 @@ def _read_character(transaction, user_id, identity):
     if encoded is None:
         raise LookupError("synthesis character not owned")
     data = encoded
-    character_inventory._encode_character(data)
+    character_inventory.encode_character(data)
     if (data["char_id"], data["serial_no"]) != identity:
         raise ValueError("synthesis character identity mismatch")
     return data
@@ -162,7 +162,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             raise ValueError("insufficient synthesis money")
         if catalog is not None:
             character_definitions.project_awake_model(updated["awake_param"], catalog[target["char_id"]])
-        encoded = character_inventory._encode_character(updated)
+        encoded = character_inventory.encode_character(updated)
         response_character = character_inventory.project_grace_capability(updated, capability)
         if catalog is not None:
             source = catalog[target["char_id"]]["param"]

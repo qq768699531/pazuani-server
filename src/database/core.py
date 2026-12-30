@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -20,11 +22,16 @@ class Statement(str):
         return instance
 
 
-def _load_statements(filename="statements.sql"):
+def revision(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                                     allow_nan=False).encode("utf-8")).hexdigest()
+
+
+def load_statements(path):
     statements = {}
     name = None
     lines = []
-    for line in Path(__file__).with_name(filename).read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("-- name: "):
             if name is not None:
                 statements[name] = "\n".join(lines).strip()
@@ -43,7 +50,7 @@ def _load_statements(filename="statements.sql"):
         raise ValueError("database statement file is empty or incomplete")
     return {key: Statement(key, text) for key, text in statements.items()}
 
-_STATEMENTS = _load_statements()
+_STATEMENTS = load_statements(Path(__file__).with_name("statements.sql"))
 
 def _sql(name):
     return _STATEMENTS[name]

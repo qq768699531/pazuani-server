@@ -1,30 +1,25 @@
-"""组合启动账号、新闻、资源和游戏接口。"""
+"""组合启动游戏服务和管理后台。"""
 
 import argparse
 from contextlib import closing, contextmanager
 import ipaddress
 import logging
-import os
 import sys
-import threading
 from pathlib import Path
+
+from admin import routes
+from admin.runtime import configure_admin
+from database.mysql_store import Pool
+from database.paths import MySQLDatabase
+from game import account_server, character_collection, service, story_gifts, tutorial_catalog
+from game.resource_catalog import ResourceHandler, load_runtime_catalog
+from game.resources import preview
+from .config import Settings, configure
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 
-from game import account_server
-from game.admin import atlas, routes as admin
-from game.admin.catalog_files import CatalogFiles
-from game.admin import preview as admin_preview
-from database.mysql_store import Pool
-from game import service
-from game import story_gifts
-from game import tutorial_catalog
-from game.resource_catalog import ResourceHandler, load_runtime_catalog
-from database.paths import MySQLDatabase
-from game.config import Settings, configure
 
-
-class ServerHandler(admin.AdminHandler, ResourceHandler):
+class ServerHandler(routes.AdminHandler, ResourceHandler):
     """Use the TCP peer directly unless a proxy is explicitly configured."""
 
     def parse_request(self):
@@ -94,10 +89,9 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
     if diagnostic_path is not None and not diagnostic_path.is_file():
         raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
     gifts = story_gifts.load_catalog(db)
-    preview_catalog = catalog
     assets = resource_root.parent if resource_root else runtime
-    preview_metadata = admin_preview.metadata_path(assets, resource_root)
-    preview_atlas_root = admin_preview.atlas_root(assets, resource_root)
+    preview_metadata = preview.metadata_path(assets, resource_root)
+    preview_atlas_root = preview.atlas_root(assets, resource_root)
     server = None
     try:
         server = account_server.AccountServer(
@@ -116,23 +110,13 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
         server.resource_catalog = catalog
         if server.new_draw_pools:
             server.initialize_guide_pools()
-        server.catalog_files = CatalogFiles(db.mysql, os.environ.get(
-            "PAZUANI_DIRECTUS_UPLOADS", runtime.parent / "directus" / "app" / "uploads"))
-        gateway = private / "wiki-gateway.key"
-        server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""
-        if gateway.exists() and len(server.admin_gateway) < 50:
-            raise ValueError("Invalid admin gateway key")
         server.trusted_proxies = settings.trusted_proxies
         server.game_endpoint = settings.game
-        server.admin_lock = threading.Lock()
-        server.preview_lock = threading.Lock()
-        server.preview_catalog = preview_catalog
-        atlas.publish(server, characters)
-        server.preview_metadata = preview_metadata
-        server.preview_atlas_root = preview_atlas_root
+        character_collection.publish(server, characters)
+        configure_admin(server, runtime, preview_metadata, preview_atlas_root)
         server.RequestHandlerClass = ServerHandler
         if resource_root is not None:
-            admin_preview.prewarm(preview_metadata)
+            preview.prewarm(preview_metadata)
         logging.info("管理后台: %s/admin/", settings.game.origins[0])
         logging.info("服务器接入地址: %s", settings.game.origins[0])
         server.serve_forever()
@@ -141,7 +125,7 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             if server is not None:
                 server.server_close()
         finally:
-            admin_preview.shutdown()
+            preview.shutdown()
 
 
 # 首次使用先 configure，再对空库 initialize。已有库只需 check 和 serve。

@@ -3,7 +3,8 @@
 from game import character_definitions
 from game import puzzle_rules
 from database import definitions as definition_database
-from database.admin_definitions import _STATEMENTS, _available_skill, _missing_skills, _skill_revision
+from admin.records import SQL
+from admin.definitions import _available_skill, _missing_skills, _skill_revision
 import database
 import database.core
 import database.definitions
@@ -12,13 +13,14 @@ import database.player
 
 
 def open_pool(path, kind, keys):
-    from database import admin_player, gacha
+    from admin import pools as pool_forms
+    from database import gacha
     entries = [dict(id=k, weight=1) for k in keys]
     revision = gacha.pools_for(path, kind)["revision"]
     gacha.save_pools(path, kind, entries, revision, set(keys))
-    config = admin_player.gacha_config(path, kind)
+    config = pool_forms.gacha_config(path, kind)
     changes = dict(enabled=True, price=0, stock=0) if kind == "boss" else dict(enabled=True)
-    admin_player.update_gacha_config(path, changes, config["revision"], kind)
+    pool_forms.update_gacha_config(path, changes, config["revision"], kind)
 
 
 def create_saves(path, saves):
@@ -50,7 +52,7 @@ def add_skill_presets(path, expected):
     if not isinstance(expected, list) or not expected or any(type(i) is not int for i in expected):
         raise ValueError("invalid skill preset selection")
     with database.core.connect(path) as db, db:
-        db.execute(_STATEMENTS["begin_write"])
+        db.execute(SQL["begin_write"])
         records, indexes = definition_database.read_connection(db)
         skills, effects = records[2:4]
         if expected != _missing_skills(skills, effects, indexes):
@@ -77,7 +79,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
             or kind not in ("skill", "special") or not isinstance(expected, str)):
         raise ValueError("invalid skill copy")
     with database.core.connect(path) as db, db:
-        db.execute(_STATEMENTS["begin_write"])
+        db.execute(SQL["begin_write"])
         records, indexes = definition_database.read_connection(db)
         source = next((row for row in records[2] if row["id"] == source_id and row["kind"] == kind), None)
         if source is None:

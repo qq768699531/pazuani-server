@@ -1,27 +1,10 @@
-"""Server-only atlas policy. Artwork roles come from explicit character model assignments."""
+"""Catalog pages and cache versions for character edits."""
 from collections import defaultdict
 import secrets
 from urllib.parse import parse_qs
 
-from game.character_collection import is_artwork_only
+from game import character_collection
 from .resources import _model_images
-
-
-def publish(server, catalog):
-    """缺图武将保留定义，补齐同模型的立绘和头像后即可公开。"""
-    complete = getattr(server.resource_catalog, "complete_models", None)
-    projected = {}
-    for key, row in catalog.items():
-        model = row["model_id"]
-        unavailable = is_artwork_only(key, row) or (complete is not None and model not in complete)
-        costume = row.get("costume_model_id")
-        if costume and (unavailable or complete is not None and costume not in complete):
-            row = dict(row, costume_model_id=None)
-        if bool(row.get("resource_only")) != unavailable:
-            row = dict(row, resource_only=unavailable)
-        projected[key] = row
-    server.character_catalog = projected
-    return projected
 
 
 def versions(server):
@@ -48,7 +31,7 @@ def edit(server, write, *args, ids=(), listing=False):
     with server.admin_lock:
         catalog, result = write(server.db, *args)
         changed(server, ids, listing=listing)
-        return publish(server, catalog), result
+        return character_collection.publish(server, catalog), result
 
 
 def excluded(server):
@@ -56,8 +39,7 @@ def excluded(server):
 
 
 def public_character(key, row):
-    return bool(row and not row.get("resource_only") and not is_artwork_only(key, row)
-                and row.get("collection_no", 0) > 0)
+    return character_collection.is_public(key, row) and row.get("collection_no", 0) > 0
 
 
 def public_page(server, query, *, thumbnails=False):
@@ -159,7 +141,7 @@ def view(server, query):
     generated = getattr(resources, "generated_avatars", ())
     by_model, links = defaultdict(list), defaultdict(list)
     for key, row in server.character_catalog.items():
-        if is_artwork_only(key, row):
+        if character_collection.is_artwork_only(key, row):
             continue
         character = dict(id=key, name=row["name"], playable=not row.get("resource_only"))
         model = row["model_id"]

@@ -89,7 +89,7 @@ class FormationValidationTests(unittest.TestCase):
         self.assertEqual([issue["field"] for issue in caught.exception.diagnostics["issues"]],
                          ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
         with self.assertRaisesRegex(ValueError, "invalid character instance"):
-            inventory._encode_character(legacy)
+            inventory.encode_character(legacy)
         for value, actual in (([], "array"), ("private-data", "string")):
             with self.subTest(actual=actual), self.assertRaises(inventory.FormationUnavailable) as caught:
                 formation_equipment(value)

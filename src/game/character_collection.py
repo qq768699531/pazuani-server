@@ -15,6 +15,23 @@ def is_artwork_only(character_id, row):
     return character_id >= SPECIAL_ART_START or model >= SPECIAL_ART_START or model in AWAKENING_ONLY_MODELS
 
 
+def publish(server, catalog):
+    """缺图武将保留定义，补齐同模型的立绘和头像后即可公开。"""
+    complete = getattr(server.resource_catalog, "complete_models", None)
+    projected = {}
+    for key, row in catalog.items():
+        model = row["model_id"]
+        unavailable = is_artwork_only(key, row) or (complete is not None and model not in complete)
+        costume = row.get("costume_model_id")
+        if costume and (unavailable or complete is not None and costume not in complete):
+            row = dict(row, costume_model_id=None)
+        if bool(row.get("resource_only")) != unavailable:
+            row = dict(row, resource_only=unavailable)
+        projected[key] = row
+    server.character_catalog = projected
+    return projected
+
+
 def is_public(character_id, row):
     return bool(row) and not row.get("resource_only") and not is_artwork_only(character_id, row)
 

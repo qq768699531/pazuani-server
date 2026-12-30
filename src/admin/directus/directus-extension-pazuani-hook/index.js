@@ -272,7 +272,7 @@ export function checkedChanges(body, current) {
   if (!Object.keys(changes).length || Object.keys(changes).some(key => !editable.includes(key)))
     throw new Error('只能编辑名称、说明、类别和图标');
   const row = { ...current, ...changes };
-  // Same constraints as database/admin_items.py. No inventory or use-type changes.
+  // Item edits preserve inventory and use type.
   for (const key of ['use_item_id', 'ctgry_id', 'icon_id']) {
     if (!number(row[key])) throw new Error('编号须为 0 到 2147483647 之间的整数');
     if (key in changes) changes[key] = Number(row[key]);

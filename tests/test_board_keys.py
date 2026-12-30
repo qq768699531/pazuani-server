@@ -3,7 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from database import activities, admin_definitions, admin_player
+from database import activities
+from admin import definitions as admin_definitions, player as admin_player
 from game import server_clock
 from tests import fixtures, test_board_events
 

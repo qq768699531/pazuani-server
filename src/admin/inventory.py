@@ -1,30 +1,21 @@
 """Management of owned instances and formations, never character definitions."""
 
-from game import character_inventory
-from game import character_synthesis
-import database
-import database.character
-import database.core
-from game import numeric_rules
+from database import character, core
+from database.core import revision
+from database.inventory import _read_character, _update_character
+from game import character_inventory, character_synthesis, numeric_rules
 from game.domain import character_instance
-
-from .admin_definitions import PAGE_SIZE, _STATEMENTS, _user_id
-from .admin_player import revision
-from .inventory import _read_character, _update_character
-
-
-def _require_player(db, user_id):
-    if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
-        raise LookupError("player not found")
+from .definitions import PAGE_SIZE
+from .records import SQL, require_player, validate_user_id
 
 
 def _definition(db, char_id):
-    return db.execute(_STATEMENTS["instance_definition"], (char_id,)).fetchone() or (None, None, None)
+    return db.execute(SQL["instance_definition"], (char_id,)).fetchone() or (None, None, None)
 
 
 def _instance(row):
     data = row[0]
-    character_inventory._encode_character(data)
+    character_inventory.encode_character(data)
     if data["char_id"] != row[1] or data["serial_no"] != row[2]:
         raise ValueError("stored instance identity mismatch")
     values = {key: data[key] for key in ("lv", "exp", "favorites", "new_flag") if key in data}
@@ -43,18 +34,18 @@ def _instance(row):
 
 
 def instances(path, user_id, page=1):
-    _user_id(user_id)
+    validate_user_id(user_id)
     if type(page) is not int or not 1 <= page <= 2 ** 31:
         raise ValueError("invalid instance page")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_read"])
-        _require_player(db, user_id)
-        rows = db.execute(_STATEMENTS["list_instances"],
+    with core.connect(path) as db:
+        db.execute(SQL["begin_read"])
+        require_player(db, user_id)
+        rows = db.execute(SQL["list_instances"],
                           (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
         definitions = {row[0]: row[9:] for row in rows}
-        decoded = database.character.CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
+        decoded = character.CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
-            "total": db.execute(_STATEMENTS["count_instances"], (user_id,)).fetchone()[0],
+            "total": db.execute(SQL["count_instances"], (user_id,)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
             "instances": [_instance((data, key, serial, *definitions[key]))
                           for data, key, serial in decoded],
@@ -63,7 +54,7 @@ def instances(path, user_id, page=1):
 
 def _edit_definitions(db, changes):
     # Lock target definitions in stable order before reading any growth rules.
-    reader = database.core.shared_reader(db)
+    reader = core.shared_reader(db)
     keys = sorted({change["char_id"] for change in changes})
     definitions = {key: _definition(reader, key) for key in keys}
     fields = {field for change in changes for field in change["changes"]}
@@ -73,15 +64,15 @@ def _edit_definitions(db, changes):
 
 
 def update_instances(path, user_id, changes):
-    _user_id(user_id)
+    validate_user_id(user_id)
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 instance changes")
     seen, results = set(), []
     for change in changes:
         if (not isinstance(change, dict)
                 or set(change) != {"char_id", "serial_no", "expected", "changes"}
-                or not character_inventory._integer(change["char_id"])
-                or not character_inventory._integer(change["serial_no"])
+                or not character_inventory.is_inventory_number(change["char_id"])
+                or not character_inventory.is_inventory_number(change["serial_no"])
                 or not isinstance(change["expected"], str)
                 or not isinstance(change["changes"], dict) or not change["changes"]
                 or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag",
@@ -92,13 +83,13 @@ def update_instances(path, user_id, changes):
         if key in seen:
             raise ValueError("duplicate instance change")
         seen.add(key)
-    with database.core.connect(path) as db, db:
-        db.execute(_STATEMENTS["begin_write"])
+    with core.connect(path) as db, db:
+        db.execute(SQL["begin_write"])
         definitions, rules, limit = _edit_definitions(db, changes)
-        _require_player(db, user_id)
+        require_player(db, user_id)
         for change in changes:
             key = (change["char_id"], change["serial_no"])
-            row = db.execute(_STATEMENTS["instance"], (user_id, *key)).fetchone()
+            row = db.execute(SQL["instance"], (user_id, *key)).fetchone()
             if row is None:
                 raise LookupError("character instance not owned")
             row = (_read_character(db, user_id, *key), *row[1:], *definitions[key[0]])
@@ -108,15 +99,15 @@ def update_instances(path, user_id, changes):
             edits = change["changes"]
             data = row[0]
             character_instance.apply_edits(data, edits, current, rules, limit)
-            encoded = character_inventory._encode_character(data)
+            encoded = character_inventory.encode_character(data)
             _update_character(db, user_id, *key, encoded)
             results.append(_instance((encoded, *key, row[3], row[4], row[5])))
     return {"instances": results}
 
 
 def _formation(db, user_id):
-    _require_player(db, user_id)
-    transaction = database.character.CharacterInventoryTransaction(db)
+    require_player(db, user_id)
+    transaction = character.CharacterInventoryTransaction(db)
     selected = transaction.selected_formation(user_id)
     if selected is None:
         raise LookupError("formation not initialized")
@@ -138,22 +129,22 @@ def _formation(db, user_id):
 
 
 def formation(path, user_id):
-    _user_id(user_id)
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_read"])
+    validate_user_id(user_id)
+    with core.connect(path) as db:
+        db.execute(SQL["begin_read"])
         result = _formation(db, user_id)
         result["choices"] = [{"id": key, "sn": serial, "name": name}
-                             for key, serial, name in db.execute(_STATEMENTS["owned_choices"], (user_id,))]
+                             for key, serial, name in db.execute(SQL["owned_choices"], (user_id,))]
         return result
 
 
 def update_formation(path, user_id, changes, expected):
-    _user_id(user_id)
+    validate_user_id(user_id)
     if (not isinstance(changes, dict) or not changes
             or not set(changes) <= {"equip_tbl_id", "tables"} or not isinstance(expected, str)):
         raise ValueError("invalid formation changes")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_write"])
+    with core.connect(path) as db:
+        db.execute(SQL["begin_write"])
         with db:
             current = _formation(db, user_id)
             if current["revision"] != expected:
@@ -164,7 +155,7 @@ def update_formation(path, user_id, changes, expected):
             if any(not isinstance(table, dict) or not isinstance(table.get("slotList"), list)
                    or len(table["slotList"]) != 5 for table in tables):
                 raise ValueError("each formation must have exactly five slots")
-            transaction = database.character.CharacterInventoryTransaction(db)
+            transaction = character.CharacterInventoryTransaction(db)
             existing = {table["tblId"] for table in current["values"]["tables"]}
             selected_id = changes.get("equip_tbl_id", current["values"]["equip_tbl_id"])
             if (type(selected_id) is not int or selected_id not in existing

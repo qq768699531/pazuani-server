@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from game import account_handler
 from game.http_content import send_content
-from game.admin import avatars
+from game.resources import avatars
 from game.resource_versions import ResourceVersions
 from game.quest_map_assets import MAP_IDS
 
@@ -230,7 +230,7 @@ class ResourceCatalog:
             target = avatar_urls + suffix
             if source is None or target in self.files or target in disabled:
                 continue
-            from game.admin import preview
+            from game.resources import preview
 
             if metadata is None:
                 metadata = preview.metadata_path(self.source_root.parent, self.source_root)
@@ -283,8 +283,10 @@ class ResourceHandler(account_handler.AccountHandler):
                                      r"/Android/Event/(xml|txt)/\1_Event_([0-9]{6})\.assetbundle", parsed.path)
                 body = None
                 if event:
-                    from game.admin.stories import event_bundle
-                    body = event_bundle(self.server, int(event[2]), event[1])
+                    from database import story_store
+                    from game.resources import events
+                    changes = story_store.edits(getattr(self.server, "db", None))
+                    body = events.bundle(catalog, int(event[2]), event[1], changes)
                 if body is None:
                     body = catalog.files[parsed.path].read_bytes()
             except FileNotFoundError:

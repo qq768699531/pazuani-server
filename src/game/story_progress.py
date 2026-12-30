@@ -19,7 +19,7 @@ def _number(value, low=0):
     return type(value) is int and low <= value < 2 ** 31
 
 
-def _conditions(values):
+def valid_conditions(values):
     return isinstance(values, list) and all(
         isinstance(item, list) and len(item) == 2 and _number(item[0], 1)
         and _number(item[1]) and item[1] < len(EVENTS) for item in values)
@@ -41,7 +41,7 @@ def _parse(raw):
                 or not _number(area.get("area_id"), 1) or area["area_id"] != response["area_id"]
                 or not isinstance(stage.get("stage_name"), str) or not isinstance(area.get("area_name"), str)
                 or not _number(area.get("area_consumption")) or not _number(area.get("num_battle"))
-                or not _conditions(row.get("requires")) or not _conditions(row.get("completion"))
+                or not valid_conditions(row.get("requires")) or not valid_conditions(row.get("completion"))
                 or type(row.get("home_stock")) is not bool
                 or row["home_stock"] and not response["home_event_id"]):
             raise ValueError("invalid v63000 stage, area or event assignment")

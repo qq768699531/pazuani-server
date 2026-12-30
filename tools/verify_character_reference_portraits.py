@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 
-from game.admin import preview
+from game.resources import preview
 from game import character_reference
 from game.resource_catalog import load_runtime_catalog
 

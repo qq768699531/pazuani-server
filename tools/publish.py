@@ -23,6 +23,16 @@ def committed(revision):
     data = git("archive", "--format=zip", revision, "src", "tools", "LICENSE", "requirements.txt")
     with tempfile.TemporaryDirectory() as directory, ZipFile(io.BytesIO(data)) as archive:
         root = Path(directory)
+        if revision == INITIAL:
+            # 已核对的首次部署清单固定，不能随当前打包规则改变。
+            excluded = {"restore_characters.py", "skill_research.py", "skill_simulation.py", "copy_preview_assets.py"}
+            files = {name[4:]: archive.read(name) for name in archive.namelist()
+                     if name.startswith("src/") and not name.endswith("/") and Path(name).name not in excluded}
+            for name in ("LICENSE", "requirements.txt"):
+                files["game/" + name] = archive.read(name)
+            for name in ("directus_avatars.py", "directus_characters.py", "render_avatars.py", "pazuani-avatar-sync.service"):
+                files["tools/" + name] = archive.read("tools/" + name)
+            return files
         archive.extractall(root)
         # 只取程序清单。包含资源的安装包由 package_server.build 生成。
         return {member: (root / source).read_bytes() for source, member in program_files(root)}

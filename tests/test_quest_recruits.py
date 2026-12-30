@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import database.activities
 import database.gacha
-from game import gacha, gifts
+from game import gacha
+from admin import campaigns
 from tests.test_board_events import BoardEventCase
 
 
@@ -70,10 +71,10 @@ class QuestRecruits(BoardEventCase):
         server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
 
         def set_icon(icon):
-            state = gifts.admin(server)
+            state = campaigns.gifts(server)
             material, = [row for row in state["materials"] if row["id"] == 1001]
             material["icon"] = icon
-            gifts.admin(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
+            campaigns.gifts(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
 
         args = self.approach(1)
         battle = self.start_guard(args)

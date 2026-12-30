@@ -14,8 +14,8 @@ import database.character
 import database.player
 import database.wallet
 from game import numeric_rules
-from database import admin_inventory as admin
-from database import admin_tutorial as tutorials
+from admin import inventory as admin
+from admin import tutorial as tutorials
 
 
 class ExistingPlayerDomainTests(unittest.TestCase):
@@ -76,7 +76,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(choices[-1]["name"], before[1]["name"])
 
     def test_stored_character_still_protects_star(self):
-        from database import admin_definitions
+        from admin import definitions as admin_definitions
         with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
             tx.move_character("one", 2, 0, store=True)
         star = self.catalog[2]["star_id"]
@@ -135,7 +135,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         foreign = self.records("two")[0]
         with self.assertRaises(LookupError):
             admin.update_instances(self.path, "one", [self.change(foreign, lv=2)])
-        with mock.patch.object(character_inventory, "_encode_character", wraps=character_inventory._encode_character):
+        with mock.patch.object(character_inventory, "encode_character", wraps=character_inventory.encode_character):
             result = admin.update_instances(self.path, "one", [self.change(row, lv=3) for row in records])
         self.assertEqual([row["values"]["lv"] for row in result["instances"]], [3, 3])
         with database.character.character_inventory_transaction(self.path) as transaction:
