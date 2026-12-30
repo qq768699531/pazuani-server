@@ -48,7 +48,8 @@ class AccountAndInventoryTests(SignedRequestCase):
         fixtures.open_pool(self.db, "sengoku", [41])
         with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 24, "戦国絵巻", 2, 1)
-        self.catalog[41]["param"].update(em_money=120, anitama=3, anitama_awake=5)
+        self.catalog[41]["param"].update(anitama=3, anitama_awake=5)
+        self.catalog[41]["awake_param"]["sell"] = 120
         self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
         before = wallet.balance(self.db, "1")
         args = dict(gacha_id=28, use_item=1, num=1, app_time=-1)

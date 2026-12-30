@@ -279,6 +279,24 @@ class CharacterProjectionTests(unittest.TestCase):
 
 
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
+    def test_seed_uses_reported_stats_and_does_not_assign_skills_by_id(self):
+        catalog = definitions.load(seed_db())
+        # [FC2 武将 No.228](../tools/character_data/character_sources.json) 关联模型 261。
+        unit = catalog[261]["param"]
+        self.assertEqual((unit["model_id"], unit["cost"], unit["em_maxlv"]), (261, 11, 45))
+        self.assertEqual((unit["em_hpmini"], unit["em_hpnow"], unit["em_hpmax"]), (430, 430, 651))
+        self.assertEqual((unit["em_atmini"], unit["em_atmax"], unit["em_remini"], unit["em_remax"]),
+                         (459, 761, 55, 80))
+        self.assertEqual((unit["em_spat"]["em_spatname"], unit["em_cnat"]["em_cnatname"]),
+                         ("桜華", "斥候の達人LV2"))
+        # 同形态的属性有独立记录，不依赖三围是否齐全。
+        self.assertEqual(catalog[445]["param"]["em_attribute"], 4)
+        self.assertEqual(catalog[5046]["param"]["em_attribute"], 1)
+        for key in (2005, 10080):
+            card = definitions.stock_character(catalog, key, db=seed_db())
+            self.assertEqual(card["param"]["em_spat"]["em_geo"], 0)
+            self.assertEqual(card["skill"], [])
+
     def test_direct_index_references_expand_complete_parameters(self):
         documents = list(records([definition(), definition(73, 28, 1)]))
         library = skill_definitions.parse(documents[2], documents[3], definition_fixtures.read_indexes(seed_db()))
@@ -352,7 +370,11 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 character_inventory.encode_character(character)
                 awake = character["awake_param"]
                 if awake["lv"] == 0:
-                    self.assertEqual((awake["hp_up"], awake["atk_up"], awake["rec_up"]), (0, 0, 0))
+                    self.assertEqual((awake["hp_up"], awake["atk_up"], awake["rec_up"], awake["sp_up"]),
+                                     (0, 0, 0, 0))
+                param = character["param"]
+                self.assertEqual((param["em_cnt"], param["em_money"], param["em_exp"],
+                                  param["em_def"], param["em_defrate"]), (0, 0, 0, 0, 0.0))
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
                 character_detail.status(status)
                 for field in ("em_spat", *definitions.SKILLS):

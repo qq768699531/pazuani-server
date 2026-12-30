@@ -459,18 +459,17 @@ def preview(row):
                 battle_array=waves, bgm_id=row["bgm_id"], boss_bgm_id=row["boss_bgm_id"])
 
 
-def sequence(row, catalog, key, *, ordinary):
+def sequence(row, catalog, key):
     waves = []
     for number, leader in enumerate(row["enemies"], 1):
         for position, enemy in enumerate(_formation(leader)):
             char = enemy["chara_id"]
             param = _enemy_param(enemy, catalog)
-            if ordinary:
-                # GameCockpit applies skills and truncates per defeated enemy.
-                # Put the same pre-skill totals as settlement on one slot.
-                final_leader = number == len(row["enemies"]) and position == 0
-                param.update(em_money=row["money"] if final_leader else 0,
-                             em_exp=row["exp"] if final_leader else 0)
+            # GameCockpit (0x7B35EC、0x7B3618) 逐敌读取両和经验、应用技能并截断。
+            # 普通关和活动关共用结算，基础奖励集中到末波主将，避免逐个取整产生差额。
+            final_leader = number == len(row["enemies"]) and position == 0
+            param.update(em_money=row["money"] if final_leader else 0,
+                         em_exp=row["exp"] if final_leader else 0)
             seq = tutorial_catalog.battle_response({"char_id": char, "lv": enemy["lv"]}, char, param)["battleSeq"]
             wave, = seq["battle_sequence"]
             if "start_turns" in enemy:

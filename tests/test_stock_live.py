@@ -20,10 +20,14 @@ class StockLiveTests(SignedRequestCase):
         super().setUp()
         player_fixtures.mark_tutorial_complete(self.db, "1")
         unit = character_definitions.stock_character(self.catalog, 73, db=self.db)
-        unit["param"].update(em_money=81, anitama=2, anitama_awake=5)
+        unit["param"].update(em_money=234, anitama=2, anitama_awake=5)
+        unit["awake_param"]["sell"] = 81
         inventory_fixtures.grant(self.db, "1", unit)
 
     def test_stored_unit_is_still_owned_and_can_be_sold_only_once_after_return(self):
+        rates = self.post("request_lvup_param")["rarity"]
+        self.assertTrue(rates)
+        self.assertEqual({row.get("em_sell") for row in rates}, {0})
         self.post(self.send, chara_list=self.rows)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
         room = self.post(self.room, session_id="another")

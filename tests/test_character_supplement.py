@@ -103,13 +103,14 @@ class GroupTests(unittest.TestCase):
             variants = research_data.variants
             self.assertGreaterEqual(len(variants), 192)
             self.assertEqual(catalog[445][1], "第六天魔王・織田信長＋")
-            self.assertEqual(catalog[444][2:4], (0, 100))
+            # 名称配对不推断星级，不覆盖 No.400 和 No.510 各自记载的 Cost。
+            self.assertEqual(catalog[444][2:4], (0, 28))
             for target, item in variants.items():
                 source_name = catalog[item["source"]][1]
                 self.assertEqual(source_name, item["name"])
                 name = source_name[:-1] if source_name.endswith(("＋", "+")) else source_name + "＋"
                 self.assertEqual(catalog[int(target)][1], name)
-            self.assertEqual(catalog[554][2:4], (0, 100))
+            self.assertEqual(catalog[554][2:4], (0, 26))
             self.assertEqual(catalog[3996][1], "楠木正行")
             self.assertEqual(catalog[5026][1], "Character 5026")
             self.assertEqual(catalog[827][1], "帰蝶")

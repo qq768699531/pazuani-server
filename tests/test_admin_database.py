@@ -256,8 +256,7 @@ class AdminDatabaseTests(unittest.TestCase):
                     self.assertEqual([c["id"] for c in result["characters"]], [key])
                 if key == 180:
                     continue
-                self.assertEqual(param["cost"], 100)
-                for field in ("em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
+                for field in ("cost", "em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
                               "em_remini", "em_remax", "em_cnat"):
                     self.assertEqual(param[field], before[key]["param"][field])
                 self.assertEqual(param["em_spat"]["em_geo"], before[key]["param"]["em_spat"]["em_geo"])
@@ -354,7 +353,9 @@ class AdminDatabaseTests(unittest.TestCase):
                 param = row["param"]
                 self.assertEqual((row["name"], param["em_name"], row["star_level"], param["em_attribute"]),
                                  (name, name, stars, attribute))
-                self.assertEqual((costs[key], param["cost"]), (100, 100))
+                # 排名图没有 Cost，保留 No.564 的独立记录和其余未核实初值。
+                expected_cost = 26 if key == 608 else 100
+                self.assertEqual((costs[key], param["cost"]), (expected_cost, expected_cost))
                 skill = param["em_cnat"]
                 self.assertEqual((skill["em_cnatname"], skill["em_cnattypeid"]), (ability, 1))
                 for color in restore_characters.COLORS.values():

@@ -127,15 +127,15 @@ def fill_image_fields(db, templates):
 
 
 def _character_defaults(db):
-    # 未命名武将的初始技能用来识别默认值。仅匹配同一武将、同一栏位，保留编辑指定的技能。
+    # 未定名武将也可能有独立的技能资料。只补种子中仍为空的同一栏位，保留已选技能。
     characters = SEED_TABLES[tables.Characters]
     skills = SEED_TABLES[tables.CharacterSkills]
     rows = db.execute(select(characters.c.id, characters.c.name, skills.c.skill_1, skills.c.skill_2,
                              skills.c.skill_3, skills.c.skill_4)
                       .join(skills, skills.c.id == characters.c.id)).fetchall()
-    generated = {skill for _, name, *slots in rows if re.fullmatch(r"Character [0-9]+", name) for skill in slots}
+    empty = {key for key, in db.fetch(tables.Skills, tables.Skills.id, name="なし")}
     names = {key: name for key, name, *_ in rows}
-    templates = {(key, pos, skill) for key, _, *slots in rows for pos, skill in enumerate(slots) if skill in generated}
+    templates = {(key, pos, skill) for key, _, *slots in rows for pos, skill in enumerate(slots) if skill in empty}
     return names, templates
 
 

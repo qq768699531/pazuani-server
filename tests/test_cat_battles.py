@@ -74,6 +74,9 @@ class CatBattleTests(SignedRequestCase):
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(self.post("request_battleSeq", help_user_id=-1, **args), seq)
         result = self.post("request_battle_clr", btlclr_json=json.dumps(args))
+        enemies = [slot["param"] for wave in waves for slot in wave["slot_array"]]
+        self.assertEqual(sum(p["em_money"] for p in enemies), result["get_money"])
+        self.assertEqual(sum(p["em_exp"] for p in enemies), result["get_exp"])
         self.assertEqual([u["char_id"] for u in result["chara_array"]], [425, 426, 425, 426, 424])
         self.post("request_battle_clr", btlclr_json=json.dumps(args), expected=400)
         self.assertEqual(self.catalog[424]["param"]["em_cnat"]["em_cnatname"], "商売の達人LV2")

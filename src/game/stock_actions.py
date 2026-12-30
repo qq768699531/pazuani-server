@@ -34,7 +34,9 @@ def _sale_price(tx, user, pair, unit):
     if (unit.get("grace") or tx.in_formation(user, *pair)
             or pair == (tx.starter_character(user)[0], 0)):
         raise LookupError("protected character")
-    price = unit["param"].get("em_money", 0)
+    # Android 6.3.0 SellList.CalcSellMoney (0x752154–0x752198) 在星级售价上加 AwakeParam.sell。
+    # 本服按卡定价，星级价为零。em_money 是击败敌人的收入，不参与手动或自动出售。
+    price = unit["awake_param"]["sell"]
     base = unit["param"]["anitama"]
     per_level = unit["param"]["anitama_awake"]
     level = unit["awake_param"]["lv"]

@@ -62,7 +62,8 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual(sorted(r["char_id"] for r in self.post("request_stock")["stock_array"]), [41, 73])
 
     def test_auto_sale_returns_the_consumed_unit_and_credits_only_the_paid_clear(self):
-        self.catalog[73]["param"].update(em_money=234, anitama=3, anitama_awake=5)
+        self.catalog[73]["param"].update(anitama=3, anitama_awake=5)
+        self.catalog[73]["awake_param"]["sell"] = 234
         self.configure([dict(wave=i, slot=0, char_id=73, chance=100) for i in (1, 2)])
         self.post("request_user_stock_chara_setting_update", em_id=73, auto_sell=True, auto_awake=False)
         before = wallet.balance(self.db, "1")

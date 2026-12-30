@@ -102,7 +102,8 @@ def level_data(catalog, path):
             materials[special] = base
     return {
         "rarity": [{
-            "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
+            "rarity_id": star_id, "em_uptableid": 0, "em_sell": 0,
+            "em_getexprate": rules["material_experience_rate"],
             "em_base_exp": materials.get(star_id, rules["material_base_experience"]),
             "em_needmoneypu": rules["powerup_money_per_material"],
             "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",

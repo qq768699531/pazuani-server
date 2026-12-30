@@ -201,7 +201,8 @@ class SynthesisTests(unittest.TestCase):
             tx.put("one", "friend", 100)
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
-        self.catalog[1]["param"].update(em_money=234, anitama=3)
+        self.catalog[1]["param"]["anitama"] = 3
+        self.catalog[1]["awake_param"]["sell"] = 234
 
         def draw(key):
             return gacha.draw(self.path, "one", 1, key, catalog=self.catalog)[0]
