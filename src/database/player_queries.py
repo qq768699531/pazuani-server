@@ -8,9 +8,9 @@ from .card_queries import stock_count
 from .tables import (
     FriendIds, Friendships, ItemMaster as Master, PendingFriendRequests as Request,
     PlayerHomeSettings, PlayerItems as Item, PlayerMail as Mail, PlayerPreferences as Pref,
-    PlayerSaves as Save, PlayerWallets, TutorialBossResults as Boss, TutorialBp as Bp,
-    TutorialCompleted as Done, TutorialMissionBattles as Mission, TutorialPending as Pending,
-    TutorialResourceUses as Uses, TutorialTopics as Topics,
+    PlayerSaves as Save, PlayerWallets, TutorialBp as Bp,
+    TutorialCompleted as Done, TutorialPending as Pending,
+    TutorialTopics as Topics,
 )
 
 
@@ -35,35 +35,11 @@ def character(user, *, pending=False):
     return query.join(Pending, Pending.user_id == Save.user_id) if pending else query.where(_supported())
 
 
-def tutorial_bp(user, *, complete=False, consume=False):
+def tutorial_bp(user):
     remaining = func.coalesce(Bp.remaining, 1)
     query = select(remaining).select_from(Save).where(Save.user_id == user)
-    if complete:
-        query = query.join(Done, Done.user_id == Save.user_id)
-    elif consume:
-        query = query.add_columns(func.coalesce(Bp.consumed, 0)).join(Pending, Pending.user_id == Save.user_id)
-    else:
-        query = query.where(_supported())
+    query = query.join(Done, Done.user_id == Save.user_id)
     return query.outerjoin(Bp, Bp.user_id == Save.user_id)
-
-
-def boss_result(user):
-    return (select(Boss.damage, Boss.medal_boost_rate, Boss.remaining_bp, Bp.remaining, Bp.consumed)
-            .select_from(Pending).join(Save, Save.user_id == Pending.user_id)
-            .join(Bp, Bp.user_id == Save.user_id).outerjoin(Boss, Boss.user_id == Save.user_id)
-            .where(Save.user_id == user))
-
-
-def mission_result(user):
-    cleared = select(Boss.user_id).where(Boss.user_id == Pending.user_id).exists()
-    used = select(Uses.user_id).where(Uses.user_id == Pending.user_id, Uses.damage.is_not(None)).exists()
-    return (select(Mission.user_id).select_from(Pending).outerjoin(Mission, Mission.user_id == Pending.user_id)
-            .where(Pending.user_id == user, cleared | used))
-
-
-def topics(user):
-    return (select(func.coalesce(Topics.seen, 0)).select_from(Save)
-            .outerjoin(Topics, Topics.user_id == Save.user_id).where(Save.user_id == user))
 
 
 def add_topics(user, seen):

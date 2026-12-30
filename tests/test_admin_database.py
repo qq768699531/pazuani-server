@@ -1,16 +1,15 @@
 import tempfile
 import unittest
 
+from tests import definition_fixtures, inventory_fixtures, player_fixtures
+from tools import skill_presets
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from admin import definitions as admin_database
 from game import character_definitions
-from game import character_collection
 from game import character_inventory
 from game import character_synthesis
 import database
-import database.player
-from game import gacha
 from database import definitions as definition_database
 from . import fixtures
 
@@ -73,7 +72,6 @@ class AdminDatabaseTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = test_db(self.directory.name)
-        database.player.initialize_saves(self.path)
 
     def test_reviewed_artwork_only_changes_untouched_templates(self):
         from tools import restore_characters
@@ -192,7 +190,7 @@ class AdminDatabaseTests(unittest.TestCase):
 
         for index, key in [(0, "red"), (1, "blue"), (3, "yellow"), (4, "leaderat"),
                            (5, "leaderdf"), (6, "friendat")]:
-            self.assertEqual(puzzle_rules.skill_preset(index)["em_cnat_" + key], 0.10)
+            self.assertEqual(skill_presets.skill_preset(index)["em_cnat_" + key], 0.10)
         up = restore.skill_effect(dict(name="炎聖の召喚", level=2, rates={"炎": None, "聖": 1.15}))
         self.assertEqual([up[k] for k in puzzle_rules.COLOR_FIELDS], [0.1, 0, 0, 0.15, 0])
         hp = restore.skill_effect(dict(name="炎の円陣", level=2, rates={"炎": None}))
@@ -388,7 +386,7 @@ class AdminDatabaseTests(unittest.TestCase):
                 self.assertIs(type(effect["em_cnat_pink"]), int)
                 self.assertEqual((effect["em_cnattypeid"], effect["em_cnat_pink"]), (wire, pink))
                 self.assertEqual([effect[key] for key in puzzle_rules.COLOR_FIELDS], colors)
-        self.assertEqual(puzzle_rules.skill_preset(14)["em_cnat_pink"], 100)
+        self.assertEqual(skill_presets.skill_preset(14)["em_cnat_pink"], 100)
 
     def test_independent_skill_levels_and_multiple_colors(self):
         from tools import restore_characters
@@ -602,8 +600,8 @@ class AdminDatabaseTests(unittest.TestCase):
         catalog, updated = admin_database.update_character_statistics(
             self.path, 1, {"em_maxlv": str(maximum)}, detail["statistics_revision"])
         self.assertEqual(catalog[1]["param"]["em_maxlv"], maximum)
-        database.player.create_save(self.path, "player", 1)
-        character_inventory.initialize_starter_inventory(
+        player_fixtures.create_save(self.path, "player", 1)
+        inventory_fixtures.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
         admin_database.update_character_statistics(
             self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
@@ -614,8 +612,8 @@ class AdminDatabaseTests(unittest.TestCase):
 
     def test_initial_awakening_values_change_only_new_instances(self):
         catalog = character_definitions.load(self.path)
-        database.player.create_save(self.path, "player", 1)
-        character_inventory.initialize_starter_inventory(
+        player_fixtures.create_save(self.path, "player", 1)
+        inventory_fixtures.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
         stock = character_inventory.stock(self.path, "player", catalog)
         before = catalog[1]["awake_param"].copy()
@@ -638,17 +636,16 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path), catalog)
 
     def test_model_edit_requires_existing_model_and_protects_history_and_story(self):
-        gacha.initialize(self.path)
         catalog = character_definitions.load(self.path)
         detail = admin_database.character_detail(self.path, 1)
         with self.assertRaisesRegex(ValueError, "existing character"):
             admin_database.update_character_initial_values(
                 self.path, 1, {"model_id": "2147483647"}, detail["initial_revision"])
-        database.player.create_save(self.path, "player", 1)
+        player_fixtures.create_save(self.path, "player", 1)
         with self.assertRaisesRegex(ValueError, "player data"):
             admin_database.update_character_initial_values(
                 self.path, 1, {"model_id": str(catalog[2]["model_id"])}, detail["initial_revision"])
-        database.player.delete_save(self.path, "player")
+        player_fixtures.delete_save(self.path, "player")
         story = next(row for row in definition_database.read_story_characters(self.path)
                      if sum(character["model_id"] == row["model_id"] for character in catalog.values()) == 1)
         character = next(row for row in catalog.values() if row["model_id"] == story["model_id"])
@@ -689,13 +686,13 @@ class AdminDatabaseTests(unittest.TestCase):
         effect = next(item for item in library["effects"] if item["kind"] == "skill" and item["references"])
         source = next(item for item in library["records"] if item["id"] in effect["references"])
         fixtures.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
-        before = definition_database.read(self.path)[0]
+        before = definition_fixtures.read(self.path)[0]
         self.assertNotEqual(next(r["effect_id"] for r in before[2] if r["id"] == 99998), effect["id"])
         catalog, result = admin_database.update_skill_effect(
             self.path, effect["id"], "skill", {"em_cnat_red": "-1.25e2", "em_cnat_pink": "-2147483648"},
             effect["revision"])
         self.assertEqual(result["values"]["em_cnat_red"], "-125.0")
-        after = definition_database.read(self.path)[0]
+        after = definition_fixtures.read(self.path)[0]
         old_effect = next(item for item in before[3] if item["id"] == effect["id"])
         new_effect = next(item for item in after[3] if item["id"] == effect["id"])
         self.assertEqual(new_effect["param"], {**old_effect["param"], "em_cnat_red": -125.0,
@@ -713,7 +710,7 @@ class AdminDatabaseTests(unittest.TestCase):
                         {"em_cnattypeid": "128"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 admin_database.update_skill_effect(self.path, effect["id"], "skill", changes, result["revision"])
-        self.assertEqual(definition_database.read(self.path)[0], after)
+        self.assertEqual(definition_fixtures.read(self.path)[0], after)
         special = next(item for item in library["effects"] if item["kind"] == "special")
         _, updated = admin_database.update_skill_effect(
             self.path, special["id"], "special", {"em_spattribute": "-2147483648"}, special["revision"])
@@ -770,7 +767,6 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(unchanged, skill)
 
     def test_skill_fixture_preserves_parameters_and_checks_versions(self):
-        gacha.initialize(self.path)
         library = admin_database.skill_library(self.path)["records"]
         source = next(row for row in library if row["kind"] == "skill"
                       and row["param"]["em_cnattypeid"] in (56, 57))
@@ -829,10 +825,9 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[1], reloaded[1])
 
     def test_collection_fields_preserve_identity_inventory_and_formation(self):
-        database.player.initialize_saves(self.path)
-        database.player.create_save(self.path, "player", 1)
+        player_fixtures.create_save(self.path, "player", 1)
         before = character_definitions.load(self.path)
-        character_inventory.initialize_starter_inventory(
+        inventory_fixtures.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(before, 1, db=seed_db()))
         stock = character_inventory.stock(self.path, "player", before)
         formation = character_inventory.equip_data(self.path, "player", before)
@@ -844,7 +839,7 @@ class AdminDatabaseTests(unittest.TestCase):
         ])
         self.assertEqual(changed[1]["collection_no"], 90000)
         self.assertEqual(changed[1]["param"], dict(before_param, book_no=90000))
-        entries = character_collection.from_stock(stock, changed)
+        entries = inventory_fixtures.from_stock(stock, changed)
         self.assertEqual([row["param"]["em_id"] for row in entries], [1])
         stock[0]["param"]["book_no"] = 90000
         formation["equipData"]["tbl_list"][0]["charaList"][0]["param"]["book_no"] = 90000

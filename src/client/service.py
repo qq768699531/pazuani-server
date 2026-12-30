@@ -4,9 +4,8 @@ import json
 import math
 from pathlib import Path
 
-import database.core
 import database.player
-from client import simulated_catalog, tutorial_fixture, wire_protocol
+from client import simulated_catalog, wire_protocol
 from client.network_response import NETWORK_RESPONSE_ID
 from game import (
     character_definitions, character_inventory, home_state, missions, training, tutorial_catalog,
@@ -65,7 +64,6 @@ MAIL_LIST_PATH = "/~app03/v63000/request_mail_list.php"
 MAIL_OPEN_PATH = "/~app03/v63000/request_mail_open.php"
 MAIL_ALL_OPEN_PATH = "/~app03/v63000/request_mail_all_open.php"
 MONEY_PATH = "/~app03/v63000/request_update_money.php"
-CREATE_BILL_ITEM_PATH = "/~app03/v63000/create_bill_item.php"
 EVO_STOCK_PATH = "/~app03/v63000/request_evo_item_stock.php"
 EVO_SELL_PATH = "/~app03/v63000/request_sell_evo_item.php"
 MISSION_BATTLE_PATH = "/~app03/v63000/request_mission_update_battle_param.php"
@@ -90,8 +88,6 @@ ADV_PLAY_FLAG_PATH = "/~app03/v63000/request_set_adv_part_play_flag.php"
 CHARACTER_LIST_PATH = "/~app03/v63000/request_chara_name_model_id_list.php"
 TEST_SESSION_ID = "pazuani-local-session-1"
 # 进度枚举及标题分支来自客户端；状态转换为测试规则。
-TUTORIAL_START = 0
-TUTORIAL_CLEAR = database.core.TUTORIAL_CLEAR
 TITLE_FIRST_PLAY = 0
 TITLE_OPEN_HOME = 1
 TITLE_RESUME_TUTORIAL = 2
@@ -143,7 +139,6 @@ def _route_owners(groups):
 
 SIGNED_OWNERS = _route_owners(SIGNED_GROUPS)
 IMPLEMENTED_POST_PATHS = frozenset(SIGNED_OWNERS)
-REQUEST_PATHS = IMPLEMENTED_POST_PATHS | {VERSION_PATH, TEMPORARY_CREDENTIAL_PATH}
 
 
 def load_config(cipher_path=None, signature_path=None, version=None):
@@ -162,7 +157,7 @@ def load_config(cipher_path=None, signature_path=None, version=None):
     return cipher_key, signature_key, version
 
 
-def character_list(payload, catalog, allow_sample_defaults=False, story_characters=None,
+def character_list(payload, catalog, story_characters=None,
                    *, starter_id=None):
     value = payload.get("chara_id_list")
     if not isinstance(value, str):
@@ -292,13 +287,6 @@ def supported_character(db, payload):
     return database.player.supported_character(db, parse_user_id(payload))
 
 
-def prepare_starter_inventory(db, user_id, character_id, catalog, allow_defaults):
-    if character_inventory.starter_inventory_initialized(db, user_id):
-        return True
-    # Reads must not grant a character, including for old, unmigrated saves.
-    return False
-
-
 def parse_user_id(payload):
     user_id = payload.get("user_id")
     if (not all(isinstance(payload.get(name), str) and payload[name]
@@ -386,6 +374,31 @@ def record_mission_battle(db, payload):
     return database.player.is_tutorial_complete(db, user_id) and missions.report(db, user_id, data)
 
 
+def _tutorial_boss_result(damage, bp, character_id):
+    hp = max(0, 100 - damage)
+    return {
+        "resultType": 1 if hp == 0 else 2,
+        "ryo": 0,
+        "exp": 0,
+        "lv_param": [{
+            "pl_lv": 1, "pl_nextexp": 100, "pl_maxconsumption": 0,
+            "pl_maxcost": 0, "pl_maxfriend": 0,
+        }],
+        "findPoint": 0,
+        "damagePoint": 0,
+        "beforeTotalPoint": 0,
+        "bossParam": {
+            "name": "Local test", "lv": 1, "modelID": character_id, "attributeID": 0,
+            "raceName": "", "hp": hp, "hpMax": 100, "currentTime": 0,
+            "escapeTime": 0, "escaped": False, "finderID": 0,
+            "finderName": "Local test", "helpUsable": False, "uniqueID": "local-tutorial",
+        },
+        "activeBoss": 0,
+        "now_stamina": 0,
+        "now_bp": bp,
+    }
+
+
 def boss_result(db, payload):
     character_id = tutorial_character(db, payload)
     if character_id is None:
@@ -399,7 +412,7 @@ def boss_result(db, payload):
     bp = home_state.record_tutorial_boss_result(db, payload["user_id"], damage, rate)
     if bp is None:
         return None
-    return tutorial_fixture.build_tutorial_boss_result(damage, bp, character_id)
+    return _tutorial_boss_result(damage, bp, character_id)
 
 
 def record_tutorial_story_played(db, payload):

@@ -25,9 +25,3 @@ SKILL = (
     "em_cnat_dropbox", "em_cnat_bossget", "em_cnat_cf",
 )
 SPECIAL = ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")
-
-
-def values(fields, data):
-    if not isinstance(data, dict) or set(data) != set(fields):
-        raise ValueError("invalid definition fields")
-    return tuple(data[field] for field in fields)

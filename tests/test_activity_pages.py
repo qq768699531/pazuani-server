@@ -3,7 +3,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from database import player
 from web import account_handler
 from game import challenge_battles
 from tests import test_news_route
@@ -48,7 +47,6 @@ class ActivityPages(unittest.TestCase):
     def test_live_rewards(self):
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
-            player.initialize_saves(db)
             page = self.page("survival/reward", db)
             for text in ("50両", "55両", "60両", "銅ダルマの鍵"):
                 self.assertIn(text, page)

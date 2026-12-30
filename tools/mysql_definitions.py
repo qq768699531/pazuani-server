@@ -6,10 +6,11 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from database.evolution_materials import initial_rows
+from database.evolution_materials import BY_NAME
 from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
+from tools import initial_data
 
 
 SEED = Path(__file__).with_name("seed.json")
@@ -27,6 +28,16 @@ def seed_data():
 
 
 def initialize(pool):
+    initialize_schema(pool)
+    initial_data.initialize(pool)
+
+
+def initial_rows():
+    return [(key, category, icon, price, orbs, name, description)
+            for name, (key, icon, category, price, orbs, description) in BY_NAME.items()]
+
+
+def initialize_schema(pool):
     """仅空库或已建好玩家表的库需要导入。再次执行只校验已有完整库。"""
     if pool.database not in (PRIMARY, "pazuani_test"):
         raise ValueError("unexpected initialization target")

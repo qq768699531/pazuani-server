@@ -3,7 +3,6 @@
 import copy
 
 from game import character_detail
-from database import definitions as definition_database
 
 
 def _identifier(value):
@@ -95,8 +94,3 @@ def parse(skills, effects, indexes):
                                          character_detail.SKILL_INTS, character_detail.SKILL_NUMBERS)
         result[skill["id"]] = {"kind": skill["kind"], "param": param}
     return result
-
-
-def load(directory):
-    skills, effects, indexes = definition_database.read_skill_library(directory)
-    return parse(skills, effects, indexes)

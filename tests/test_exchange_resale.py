@@ -3,8 +3,8 @@
 import json
 from unittest.mock import patch
 
-import database.player
-from game import gacha, server_clock
+from tools import initial_data
+from game import server_clock
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -12,9 +12,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class ExchangeResaleTests(SignedRequestCase):
     def setUp(self):
         test_campaign_protocol.CampaignProtocolTests.setUp(self)
-        database.player.initialize_saves(self.db)
-        gacha.initialize(self.db)
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
 
     def sell(self, units):
         rows = [dict(chara_id=u["char_id"], serial_no=u["serial_no"]) for u in units]
@@ -50,7 +48,7 @@ class ExchangeResaleTests(SignedRequestCase):
     def test_exchange_ten_draw_ticket_and_sell_all_eleven(self):
         # The baseline database has no reviewed Sengoku roster. Exercise a
         # separately configured pool of known units for the resale invariant.
-        fixtures.open_pool(self.db, "sengoku10", gacha.CAMPAIGN_BOSSES)
+        fixtures.open_pool(self.db, "sengoku10", initial_data.CAMPAIGN_BOSSES)
         for key, group, app_time in ((4, 5, -1), (29, 30, 0)):
             with self.subTest(ticket=key):
                 before = self.exchange(2, key)

@@ -22,11 +22,6 @@ def load(path, characters):
     return parse(definition_database.read_tutorials(path), characters)
 
 
-def save(path, rows, characters):
-    parse(rows, characters)
-    definition_database.save_tutorials(path, rows)
-
-
 def parse(rows, characters):
     if not isinstance(rows, list) or len(rows) != 3:
         raise ValueError("tutorial catalog must define selections 0, 1, 2")

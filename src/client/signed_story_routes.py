@@ -37,7 +37,7 @@ def dispatch(self, payload):
                     for key in ("help", "discovery"))
                     or type(payload.get("big_boss")) is not bool):
                 raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
-            if not self.server.character_inventory_enabled or not self.server.character_catalog:
+            if not self.server.character_catalog:
                 self.respond(503, {"error": "battle character data unavailable"})
                 return RESPONDED
             try:

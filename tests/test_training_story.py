@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-import database.player
+from tests import player_fixtures
 from client import service
 from client import signed_player_routes
 from game import tutorial_catalog
@@ -14,7 +14,7 @@ class TrainingStoryTests(unittest.TestCase):
 
     def test_training_preview_does_not_create_a_story_assignment(self):
         user = "2"
-        database.player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         stage = self.post("request_mypage_stage", user, cam_mode=False, adv_event_mode=False)["stage_array"][0]
         area = self.post("request_mypage_area", user, stage_id=stage["stage_id"], cam_mode=False)["area_array"][0]
         start = dict(area_id=area["area_id"], cam_mode=False)
@@ -37,7 +37,7 @@ class TrainingStoryTests(unittest.TestCase):
         self.post("request_adv_part_data", user="2", adv_part_id=0, area_id=1, http=404)
         for completed in (False, True):
             if completed:
-                database.player.mark_tutorial_complete(self.db, "2")
+                player_fixtures.mark_tutorial_complete(self.db, "2")
             replay = dict(payload, adv_part_id=6, area_id=-1)
             self.assertEqual(signed_player_routes.dispatch(handler, replay), rows[1]["stories"][0]["response"])
         self.post("request_adv_part_data", user="2", adv_part_id=0, area_id=2, http=404)

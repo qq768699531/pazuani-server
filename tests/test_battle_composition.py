@@ -1,6 +1,7 @@
 import unittest
 from unittest import mock
 
+from tests import inventory_fixtures, player_fixtures
 from game import character_definitions
 from game import character_inventory
 import database.activities
@@ -18,8 +19,8 @@ class BattleCompositionTests(unittest.TestCase):
 
     def test_active_slots_levels_and_optional_helper(self):
         unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
-        character_inventory.grant(self.db, "1", unit)
-        character_inventory.save_formation(self.db, "1", 2, [
+        inventory_fixtures.grant(self.db, "1", unit)
+        inventory_fixtures.save_formation(self.db, "1", 2, [
             {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
         rules = numeric_rules.load_commander_progression(self.db)
         curve = player_progress.CommanderExperienceCurve(**rules["experience_formula"])
@@ -33,7 +34,7 @@ class BattleCompositionTests(unittest.TestCase):
         slots = tutorial["equip_array"]
         self.assertEqual([unit["char_id"] for unit in slots], [89, -1, 41, -1, -1])
         self.assertEqual(slots[0]["serial_no"], 7)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_battle_compo", **fields, http=409)
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)

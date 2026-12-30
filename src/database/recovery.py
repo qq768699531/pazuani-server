@@ -1,8 +1,6 @@
-from contextlib import contextmanager
-
 from . import player_queries as queries
 from . import tables
-from .core import _require_save, _write_transaction
+from .core import _require_save
 
 
 class RecoveryTransaction:
@@ -10,7 +8,7 @@ class RecoveryTransaction:
         self._connection = connection
 
     def initial_bp(self, user_id):
-        return self._connection.execute(queries.tutorial_bp(user_id, complete=True)).fetchone()
+        return self._connection.execute(queries.tutorial_bp(user_id)).fetchone()
 
     def save_exists(self, user_id):
         return self._connection.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is not None
@@ -35,9 +33,3 @@ class RecoveryTransaction:
         ).rowcount
         if changed != 1:
             raise LookupError("recovery policy changed")
-
-
-@contextmanager
-def recovery_transaction(path):
-    with _write_transaction(path) as connection:
-        yield RecoveryTransaction(connection)

@@ -1,6 +1,8 @@
 """Exercise the published v63000 growth routes with real inventory and no feature overrides."""
 
 import json
+
+from tests import inventory_fixtures, player_fixtures
 from client.network_response import NETWORK_RESPONSE_ID
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -16,18 +18,17 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class GrowthLiveTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         super().setUp()
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with database.activities.transaction(self.db) as tx:
             wallet.change(tx, "1", money=10000)
 
     def grant(self, char, serial, **changes):
         unit = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
         unit.update(changes)
-        self.assertTrue(character_inventory.grant(self.db, "1", unit))
+        self.assertTrue(inventory_fixtures.grant(self.db, "1", unit))
 
     def money(self):
         return wallet.balance(self.db, "1")["money"]
@@ -267,11 +268,11 @@ class GrowthLiveTests(SignedRequestCase):
         for selection, (char, symbol) in enumerate(((1, "炎"), (5, "氷"), (9, "嵐"))):
             user = str(50 + selection)
             self.post("request_savedata_create", user, character_id=selection, inviteCode="")
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
             self.post("request_equip", user, equip_tbl_id=1, tbl_id1_id0=char, tbl_id1_sn0=0)
             material = character_definitions.stock_character(self.catalog, 4, db=self.db)
             material.update(lv=40, exp=20000)
-            character_inventory.grant(self.db, user, material)
+            inventory_fixtures.grant(self.db, user, material)
             result = self.synth("synth", (char, 0), (4, 0), user=user)
             self.assertEqual(result["new_param"]["lv"], 20)
             self.add_ingredients([symbol + "丸薬", symbol + "の枝"], user)
@@ -299,13 +300,13 @@ class GrowthLiveTests(SignedRequestCase):
         user = "8"
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
-        database.player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         orb = grace.ability(1, 1)
         for char, sn, fields in [(4, 0, dict(lv=40, exp=20000)), (5, 1, {}), (788, 0, {}),
                                  (4039, 0, dict(grace_num=1, grace=[orb]))]:
             unit = character_definitions.stock_character(self.catalog, char, sn, db=self.db)
             unit.update(fields)
-            self.assertTrue(character_inventory.grant(self.db, user, unit))
+            self.assertTrue(inventory_fixtures.grant(self.db, user, unit))
         self.add_ingredients(["氷丸薬", "氷の枝"], user)
         before = wallet.balance(self.db, user)["money"]
         self.synth("grace_synth", (5, 0), (788, 0), (5, 1), user=user)
@@ -331,7 +332,7 @@ class GrowthLiveTests(SignedRequestCase):
         self.catalog = character_definitions.load(self.db)
         user = "8"
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
-        database.player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         orb = grace.ability(1, 1)
         with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
             leader = tx.synthesis_character(user, 5, 0)
@@ -345,7 +346,7 @@ class GrowthLiveTests(SignedRequestCase):
             if src > 5:
                 material = character_definitions.stock_character(self.catalog, 4, src - 6, db=self.db)
                 material.update(lv=40, exp=200000)
-                self.assertTrue(character_inventory.grant(self.db, user, material))
+                self.assertTrue(inventory_fixtures.grant(self.db, user, material))
                 self.synth("synth", (src, 0), (4, src - 6), user=user)
             self.post("request_evo_chara", user)
             preview = self.post("request_evo_chara_id", user, em_id=src, awake_lv=0)
@@ -367,10 +368,10 @@ class GrowthLiveTests(SignedRequestCase):
         orb = grace.ability(1, 8)
         user = "8"
         character_inventory.acquire_starter(self.db, user, 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         unit = character_definitions.stock_character(self.catalog, 2, 0, db=self.db)
         unit.update(lv=40, grace_num=2, grace=[orb], favorites=1)
-        character_inventory.grant(self.db, user, unit)
+        inventory_fixtures.grant(self.db, user, unit)
         self.add_ingredients(["炎の般若仮面", "炎の般若仮面", "炎の家紋"], user)
         preview = self.post("request_evo_chara_id", user, em_id=2, awake_lv=0)
         self.assertEqual(preview["chara_param"]["grace_slot_get_list_id"], -1)

@@ -1,5 +1,7 @@
 import copy
 import tempfile
+
+from tools import skill_presets
 from tests.mysql_instance import seed_db, test_db
 from tools import skill_simulation
 import unittest
@@ -91,7 +93,7 @@ class PuzzleRulesTests(unittest.TestCase):
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):
         for index in range(127):
-            skill = puzzle_rules.skill_preset(index)
+            skill = skill_presets.skill_preset(index)
             param = dict(em_cnat=skill, awake_skill_1=2, awake_skill_2=5, awake_skill_3=7)
             for slot in range(2, 5):
                 param[f"em_cnat{slot}"] = dict(skill, em_cnat_ci=slot + 100)
@@ -102,13 +104,13 @@ class PuzzleRulesTests(unittest.TestCase):
                 self.assertEqual(unit["skill"], expected)
                 self.assertIsNot(unit["skill"][0], unit["param"]["em_cnat"])
         for index in (73, 74, 106, 107):
-            values = puzzle_rules.skill_preset(index)
+            values = skill_presets.skill_preset(index)
             key = "em_cnat_countup" if index < 100 else "em_cnat_dropbox"
             self.assertGreater(values[key], values["em_cnat_ci"])
 
     def test_inactive_slots_do_not_shift_awakened_skill_or_stack_lower_stages(self):
         empty = dict(em_cnattypeid=10000)
-        skill = puzzle_rules.skill_preset(20)
+        skill = skill_presets.skill_preset(20)
         param = dict(em_cnat=empty, em_cnat2=skill, em_cnat3=empty, awake_skill_1=1, awake_skill_2=2)
         self.assertEqual(puzzle_rules.active_skills(param, 0), [])
         self.assertEqual(puzzle_rules.active_skills(param, 1), [empty, skill])

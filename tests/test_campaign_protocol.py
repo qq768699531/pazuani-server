@@ -2,8 +2,8 @@
 
 import tempfile
 
+from tests import player_fixtures
 import database.core
-import database.player
 from game import character_definitions, character_inventory
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
@@ -12,12 +12,10 @@ from tests.test_simulated_routes import SignedRequestCase
 class CampaignProtocolTests(SignedRequestCase):
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
-        database.player.initialize_saves(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
-        self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def test_empty_server_can_select_a_row_and_finish_without_an_extra_unit_or_points(self):
         stage, = self.post("request_mypage_stage", cam_mode=False, adv_event_mode=False)["stage_array"]

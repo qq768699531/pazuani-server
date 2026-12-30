@@ -4,6 +4,8 @@ import tempfile
 import threading
 import unittest
 import struct
+
+from tests import inventory_fixtures, mail_fixtures, player_fixtures
 from tests.mysql_instance import seed_db, test_db
 from email.message import Message
 from pathlib import Path
@@ -18,7 +20,6 @@ from game import character_inventory
 import database
 import database.activities
 import database.player
-import database.restaurant
 from game import gacha
 from host import launcher as main
 from .isolated_server import endpoint
@@ -35,11 +36,9 @@ class AdminHttpTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         path = test_db(self.directory.name)
-        database.player.initialize_saves(path)
-        gacha.initialize(path)
-        database.player.create_save(path, "player-1", 1)
-        database.player.create_save(path, "player-2", 2)
-        database.player.put_item(path, "player-1", 707, 3, 0, "Item", "", 0, 0)
+        player_fixtures.create_save(path, "player-1", 1)
+        player_fixtures.create_save(path, "player-2", 2)
+        player_fixtures.put_item(path, "player-1", 707, 3, 0, "Item", "", 0, 0)
         self.server = SimpleNamespace(
             db=path, server_address=("0.0.0.0", 53184), game_endpoint=endpoint(53184, "192.168.1.2", "192.168.1.0/24"),
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
@@ -1057,7 +1056,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(post("/admin/api/player-section", {
             "user_id": "player-1", "section": [], "changes": {},
             "expected": "wrong"}), 400)
-        mail.deliver(self.server.db, "player-1", "existing", "Old", "Body", "2026-01-01T00:00:00Z", False)
+        mail_fixtures.deliver(self.server.db, "player-1", "existing", "Old", "Body", "2026-01-01T00:00:00Z", False)
         record = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["mail"][0]
         self.assertEqual(post("/admin/api/mail-edit", {"user_id": "player-1", "uid": "existing",
             "changes": {"subject": "New"}, "expected": record["revision"]}), 200)
@@ -1080,7 +1079,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertFalse(expired["enabled"])
 
     def test_existing_instance_formation_and_tutorial_management_handlers(self):
-        character_inventory.initialize_starter_inventory(self.server.db, "player-1",
+        inventory_fixtures.initialize_starter_inventory(self.server.db, "player-1",
             character_definitions.stock_character(self.server.character_catalog, 1, db=seed_db()))
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(),
@@ -1158,7 +1157,7 @@ class AdminHttpTests(unittest.TestCase):
         message = {"user_id": "player-1", "uid": "message_1", "subject": "Hello", "body": "Body",
                    "received_at": "2026-01-02T03:04:05.000Z", "money": 5, "anitama": 1}
         self.assertEqual(post("/admin/api/mail", message), 404)
-        mail.deliver(self.server.db, "player-1", "message_1", "Hello", "Body", message["received_at"], False,
+        mail_fixtures.deliver(self.server.db, "player-1", "message_1", "Hello", "Body", message["received_at"], False,
                      money=5, anitama=1)
         player = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])
         self.assertEqual(len(player["mail"]), 1)

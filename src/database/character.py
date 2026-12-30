@@ -106,13 +106,8 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         # transaction which inserted the save may initialize its dependent rows.
         if self._connection.create_save(user_id, character_id).rowcount != 1:
             return False
-        if selection is None:
-            # Built-in helpers never played a tutorial or chose a starter.
-            self._connection.add(tables.BuiltinHelpers(user_id))
-            self._connection.add(tables.TutorialCompleted(user_id))
-        else:
-            self._connection.add(tables.TutorialPending(user_id))
-            self._connection.add(tables.StarterSelections(user_id, selection))
+        self._connection.add(tables.TutorialPending(user_id))
+        self._connection.add(tables.StarterSelections(user_id, selection))
         return True
 
     def starter_inventory_initialized(self, user_id):
@@ -120,11 +115,6 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def starter_character(self, user_id):
         return _starter_character(self._connection, user_id)
-
-    def has_inventory_or_formation(self, user_id):
-        models = (Card, tables.CharacterFormation, tables.CharacterFormationTables)
-        return any(self._connection.execute(
-            select(model.user_id).where(model.user_id == user_id).limit(1)).fetchone() for model in models)
 
     def add_character(self, user_id, character_id, serial_no, data):
         _add_character(self._connection, user_id, character_id, serial_no, data)

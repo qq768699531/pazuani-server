@@ -17,7 +17,6 @@ from .rows import Column, Row, schema
 
 TABLES = set(tables.MODELS)
 PRIMARY = "pazuani"
-BACKUP = "pazuani-backup"
 
 
 _TABLES = table("tables", column("table_schema"), column("table_name"), column("engine"),
@@ -259,14 +258,6 @@ class Session(WriteAccess):
         else:
             cursor.execute(sql, args)
         return cursor
-
-    def execute(self, statement, args=()):
-        if isinstance(statement, str):
-            return self._query(statement, args)
-        return super().execute(statement)
-
-    def executemany(self, statement, rows):
-        return self._query(statement, rows, many=True)
 
     def ensure_account(self, user):
         if re.fullmatch(r"[1-9][0-9]{8}", user):

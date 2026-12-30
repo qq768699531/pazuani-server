@@ -3,6 +3,7 @@
 import json
 from unittest.mock import patch
 
+from tests import inventory_fixtures
 from game import character_definitions, character_inventory
 from tools import restore_characters
 from tests import test_campaign_protocol
@@ -88,7 +89,7 @@ class CatBattleTests(SignedRequestCase):
     def test_recruit_skills_stack_only_their_increment_for_daruma(self, clock):
         members = (148, 149, 175)
         for key in members:
-            character_inventory.grant(self.db, "1", character_definitions.stock_character(self.catalog, key, db=self.db))
+            inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(self.catalog, key, db=self.db))
         self.post("request_equip", equip_tbl_id=0, tbl_id0_id0=148, tbl_id0_sn0=0,
                   tbl_id0_id1=149, tbl_id0_sn1=0, tbl_id0_id2=175, tbl_id0_sn2=0)
         args = dict(area_id=66001, cam_mode=True)
@@ -113,7 +114,7 @@ class CatBattleTests(SignedRequestCase):
         clear = self.post("request_battle_clr", btlclr_json=json.dumps(args))
         copies = {u["char_id"]: u["serial_no"] for u in clear["chara_array"]}
         for key in (16, 4):
-            character_inventory.grant(self.db, "1", character_definitions.stock_character(self.catalog, key, db=self.db))
+            inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(self.catalog, key, db=self.db))
         clock.return_value += 3600
         rates = {r["rarity_id"]: r for r in self.post("request_lvup_param")["rarity"]}
         screen = {u["char_id"]: u["param"] for u in self.post("request_mypage_chara")["stockCharaList"]}

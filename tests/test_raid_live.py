@@ -2,8 +2,8 @@
 import tempfile
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
-import database.player
 from game import character_definitions, character_inventory, missions, wallet
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
@@ -12,13 +12,11 @@ from tests.test_simulated_routes import SignedRequestCase
 class RaidTests(SignedRequestCase):
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
-        database.player.initialize_saves(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
-        self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)
         for index, user in enumerate(("1", "2")):
             character_inventory.acquire_starter(self.db, user, index, index*4+1, self.catalog)
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
 
     def target(self):
         self.assertTrue(self.post("request_bigboss_top")["onSeason"])
@@ -72,7 +70,7 @@ class RaidTests(SignedRequestCase):
 
     def test_raid_zero_confirmation_after_lender_deletes_save(self):
         _, args = self._finish_with_friend()
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 37)
         self.post("request_mypage")

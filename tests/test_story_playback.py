@@ -4,11 +4,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from tests import player_fixtures
 from tests.fixtures import publish_story
 from tests.mysql_instance import test_db
 from game import character_inventory
 import database.player
-import database.inventory
 from client import service
 from client import signed_player_routes
 from client import signed_story_routes
@@ -22,12 +22,11 @@ class StoryPlaybackTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        database.player.initialize_saves(self.db)
         fixtures.publish_rarities(self.db, test_character_definitions.catalog())
         for user in ("1", "2"):
             character_inventory.acquire_starter(
                 self.db, user, 0, 41, test_character_definitions.catalog())
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         self.server = SimpleNamespace(db=self.db, story_gift_catalog={},
                                       tutorial_definitions={0: test_character_definitions.tutorial_rows()[0]})
         self.path = self.db.runtime / "story_v63000.json"

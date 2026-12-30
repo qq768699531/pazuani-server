@@ -6,8 +6,10 @@ from pathlib import Path
 from sqlalchemy import DDL, MetaData, column, func, inspect, select, table
 
 from database import tables as models
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, directus_table
+from database.mysql_store import Pool, PRIMARY, TABLES, directus_table
 from tools import mysql_definitions
+
+BACKUP = "pazuani-backup"
 
 
 def copy_empty(pool, *, restore=False):

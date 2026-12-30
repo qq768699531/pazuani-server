@@ -2,7 +2,8 @@
 
 import json
 
-from database import activities, player
+from tests import inventory_fixtures, player_fixtures
+from database import activities
 from admin import definitions as admin_definitions
 from game import character_definitions, character_inventory, wallet
 from tests import test_campaign_protocol
@@ -57,7 +58,7 @@ class AwakeningSlotTests(SignedRequestCase):
         for serial in (0, 1, 2):
             unit = character_definitions.stock_character(self.catalog, 5, serial, db=self.db)
             unit["awake_param"]["lv"] = 49
-            self.assertTrue(character_inventory.grant(self.db, "1", unit))
+            self.assertTrue(inventory_fixtures.grant(self.db, "1", unit))
         before = self.post("request_mypage")["user_status"]["ryo"]
         owned = self.post("request_mypage_chara")["stockCharaList"]
         base = next(c for c in owned if c["char_id"] == 5 and c["serial_no"] == 0)
@@ -76,10 +77,10 @@ class AwakeningSlotTests(SignedRequestCase):
     def test_mixed_awakening_opens_only_the_duplicates_slot_and_charges_both_materials_once(self):
         user = "2"
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
-        player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         for char, serial in ((5, 1), (788, 0)):
             material = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
-            self.assertTrue(character_inventory.grant(self.db, user, material))
+            self.assertTrue(inventory_fixtures.grant(self.db, user, material))
         page = self.post("request_mypage_chara", user)
         self.assertIn(dict(chara_id=788, rarity=4), page["awakeRaccoonDog"])
         before = self.post("request_mypage", user)["user_status"]["ryo"]
@@ -101,7 +102,7 @@ class AwakeningSlotTests(SignedRequestCase):
             unit = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
             if (char, serial) == (5, 0):
                 unit["awake_param"].update(lv=99, lv_max=True)
-            self.assertTrue(character_inventory.grant(self.db, "1", unit))
+            self.assertTrue(inventory_fixtures.grant(self.db, "1", unit))
         with activities.transaction(self.db) as tx:
             wallet.change(tx, "1", money=100000)
         before = self.post("request_mypage")["user_status"]["ryo"], self.post("request_stock")
@@ -115,9 +116,9 @@ class AwakeningSlotTests(SignedRequestCase):
     def test_awakening_page_refreshes_equipped_starter_and_stock_after_opening_a_slot(self):
         user = "2"
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
-        player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         material = character_definitions.stock_character(self.catalog, 5, 1, db=self.db)
-        self.assertTrue(character_inventory.grant(self.db, user, material))
+        self.assertTrue(inventory_fixtures.grant(self.db, user, material))
         self.post("request_mypage_chara", user)
         before = self.post("request_mypage", user)["user_status"]["ryo"]
         self.post("request_equip_data", user)

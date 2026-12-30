@@ -2,6 +2,7 @@ import copy
 import tempfile
 import unittest
 
+from tests import inventory_fixtures
 from tests.mysql_instance import test_db
 from game import character_definitions, character_detail
 from . import character_detail_simulation
@@ -73,7 +74,7 @@ class CharacterDetailSimulationTests(unittest.TestCase):
             db = test_db(directory)
             fixtures.create_saves(db, [("owner", 0), ("other", 0)])
             character = character_definitions.stock_character(character_definitions.load(db), 1, 1, db=db)
-            character_inventory.grant(db, "owner", character)
+            inventory_fixtures.grant(db, "owner", character)
             owner_stock = character_inventory.stock(db, "owner")
             other_stock = character_inventory.stock(db, "other")
             self.assertEqual(character_detail_simulation.description(

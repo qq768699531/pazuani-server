@@ -37,8 +37,9 @@ def fixture(kind):
 
 class PreviewTests(unittest.TestCase):
     def setUp(self):
-        admin_preview._clear_caches()
-        self.addCleanup(admin_preview._clear_caches)
+        for cache in (admin_preview._HEADER_CACHE, admin_preview._PREVIEW_CACHE):
+            cache.clear()
+            self.addCleanup(cache.clear)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.addCleanup(admin_preview.shutdown)

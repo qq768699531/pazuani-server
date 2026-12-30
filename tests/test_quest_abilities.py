@@ -2,8 +2,9 @@
 
 from unittest.mock import patch
 
+from tests import inventory_fixtures
 import database.activities
-from game import character_definitions, character_inventory
+from game import character_definitions
 from tools.character_data.character_sources import research_data
 from tools.restore_characters import skill_name
 from tests.test_board_events import BoardEventCase
@@ -33,7 +34,7 @@ class QuestAbilities(BoardEventCase):
         unit = self.unit(number)
         char = character_definitions.stock_character(self.catalog, unit["id"], db=self.db)
         char["awake_param"]["lv"] = level
-        character_inventory.grant(self.db, "7", char)
+        inventory_fixtures.grant(self.db, "7", char)
         self.act("equip", equip_tbl_id=0, tbl_id0_id0=unit["id"], tbl_id0_sn0=0)
 
     def test_explorers_use_reviewed_models_and_independent_skill_slots(self):

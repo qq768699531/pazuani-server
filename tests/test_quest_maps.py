@@ -5,7 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-import database.player
+import database.core
+from tests import player_fixtures
 from resources import quest_map_assets
 from game import wallet
 from . import test_simulated_routes
@@ -85,7 +86,7 @@ class QuestTests(unittest.TestCase):
     def setUp(self):
         test_simulated_routes.SimulationTests.setUp(self)
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         clock = patch("game.server_clock.unix_seconds", return_value=1900000000)
         clock.start()
         self.addCleanup(clock.stop)

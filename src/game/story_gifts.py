@@ -24,11 +24,6 @@ def load_catalog(path):
     return parse_catalog(definition_database.read_story_gifts(path))
 
 
-def save_catalog(path, entries):
-    parse_catalog(entries)
-    definition_database.save_story_gifts(path, entries)
-
-
 def parse_catalog(entries):
     if not isinstance(entries, list):
         raise ValueError("invalid story gift catalog")

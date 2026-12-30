@@ -2,6 +2,7 @@
 import unittest
 
 
+from tests import player_fixtures
 from database import tables
 from database.core import connect
 class MySQLTests(unittest.TestCase):
@@ -260,7 +261,7 @@ class MySQLTests(unittest.TestCase):
         self.assertEqual(calls[1].args[0].count("FOR UPDATE"), 1)
         cursor.fetchone.return_value = (2147483647, 7)
         with self.assertRaisesRegex(LookupError, "incompatible"):
-            Activities(db).grant_item("1", 7, "item", 1, 2)
+            player_fixtures.grant_item(Activities(db), "1", 7, "item", 1, 2)
         self.assertIn("FOR UPDATE", calls[-1].args[0])
         cursor.rowcount = 0
         with self.assertRaisesRegex(LookupError, "missing item"):

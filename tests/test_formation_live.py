@@ -3,8 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
+from tests import inventory_fixtures, player_fixtures
 import database.core
-import database.player
 import database.restaurant
 from game import character_definitions, character_inventory, tutorial_catalog
 from tests.test_simulated_routes import SignedRequestCase
@@ -55,7 +55,7 @@ class FormationLiveTests(SignedRequestCase):
         self.post("request_request_friend", tgt_id=2)
         self.post("request_request_friend", tgt_id=guest)
         self.assertEqual(len(self.post("request_friend_pending")["pending_list"]), 2)
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         for _ in range(2):
             self.assertEqual(self.post("request_friend_pending_delete", friend_id=2), {})
             pending = self.post("request_friend_pending")["pending_list"]
@@ -71,10 +71,10 @@ class FormationLiveTests(SignedRequestCase):
         before = self.post("request_stock_friend")
         self.assertEqual(before["friends"][0]["friend_id"], 2)
         self.assertEqual(before["friend_req"][0]["friend_id"], guest)
-        self.assertTrue(database.player.delete_save(self.db, "guest"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "guest"))
         self.assertEqual(self.post("request_delete_friend", tgt_id=guest), {})
         self.assertEqual(self.post("request_stock_friend")["friends"][0]["friend_id"], 2)
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         self.assertEqual(self.post("request_delete_friend", tgt_id=2), {})
         self.assertEqual(self.post("request_stock_friend")["friends"], [])
         self.assertEqual(self.post("request_stock_friend")["friend_req"], [])
@@ -102,7 +102,7 @@ class FormationLiveTests(SignedRequestCase):
     def test_approval_after_sender_deletion_reports_withdrawal(self):
         self.post("request_request_friend", "2", tgt_id=1)
         self.assertEqual(self.post("request_stock_friend")["friend_req"][0]["friend_id"], 2)
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         self.assertEqual(self.post("request_approval_friend", tgt_id=2),
                          {"result": 1, "status": False, "full": False})
         self.assertEqual(self.post("request_stock_friend")["friend_req"], [])
@@ -130,7 +130,7 @@ class FormationLiveTests(SignedRequestCase):
             user = mobage_account.login(self.db, f"phone-{index}", "Player")["user_id"]
             self.assertEqual(user, str(100000000 + index))
             character_inventory.acquire_starter(self.db, user, index, char, self.catalog)
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
             self.assertEqual(self.post("request_invite_code", user)["user_id"], int(user))
         a, b = "100000000", "100000001"
         self.assertEqual(self.post("request_check_friend", a, tgt_id=int(b))["equip"]["char_id"], 73)
@@ -159,7 +159,7 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_raid_team_detail_preserves_the_five_equipment_slots(self):
         # MyPageRaidUIBushou hides a row only when it sees char_id == -1.
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         slots = self.post("request_equip_data", "2")["equipData"]["tbl_list"][0]["charaList"]
         team = self.post("request_teaminfo", "1", tgt_user_id=2)
         self.assertEqual([u["char_id"] for u in team["equip_array"]], [73, -1, -1, -1, -1])
@@ -190,7 +190,7 @@ class FormationLiveTests(SignedRequestCase):
             return active["tbl_list"][-1]["charaList"][0]["char_id"]
 
         for user in users:
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(list(pool.map(change, users)), [41, 73])
 
@@ -204,7 +204,7 @@ class FormationLiveTests(SignedRequestCase):
             self.assertEqual(unit["char_id"], character_id)
         # The other two copies are isolated test grants, not extra starter rewards.
         for character_id in (5, 9):
-            character_inventory.grant(self.db, "11", character_definitions.stock_character(
+            inventory_fixtures.grant(self.db, "11", character_definitions.stock_character(
                 self.catalog, character_id, db=self.db))
         self.post("request_equip", "11", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0,
                   tbl_id0_id1=5, tbl_id0_sn1=0, tbl_id0_id2=9, tbl_id0_sn2=0)
@@ -214,7 +214,7 @@ class FormationLiveTests(SignedRequestCase):
                           for row in result["equip_array"][:3]], [(1, 3, 0), (5, 3, 1), (9, 3, 2)])
 
     def test_rejected_borrow_does_not_register_the_other_player_or_change_discovery(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         before = self.post("request_dukan")
         for fields in (dict(help=True, discovery=0, big_boss=False),
                        dict(help=0, discovery=2**31, big_boss=True),
@@ -264,7 +264,7 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_candidate_and_borrowed_leader_follow_team_changes_without_granting_the_unit(self):
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         self.post("request_battle_friend_list", http=400)
         self.post("request_battle_friend_list", big_boss=0, http=400)
         solo, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
@@ -274,7 +274,7 @@ class FormationLiveTests(SignedRequestCase):
         own = self.post("request_stock")
         for boss, leader in ((False, 73), (True, 89)):
             if boss:
-                character_inventory.grant(self.db, "2", character_definitions.stock_character(
+                inventory_fixtures.grant(self.db, "2", character_definitions.stock_character(
                     self.catalog, 89, 7, db=self.db))
                 self.post("request_equip", "2", equip_tbl_id=3, tbl_id3_id0=89, tbl_id3_sn0=7)
             other = self.post("request_stock", "2")
@@ -298,7 +298,7 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_friend_request_must_be_accepted_before_borrowing_the_current_leader(self):
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
         self.assertIsNone(self.post("request_check_friend", tgt_id=1))
         for _ in range(2):
@@ -323,8 +323,8 @@ class FormationLiveTests(SignedRequestCase):
         self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
 
     def test_invalid_save_rolls_back_every_table_and_the_restaurant_leader(self):
-        database.player.mark_tutorial_complete(self.db, "1")
-        character_inventory.grant(self.db, "1", character_definitions.stock_character(
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
         with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
             tx.update_restaurant_fullness("1", 0.6)
@@ -347,11 +347,11 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_equip_data"), before)
 
     def test_save_and_switch_sparse_presets_from_the_home_table_count(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.assertEqual(self.post("request_mypage")["numEquipTable"], 15)
         self.catalog[41]["param"]["cost"] = 40
         self.catalog[89]["param"]["cost"] = 60
-        character_inventory.grant(self.db, "1", character_definitions.stock_character(
+        inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
         before = self.post("request_equip_data", "2")
         self.assertIsNone(self.post("request_equip", equip_tbl_id=14,
@@ -372,8 +372,8 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_tutorial_uses_own_five_positions_and_preserves_inventory(self):
         unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
-        character_inventory.grant(self.db, "1", unit)
-        character_inventory.save_formation(self.db, "1", 2, [
+        inventory_fixtures.grant(self.db, "1", unit)
+        inventory_fixtures.save_formation(self.db, "1", 2, [
             {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
         before = self.post("request_stock")
         for help_id in (0, 2):

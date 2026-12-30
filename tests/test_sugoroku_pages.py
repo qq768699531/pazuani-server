@@ -3,7 +3,6 @@ import tempfile
 import unittest
 
 from admin import items as admin_items
-from database import player
 from web import account_handler
 from tests import test_news_route
 from tests.mysql_instance import test_db
@@ -34,7 +33,6 @@ class SugorokuPages(unittest.TestCase):
     def test_rewards_show_live_key_names_without_rendering_their_markup(self):
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
-            player.initialize_saves(db)
             page = self.page("reward", db)
             for lap, color in ((2, "銅"), (5, "銀"), (20, "銀"), (40, "金"), (55, "金")):
                 self.assertIn(f"<dt>{lap}周目</dt><dd>{color}ダルマの鍵×1</dd>", page)

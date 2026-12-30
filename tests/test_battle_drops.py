@@ -6,10 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from tests import player_fixtures
 from database.campaigns import ordinary
 import database.activities
 import database.gacha
-import database.player
 from game import gacha, wallet
 from admin import campaigns
 from tests import fixtures
@@ -24,8 +24,7 @@ class BattleDropTests(SignedRequestCase):
 
     def setUp(self):
         super().setUp()
-        self.placeholder_defaults = False
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def configure(self, drops):
         row = dict(stage_id=12, stage_name="Stage", adv_part_id=0, area_id=17, area_name="First",

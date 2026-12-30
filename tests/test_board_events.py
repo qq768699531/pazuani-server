@@ -7,14 +7,13 @@ from threading import Barrier
 from pathlib import Path
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
-import database.player
 from game import battles, character_definitions, character_inventory, wallet
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class BoardEventCase(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         super().setUp()
@@ -22,7 +21,7 @@ class BoardEventCase(SignedRequestCase):
         self.catalog = character_definitions.load(self.db)
         for user in ("7", "8"):
             character_inventory.acquire_starter(self.db, user, 0, 1, self.catalog)
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
 
     def act(self, name, user="7", **data):
         return self.post("request_" + name, user, **data)

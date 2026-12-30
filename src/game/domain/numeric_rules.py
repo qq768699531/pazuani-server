@@ -430,42 +430,6 @@ def _validate_economy_rewards(data):
         raise ValueError("invalid friend draw counts")
 
 
-def _validate_boss_combat(data):
-    _keys(data, ("default_max_hp", "tutorial_max_hp", "encounter_overrides",
-                 "reward_overrides", "escape_seconds", "scoring", "rewards"),
-          "boss combat")
-    for name in ("default_max_hp", "tutorial_max_hp", "escape_seconds"):
-        _integer(data[name], "boss " + name, minimum=1)
-    overrides = data["encounter_overrides"]
-    if not isinstance(overrides, Mapping):
-        raise ValueError("invalid boss encounter overrides")
-    for encounter, hp in overrides.items():
-        if not isinstance(encounter, str) or not encounter:
-            raise ValueError("invalid boss encounter key")
-        _integer(hp, "boss encounter HP", minimum=1)
-    reward_overrides = data["reward_overrides"]
-    if not isinstance(reward_overrides, Mapping):
-        raise ValueError("invalid boss reward overrides")
-    for encounter, rewards in reward_overrides.items():
-        if not isinstance(encounter, str) or not encounter:
-            raise ValueError("invalid boss reward key")
-        _validate_rewards(rewards, "boss encounter rewards",
-                          ("participation", "win_first_clear", "win_repeat", "loss"))
-    scoring = data["scoring"]
-    _keys(scoring, ("points_per_damage", "damage_point_cap", "boost_rate_min",
-                    "boost_rate_max", "reward_multiplier_cap"), "boss scoring")
-    _integer(scoring["points_per_damage"], "boss points per damage", minimum=1)
-    _integer(scoring["damage_point_cap"], "boss damage point cap", minimum=1)
-    _number(scoring["boost_rate_min"], "boss boost rate minimum")
-    _number(scoring["boost_rate_max"], "boss boost rate maximum")
-    _number(scoring["reward_multiplier_cap"], "boss reward multiplier cap")
-    if (scoring["boost_rate_max"] < scoring["boost_rate_min"]
-            or scoring["reward_multiplier_cap"] < scoring["boost_rate_max"]):
-        raise ValueError("invalid boss scoring range")
-    _validate_rewards(data["rewards"], "boss rewards",
-                      ("participation", "win_first_clear", "win_repeat", "loss"))
-
-
 def _validate_home_menu(data):
     _keys(data, ("initial_display_name", "initial_settings"), "home menu")
     validate_display_name(data["initial_display_name"])

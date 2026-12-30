@@ -13,9 +13,10 @@ import time
 
 import pymysql
 
-from database.mysql_store import Pool, TABLES
+from database.mysql_store import TABLES
 from database.paths import MySQLDatabase
-from tools.mysql_definitions import initialize
+from tools import initial_data, mysql_definitions
+from tools.research_db import ResearchPool
 
 
 class Instance:
@@ -56,8 +57,11 @@ class Instance:
         else:
             raise TimeoutError("test MySQL did not start")
         init.unlink()
-        self.template = Pool(**self.options, database="pazuani_test")
-        initialize(self.template)
+        self.template = ResearchPool(**self.options, database="pazuani_test")
+        mysql_definitions.initialize_schema(self.template)
+        # 单项测试显式指定参测名单，模板中的卡池保持关闭。
+        with self.template.connection() as db, db:
+            initial_data.prepare(db)
 
     def close(self):
         for _, pool in self.slots:
@@ -92,7 +96,7 @@ class Instance:
                 cur.execute(f"CREATE DATABASE {name}")
                 for table in sorted(TABLES):
                     cur.execute(f"CREATE TABLE {name}.`{table}` LIKE pazuani_test.`{table}`")
-                pool = Pool(**self.options, database=name)
+                pool = ResearchPool(**self.options, database=name)
                 self.slots.append((directory, pool))
             name = pool.database
 

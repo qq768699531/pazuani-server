@@ -13,11 +13,6 @@ class RevisionConflict(Exception):
 STAGES = ("normal_stage", "bigboss_stage", "survival_stage", "tough_enemy_stage")
 
 
-def initialize(db):
-    with _write_transaction(db) as connection:
-        connection.add(tables.CharaBoostRevision(1, 0), ignore=True)
-
-
 def _revision(connection):
     row = connection.get(tables.CharaBoostRevision, id=1)
     if row is None:

@@ -1,13 +1,15 @@
 """Signed exploration requests carry the borrowed leader and awakening rank."""
+
+from tests import inventory_fixtures
 import database.activities
-from game import character_definitions, character_inventory, grace
+from game import character_definitions, grace
 from tests.test_board_events import BoardEventCase
 
 
 class QuestHelperTests(BoardEventCase):
     def borrow(self, char_id):
         unit = character_definitions.stock_character(self.catalog, char_id, db=self.db)
-        character_inventory.grant(self.db, "8", unit)
+        inventory_fixtures.grant(self.db, "8", unit)
         self.act("equip", "8", equip_tbl_id=0, tbl_id0_id0=char_id, tbl_id0_sn0=0)
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)
@@ -60,7 +62,7 @@ class QuestHelperTests(BoardEventCase):
     def test_borrowed_leader_xp_stays_at_battle_start_on_retry(self):
         ally = character_definitions.stock_character(self.catalog, 5, db=self.db)
         ally.update(grace_num=1, grace=[grace.ability(1, 10, kind="xp")])
-        character_inventory.grant(self.db, "8", ally)
+        inventory_fixtures.grant(self.db, "8", ally)
         self.act("equip", "8", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)

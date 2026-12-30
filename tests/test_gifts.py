@@ -3,6 +3,7 @@ from threading import Barrier
 from types import SimpleNamespace
 from unittest import mock
 
+from tests import player_fixtures
 from game import character_inventory
 from admin import campaigns
 from game import wallet
@@ -23,7 +24,7 @@ def campaign(*rewards, days=0):
 class GiftTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with core.connect(self.db) as conn, conn:
             conn.execute("INSERT INTO item_master VALUES (707,3,'薬','説明',1,45)")
         self.server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
@@ -42,7 +43,7 @@ class GiftTests(SignedRequestCase):
         return self.post("request_loginbonus_itemget", rmode=0)
 
     def test_two_players_can_receive_the_same_login_campaign_at_once(self):
-        player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.save(campaign(reward("money", 8), reward("item", 1, 707)))
         users = ("1", "2")
         before = {user: wallet.balance(self.db, user)["money"] for user in users}
@@ -76,7 +77,7 @@ class GiftTests(SignedRequestCase):
         saved["rows"][0]["rewards"][0]["amount"] = 19
         self.save(*saved["rows"])
         self.assertFalse(self.claim()["allGiftList"])
-        player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.clock.return_value = 864000
         self.assertFalse(self.claim("2")["allGiftList"])
 
@@ -290,7 +291,6 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(self.post("request_user_item")["user_items"], [])
         record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 24)
         admin_items.save(self.db, 24, dict(record["values"], txt="編集済み"), record["revision"])
-        player.initialize_saves(self.db)
         self.assertEqual(self.post("request_item_param", itm_id=24)["item_param"]["txt"], "編集済み")
         self.save(campaign(reward("item", 1, 0)), campaign(reward("item", 1, 24), days=2))
         self.login(1)
@@ -304,7 +304,7 @@ class GiftTests(SignedRequestCase):
         record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 707)
         for quantity in (None, 1, 0):
             if quantity is not None:
-                player.set_item_quantity(self.db, "1", 707, quantity)
+                player_fixtures.set_item_quantity(self.db, "1", 707, quantity)
             with self.assertRaisesRegex(ValueError, "使用类型固定"):
                 admin_items.save(self.db, 707, dict(record["values"], use_item_id=4), record["revision"])
             self.save(campaign(reward("item", 1, 707)))

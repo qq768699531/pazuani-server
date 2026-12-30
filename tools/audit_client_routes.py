@@ -13,6 +13,8 @@ import re
 from client import service, signed_dispatch
 from client.network_response import NETWORK_RESPONSE_ID
 
+REQUEST_PATHS = service.IMPLEMENTED_POST_PATHS | {service.VERSION_PATH, service.TEMPORARY_CREDENTIAL_PATH}
+
 
 HTTP = re.compile(r'\bHTTP time=\S+ method=(GET|POST) path="([^"]+)" '
                   r'status=(\d{3}) handler=(version|signed_protocol)(?:\s|$)')
@@ -34,7 +36,7 @@ def lines(patterns):
 
 
 def summarize(records):
-    get = service.REQUEST_PATHS - service.IMPLEMENTED_POST_PATHS
+    get = REQUEST_PATHS - service.IMPLEMENTED_POST_PATHS
     enabled = get | signed_dispatch.OPEN_PATHS
     observed = set()
     http_errors = defaultdict(Counter)
@@ -53,14 +55,14 @@ def summarize(records):
                 http_errors[path][status] += 1
             continue
         match = BUSINESS.search(line)
-        if match and match[1] in service.REQUEST_PATHS:
+        if match and match[1] in REQUEST_PATHS:
             path, code = match.groups()
             try:
                 name = NETWORK_RESPONSE_ID(int(code)).name
             except ValueError:
                 name = "UNKNOWN"
             business[path][f"{code} {name}"] += 1
-    return dict(routes=len(service.REQUEST_PATHS), enabled=len(enabled),
+    return dict(routes=len(REQUEST_PATHS), enabled=len(enabled),
                 observed_200=len(observed & enabled), unobserved_200=sorted(enabled - observed),
                 closed_200=sorted(observed - enabled), http_errors=dict(http_errors),
                 business_errors=dict(business))

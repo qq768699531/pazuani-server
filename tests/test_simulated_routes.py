@@ -1,6 +1,9 @@
 import base64
 import io
 import json
+
+from tests import inventory_fixtures, player_fixtures
+from tools.audit_client_routes import REQUEST_PATHS
 from client.network_response import NETWORK_RESPONSE_ID
 import tempfile
 import unittest
@@ -35,8 +38,6 @@ class SignedRequestCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        database.player.initialize_saves(self.db)
-        gacha.initialize(self.db)
         self.catalog = definitions.catalog()
         fixtures.publish_rarities(self.db, self.catalog)
         for i, user in enumerate(("1", "2", "guest")):
@@ -55,9 +56,8 @@ class SignedRequestCase(unittest.TestCase):
 
     def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
         h = object.__new__(account_handler.AccountHandler)
-        h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
+        h.server = SimpleNamespace(db=self.db,
                                    resource_catalog=getattr(self, "resource_catalog", None),
-                                   character_placeholder_defaults=getattr(self, "placeholder_defaults", True),
                                    tutorial_definitions=getattr(self, "tutorial_definitions", None),
                                    story_gift_catalog=getattr(self, "story_gift_catalog", {}),
                                    character_catalog=self.catalog, original_config=self.config)
@@ -98,7 +98,7 @@ class SignedRequestCase(unittest.TestCase):
 class PublishedRoutesTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def configure(self, **changes):
         from admin import pools as pool_forms
@@ -125,7 +125,7 @@ class PublishedRoutesTests(SignedRequestCase):
         from admin import definitions as admin
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "9", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "9")
+        player_fixtures.mark_tutorial_complete(self.db, "9")
         before = admin.character_detail(self.db, 1)
         old = self.catalog[1]["star_id"]
         other = self.catalog[2]["name"]
@@ -141,7 +141,6 @@ class PublishedRoutesTests(SignedRequestCase):
 
     def test_details_require_public_definition_not_inventory_or_synthetic_text(self):
         from .test_character_detail import fixture
-        self.placeholder_defaults = False
         state = database.character.collection_state(self.db, "1")
         row = self.catalog[73]
         row["param"].update(fixture()[5]["status"])
@@ -167,7 +166,6 @@ class PublishedRoutesTests(SignedRequestCase):
     def test_description_button_tracks_available_text_for_owned_character(self):
         # The actual detail window reads the inventory / collection flag
         # before it can send request_chara_description.
-        self.placeholder_defaults = False
         row = self.catalog[41]
         row["param"]["has_description"] = True
         state = database.character.collection_state(self.db, "1")
@@ -250,7 +248,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post(action, http=400)
         for invalid in (True, "1", -1, 5, 1.0):
             self.post(action, osyokuji_type=invalid, http=400)
-        database.player.put_item(self.db, "1", 54, 2, 51, "meal", "", 0, 0)
+        player_fixtures.put_item(self.db, "1", 54, 2, 51, "meal", "", 0, 0)
         with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
             tx.update_wallet_balance("1", 50_000_000, 0)
         self.post(action, osyokuji_type=4, http=409)
@@ -328,8 +326,8 @@ class PublishedRoutesTests(SignedRequestCase):
     def test_equip_data_preserves_saved_tables_positions_and_instances(self):
         action = "request_equip_data"
         second = character_definitions.stock_character(self.catalog, 73, 8, db=self.db)
-        character_inventory.grant(self.db, "1", second)
-        character_inventory.save_formation(self.db, "1", 1, [
+        inventory_fixtures.grant(self.db, "1", second)
+        inventory_fixtures.save_formation(self.db, "1", 1, [
             {"tblId": 1, "slotList": [{"id": 73, "sn": 8}, None, {"id": 41, "sn": 0}]},
         ])
         before = self.post("request_stock")
@@ -351,7 +349,7 @@ class PublishedRoutesTests(SignedRequestCase):
         action = "request_equip_data"
         self.post(action, user="", http=400)
         self.post(action, user="missing", http=409)
-        database.player.create_save(self.db, "uninitialized", 41)
+        player_fixtures.create_save(self.db, "uninitialized", 41)
         self.post(action, user="uninitialized", http=409)
         self.assertFalse(character_inventory.starter_inventory_initialized(self.db, "uninitialized"))
         with database.core.connect(self.db) as db:
@@ -376,7 +374,6 @@ class PublishedRoutesTests(SignedRequestCase):
         other = dict(first, chara_id=73)
         _, expected = database.chara_boost.read(self.db)
         database.chara_boost.save(self.db, [second, first, other], expected)
-        database.chara_boost.initialize(self.db)
         for now, rows in ((99, []), (100, [other, first]), (199, [other, first]),
                           (200, [second]), (300, [])):
             with self.subTest(now=now), mock.patch("game.server_clock.unix_seconds", return_value=now):
@@ -472,7 +469,6 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
 
     def test_boss_overflow_does_not_expand_home_capacity(self):
-        self.placeholder_defaults = False
         args = dict(chara_id=73, area_id=1, chara_lv=1)
         database.gacha.save_pools(self.db, "boss", [{"id": 73, "weight": 1}], 0, set(self.catalog))
         self.configure(price=0, stock=17, enabled=True)
@@ -490,7 +486,6 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post("request_mypage")["user_status"]["storage"], 2)
 
     def test_boss_config_and_weighted_draw(self):
-        self.placeholder_defaults = False
         from admin import pools as pool_forms
         args = dict(chara_id=73, area_id=1, chara_lv=1)
         panel = "request_boss_get_gacha_param"
@@ -577,7 +572,7 @@ class SimulationTests(SignedRequestCase):
         self.enterContext(mock.patch("game.gacha.published_pool", return_value=True))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.catalog[89]["resource_only"] = True
         self.catalog[73]["param"].update(em_name="武将73", em_attribute=2)
         stock = self.post("request_stock")
@@ -620,14 +615,14 @@ class SimulationTests(SignedRequestCase):
     def test_builtin_helpers_are_persistent_wanderers_not_friends(self):
         catalog = character_definitions.load(self.db)
         self.catalog.update({key: catalog[key] for key in (1, 5, 9, 13, 17)})
-        database.player.mark_tutorial_complete(self.db, "1")
-        character_inventory.initialize_helpers(self.db, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        inventory_fixtures.initialize_helpers(self.db, self.catalog)
         rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual([row["param"]["equip"]["char_id"] for row in rows], [1, 5, 9, 13, 17])
         self.assertTrue(all(row["wanderer"] and not row["param"]["approval"] for row in rows))
         self.assertEqual(len({row["param"]["name"] for row in rows}), 5)
         self.assertEqual(len({row["param"]["friend_id"] for row in rows}), 5)
-        character_inventory.initialize_helpers(self.db, self.catalog)
+        inventory_fixtures.initialize_helpers(self.db, self.catalog)
         self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], rows)
         self.assertEqual(self.post("request_stock_friend")["friends"], [])
         self.assertEqual(len(self.post("request_battle_friend_list", "helper-05", big_boss=False)["drawList"]), 4)
@@ -661,11 +656,11 @@ class SimulationTests(SignedRequestCase):
     def test_existing_player_with_helper_name_is_never_adopted(self):
         character_inventory.acquire_starter(self.db, "helper-01", 1, 73, self.catalog)
         self.catalog.update(character_definitions.load(self.db))
-        character_inventory.initialize_helpers(self.db, self.catalog)
+        inventory_fixtures.initialize_helpers(self.db, self.catalog)
         rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual(len(rows), 4)
         self.assertEqual(database.player.tutorial_character(self.db, "helper-01"), 73)
-        self.assertTrue(database.player.delete_save(self.db, "helper-05"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "helper-05"))
         character_inventory.acquire_starter(self.db, "helper-05", 1, 73, self.catalog)
         self.assertEqual(len(self.post("request_battle_friend_list", big_boss=False)["drawList"]), 3)
 
@@ -697,7 +692,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_check_friend", tgt_id=alias)["equip"]["char_id"], 89)
 
     def test_login_equipment_uses_resource_uid_even_for_legacy_saves(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with database.core.connect(self.db) as db:
             db.execute("UPDATE character_instance_nodes SET value='6442450944' WHERE field='uid'")
             db.commit()
@@ -740,7 +735,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual({(u["char_id"], u["serial_no"]) for u in remaining}, set(by_id) - {(73, 0)})
 
     def test_avatar_and_portrait_follow_actual_inventory(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.catalog.update(definitions.parse_rows([definitions.definition(2968, 2968, 2398)]))
         fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "friend", [2968])
@@ -843,7 +838,7 @@ class SimulationTests(SignedRequestCase):
 
     def test_daily_and_unconfigured_gifts(self):
         from database import login_rewards
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         rows = [dict(kind="money", amount=n) for n in range(100, 1650, 50)]
         login_rewards.save(self.db, "1970-01", rows, "")
         before = wallet.balance(self.db, "1")["money"]
@@ -860,7 +855,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+250)
 
     def test_normal_battles_do_not_implicitly_activate_campaign(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.assertFalse(self.post("request_chara_boost_data")["boost_list"])
         for _ in range(3):
             self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0)
@@ -871,7 +866,7 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.0)
 
     def test_enemy_preview_retry_and_no_implicit_grant(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         args = dict(area_id=1, cam_mode=False)
         preview = self.post("request_mypage_battle_start", **args)["area_param"]
         self.assertEqual(preview["battle_array"][0]["target_id"], 73)
@@ -890,7 +885,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(character_inventory.count(self.db, "1"), 1)
 
     def test_reward_skill_is_server_selected_and_frozen_at_sequence_creation(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         skill = self.catalog[41]["param"]["em_cnat"]
         skill.update(em_cnattypeid=43, em_cnat_cf=1.5)
         params = dict(area_id=1, cam_mode=False)
@@ -912,7 +907,7 @@ class SimulationTests(SignedRequestCase):
         user = mobage_account.login(self.db, "phone", "Player")["user_id"]
         self.assertEqual(user, "999999999")
         character_inventory.acquire_starter(self.db, user, 0, 41, self.catalog)
-        database.player.mark_tutorial_complete(self.db, user)
+        player_fixtures.mark_tutorial_complete(self.db, user)
         start = dict(area_id=1, cam_mode=False)
         self.post("request_mypage_battle_start", user, **start)
         self.post("request_battleSeq", user, **start, help_user_id=0)
@@ -921,7 +916,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual((result["now_stamina"], result["now_bp"]), (19, 3))
 
     def test_training_uses_normal_battle_and_accepts_stamina_confirmation(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         start = dict(area_id=1, cam_mode=False)
         for entry in self.catalog.values():
             entry["param"]["em_race"] = 2
@@ -943,7 +938,7 @@ class SimulationTests(SignedRequestCase):
     def test_training_spends_and_settles_once(self):
         params = {"cam_mode": False, "adv_event_mode": False}
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"], [])
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         stage = self.post("request_mypage_stage", **params)["stage_array"][0]
         area = self.post("request_mypage_area", stage_id=stage["stage_id"], cam_mode=False)["area_array"][0]
         start = dict(area_id=area["area_id"], cam_mode=False)
@@ -1021,7 +1016,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(result, self.post("apply_bill_boss_gacha", transaction_id=receipt))
         self.assertEqual(character_inventory.count(self.db, "1"), 2)
         self.assertEqual(wallet.balance(self.db, "1"), old)
-        self.assertTrue(database.player.delete_save(self.db, "1"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "1"))
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
         self.post("apply_bill_boss_gacha", transaction_id=receipt, expected=400)
         self.post("apply_bill_item", transaction_id=item["id"], expected=400)
@@ -1051,7 +1046,7 @@ class SimulationTests(SignedRequestCase):
     def grant_material(self, kind, amount):
         with database.activities.transaction(self.db) as tx:
             cost = tx.draw_cost(kind)
-            tx.grant_item("1", cost.item, cost.material, amount, 57 + cost.item - 14)
+            player_fixtures.grant_item(tx, "1", cost.item, cost.material, amount, 57 + cost.item - 14)
 
     def test_friend_shortage_after_free_draw_and_balance_changes(self):
         self.enable_tab("friend", 41)
@@ -1121,7 +1116,6 @@ class SimulationTests(SignedRequestCase):
         self.enable_tab("gold", 73)
         self.set_daily_free("gold", 1)
         self.set_daily_free("wonder", 2)
-        gacha.initialize(self.db)
 
         def check(free, stock=99):
             panel = self.post("request_gacha_param2")["wonder"]
@@ -1263,7 +1257,6 @@ class SimulationTests(SignedRequestCase):
 
         for kind, key in (("medal", 73), ("tough_medal", 89)):
             database.gacha.save_pools(self.db, kind, [{"id": key, "weight": 7}], 0, {key})
-        gacha.initialize(self.db)
         panel = self.post("request_gacha_param2")
         self.assertFalse(panel["gachaPossible"])
         self.assertEqual(panel["box"]["numExec"], 0)
@@ -1355,7 +1348,7 @@ class SimulationTests(SignedRequestCase):
             self.post("create_bill_gacha", **args, expected=400)
             if ticket:
                 with database.activities.transaction(self.db) as tx:
-                    tx.grant_item("1", ticket, "券", 1, 48)
+                    player_fixtures.grant_item(tx, "1", ticket, "券", 1, 48)
                 self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 1)
                 args.update(use_item=1, app_time=-1, local_request_id="ticket")
                 result = self.post("request_friend_gacha", **args)
@@ -1558,7 +1551,7 @@ class SimulationTests(SignedRequestCase):
     def test_training_missions_and_stepup(self):
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "boss", self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_stepup_gacha", expected=400)
         self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0)
         self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=1)
@@ -1572,7 +1565,7 @@ class SimulationTests(SignedRequestCase):
         self.summon_raid()
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 3, "fixture", 3, 1)
+            player_fixtures.grant_item(tx, "1", 3, "fixture", 3, 1)
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
             self.assertEqual(step["step"], i)
@@ -1586,7 +1579,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
     def test_friend_gifts_and_support(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=2)
@@ -1600,7 +1593,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
         self.post("request_quest_user_add_present", send_user_id=2, em_num=50000, expected=2502)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post("request_sugoroku", "2")
         offer = dict(sugoroku_id=1, friend_id=2, em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
         self.post("request_sugoroku_user_add_present", **offer, expected=2501)
@@ -1621,7 +1614,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "2")["money"], old + 20)
 
     def _roll_board(self, face):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         if 21 not in self.catalog:
             published = character_definitions.load(self.db)
             self.catalog.update({key: published[key] for key in (21, 29)})
@@ -1637,7 +1630,7 @@ class SimulationTests(SignedRequestCase):
         return board
 
     def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         board = self.post("request_sugoroku")
         cells = board["map_param"]
         size = board["yoko_mass_max"] * board["tate_mass_max"]
@@ -1667,7 +1660,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
     def test_boards(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_quest_user_move", quest_id=1, map_id=1, expected=2502)
         self.post("request_quest_open_door", pos_id_x=2, pos_id_y=0, obj_type=7, expected=2502)
         self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=0, expected=2502)
@@ -1686,7 +1679,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], old + 100)
 
     def test_raid_and_event_use_entry_skill_rates(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.catalog[25] = character_definitions.load(self.db)[25]
         skill = self.catalog[41]["param"]["em_cnat"]
         skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
@@ -1707,10 +1700,10 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
 
     def test_battle_mission_projection_on_retry(self):
-        from client import tutorial_fixture
+        from tests import tutorial_fixture
 
         self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         catalog = character_definitions.load(self.db)
         self.catalog.update({k: catalog[k] for k in (21, 25, 29)})
         self.post("request_sugoroku")
@@ -1736,7 +1729,7 @@ class SimulationTests(SignedRequestCase):
                     self.assertEqual(tx.snapshot("1", slot), run)
 
     def test_raid_lifecycle(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         top = self.post("request_bigboss_top")
         self.assertTrue(top["onSeason"])
         self.summon_raid()
@@ -1781,13 +1774,13 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual((rows[0]["attackNum"], rows[0]["attackTotalValue"]), (2, 500))
         self.post("request_use_item", item_id=11, num=1, expected=2002)
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 11, "闘志回復薬（小）", 1, 55)
+            player_fixtures.grant_item(tx, "1", 11, "闘志回復薬（小）", 1, 55)
         self.assertEqual(self.post("request_use_item", item_id=11, num=1)["now_bp"], 1)
 
     def test_raid_help(self):
-        database.player.mark_tutorial_complete(self.db, "1")
-        database.player.mark_tutorial_complete(self.db, "2")
-        database.player.mark_tutorial_complete(self.db, "guest")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "guest")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         self.summon_raid()
@@ -1807,7 +1800,7 @@ class SimulationTests(SignedRequestCase):
             self.post("request_bigboss_ready", **target, expected=2009)
 
     def test_event_battles(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         before = wallet.balance(self.db, "1")["money"]
         published = character_definitions.load(self.db)
         self.catalog.update({k: published[k] for k in (21, 25, 29, 156)})
@@ -1917,11 +1910,11 @@ class SimulationTests(SignedRequestCase):
         self._set_evolution_pair()
         self.assertEqual(self.post("request_evo_chara"), {"em_id_array": []})
         unit = character_definitions.stock_character(self.catalog, 73, db=seed_db())
-        character_inventory.grant(self.db, "1", unit)
+        inventory_fixtures.grant(self.db, "1", unit)
         self.assertEqual(self.post("request_evo_chara"), {"em_id_array": [{"em_id": 73}]})
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "boss", self.catalog)
-        self.assertEqual(len(service.REQUEST_PATHS), 189)
+        self.assertEqual(len(REQUEST_PATHS), 189)
         self.post("request_unknown", http=404)
         self.post("request_stock_friend_extra", http=404)
         arguments = {"adv_part_chara_get": {"chara_id_list": [41]}, "moba_req": {"mobafriend": "[2]"},

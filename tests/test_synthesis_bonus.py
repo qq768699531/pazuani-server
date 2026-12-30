@@ -2,9 +2,10 @@
 import json
 from unittest.mock import patch
 
+from tests import definition_fixtures, inventory_fixtures
 import database.activities
 from database import definitions
-from game import character_definitions, character_inventory, server_clock, wallet
+from game import character_definitions, server_clock, wallet
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 from tests.test_weekday_battles import MONDAY
@@ -23,7 +24,7 @@ class SynthesisBonusTests(SignedRequestCase):
             wallet.change(tx, "1", money=1000)
         for serial in range(6):
             material = character_definitions.stock_character(self.catalog, 21, serial, db=self.db)
-            character_inventory.grant(self.db, "1", material)
+            inventory_fixtures.grant(self.db, "1", material)
         before = self.post("request_mypage")["user_status"]["ryo"]
         with patch("game.character_synthesis.randbelow", return_value=9) as roll:
             result = self.feed(0, 1, 2, 3, 4)
@@ -43,14 +44,14 @@ class SynthesisBonusTests(SignedRequestCase):
     def test_sale_rounds_up_once_per_batch_and_expiry_restores_full_price(self, clock):
         rules = definitions.read_rules(self.db, "character_synthesis_rules")
         rules["powerup_money_per_material"] = 101
-        definitions.save_rules(self.db, "character_synthesis_rules", rules)
+        definition_fixtures.save_rules(self.db, "character_synthesis_rules", rules)
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "weekday.cycle", server_clock.week_end())
             tx.put("1", "weekday.wins", 3)
             wallet.change(tx, "1", money=1000)
         for serial in range(4):
             unit = character_definitions.stock_character(self.catalog, 21, serial, db=self.db)
-            character_inventory.grant(self.db, "1", unit)
+            inventory_fixtures.grant(self.db, "1", unit)
         before = self.post("request_mypage")["user_status"]["ryo"]
         with patch("game.character_synthesis.randbelow", return_value=99):
             result = self.feed(0, 1, 2)

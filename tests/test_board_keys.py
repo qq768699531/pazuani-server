@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from tests import player_fixtures
 from database import activities
 from admin import definitions as admin_definitions, player as admin_player
 from game import server_clock
@@ -83,7 +84,7 @@ class BoardKeys(test_board_events.BoardEventCase):
         self.milestone(1)
         self.milestone(40)
         with activities.transaction(self.db) as tx:
-            tx.grant_item("7", 27, "fixture", 2**31-1, 182)
+            player_fixtures.grant_item(tx, "7", 27, "fixture", 2**31-1, 182)
         before = self.money()
         self.assertEqual(self.act("mail_all_open")["money"], 100)
         self.assertEqual(self.money(), before + 100)

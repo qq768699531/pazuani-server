@@ -92,11 +92,6 @@ _HEADER_CACHE = _BoundedCache(*_HEADER_CACHE_LIMIT)
 _PREVIEW_CACHE = _BoundedCache(*_PREVIEW_CACHE_LIMIT)
 
 
-def _clear_caches():
-    _HEADER_CACHE.clear()
-    _PREVIEW_CACHE.clear()
-
-
 def _identity(path):
     if path is None:
         return None

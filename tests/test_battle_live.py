@@ -4,7 +4,7 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-import database.player
+from tests import player_fixtures
 from tests.fixtures import publish_campaign, publish_story
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -12,7 +12,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class LiveBattleTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def test_only_unlocked_story_is_listed_without_normal_definitions(self):
         stage = self.post("request_mypage_stage", cam_mode=True, adv_event_mode=True)

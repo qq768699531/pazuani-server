@@ -5,7 +5,6 @@ from sqlalchemy import and_, case, delete, func, select, update
 from . import tables
 from .core import StorageConflict, _require_save, connect
 from .inventory import InventoryTransaction
-from .player_queries import unread
 from .tables import ActivityProgress as Metric, MailRewards as Reward, PlayerMail as Mail
 
 # Android mypage_msg 686. A new delivery displaces the oldest message and its attachments.
@@ -25,12 +24,6 @@ def mail_details(user, uid=None):
 
 
 class MailTransaction(InventoryTransaction):
-    def delivered_mail(self, user_id, uid):
-        return self._connection.execute(select(
-            Mail.subject, Mail.body, Mail.received_at, Mail.is_html, Reward.money, Reward.anitama,
-            Reward.item_id, Reward.item_num).select_from(Mail).outerjoin(Reward, _MATCH)
-            .where(Mail.user_id == user_id, Mail.uid == uid)).fetchone()
-
     def deliver_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
                      item_id=None, item_num=0):
         _require_save(self._connection, user_id)
@@ -65,9 +58,6 @@ class MailTransaction(InventoryTransaction):
         if keys:
             self._connection.execute(update(Reward).where(
                 Reward.user_id == user_id, Reward.uid.in_(keys)).values(claimed=1))
-
-    def unread_count(self, user_id):
-        return self._connection.execute(unread(user_id)).fetchone()
 
     def mail_counts(self, user_id):
         return self._connection.execute(select(func.count(), func.count(case((Mail.opened == 0, 1))))

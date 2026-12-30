@@ -1,7 +1,8 @@
 """Integration of the bundled campaign, starter and growth inventory."""
 from types import SimpleNamespace
 import json
-import database.player
+
+from tests import player_fixtures
 from game import character_definitions, character_inventory
 from admin import campaigns
 from tests.test_simulated_routes import SignedRequestCase
@@ -10,10 +11,9 @@ from tests.test_simulated_routes import SignedRequestCase
 class CampaignInventoryTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "8")
+        player_fixtures.mark_tutorial_complete(self.db, "8")
 
     def test_fresh_material_catalog_matches_starter_recipes_without_granting_inventory(self):
         definitions = campaigns.gifts(SimpleNamespace(db=self.db, character_catalog=self.catalog))["materials"]

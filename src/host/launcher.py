@@ -103,16 +103,12 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             signed_protocol_enabled=True,
             character_catalog=characters,
             story_characters=story_characters,
-            character_placeholder_defaults=False,
             story_gift_catalog=gifts,
-            character_inventory_enabled=True,
             recovery_rules=recovery_rules,
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,
         )
         server.resource_catalog = catalog
-        if server.new_draw_pools:
-            server.initialize_guide_pools()
         server.trusted_proxies = settings.trusted_proxies
         server.game_endpoint = settings.game
         server.character_catalog = character_collection.project(characters, server.resource_catalog)

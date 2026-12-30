@@ -3,9 +3,9 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+from tests import definition_fixtures
 import database
 import database.inventory
-import database.player
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 from game import evolution_inventory
@@ -26,7 +26,6 @@ class StoryGiftsTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
-        database.player.initialize_saves(self.db)
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
         self.catalog = {(1, 1, 42): GIFT}
 
@@ -77,8 +76,8 @@ class StoryGiftsTest(unittest.TestCase):
         for entries in ([GIFT, GIFT], [{**GIFT, "evolveitem_num": True}],
                         [{**GIFT, "evolveitem_num": 0}], [{**GIFT, "price": -1}]):
             with self.assertRaises(ValueError):
-                story_gifts.save_catalog(self.db, entries)
-        story_gifts.save_catalog(self.db, [GIFT])
+                definition_fixtures.save_story_gifts(self.db, entries)
+        definition_fixtures.save_story_gifts(self.db, [GIFT])
         self.db.mysql.verify()
         self.assertEqual(story_gifts.load_catalog(self.db), self.catalog)
 

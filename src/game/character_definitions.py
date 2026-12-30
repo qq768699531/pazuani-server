@@ -27,7 +27,6 @@ PARAM_LONGS = frozenset(("em_hpmini", "em_hpmax", "em_hpnow"))
 PARAM_DOUBLES = frozenset(("em_hprate", "em_atrate", "em_rerate", "em_defrate"))
 PARAM_STRINGS = frozenset(("em_name", "em_race_name"))
 SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
-SKILL_IDENTIFIERS = frozenset(("em_cnattypeid", "em_cnat_ci"))
 
 
 def values(path):

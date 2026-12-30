@@ -2,15 +2,14 @@
 
 from unittest.mock import patch
 
-import database.player
+from tests import player_fixtures
 from tests.fixtures import publish_campaign
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class EnemyDropSlots(SignedRequestCase):
     def test_companions_roll_independently_and_share_the_wave_preview(self):
-        self.placeholder_defaults = False
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         row = dict(stage_id=12, stage_name="Stage", adv_part_id=0, area_id=17, area_name="First",
                    requires=[], area_consumption=4, money=93, exp=21, bg_id=3, bgm_id=1,
                    boss_bgm_id=2, game_time=60,

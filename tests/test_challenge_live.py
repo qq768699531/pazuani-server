@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
-import database.player
-from game import character_definitions, character_inventory, gacha, missions, server_clock, wallet
+from game import character_definitions, character_inventory, missions, server_clock, wallet
 from tests import fixtures
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
@@ -16,13 +16,10 @@ from tests.test_simulated_routes import SignedRequestCase
 class ChallengeTests(SignedRequestCase):
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
-        database.player.initialize_saves(self.db)
-        gacha.initialize(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
-        self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def count(self, item):
         with database.activities.transaction(self.db) as tx:
@@ -36,7 +33,7 @@ class ChallengeTests(SignedRequestCase):
 
     def simultaneous_starts(self, helpers):
         character_inventory.acquire_starter(self.db, "2", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
 
@@ -118,7 +115,7 @@ class ChallengeTests(SignedRequestCase):
         unlock = dict(val00=stage["stage_id"])
         self.assertEqual(self.post("request_unlock_keybattle", **unlock)["iResultNo"], 1)
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 25, "銅ダルマの鍵", 1, 180)
+            player_fixtures.grant_item(tx, "1", 25, "銅ダルマの鍵", 1, 180)
         now = server_clock.unix_seconds()
         for _ in range(2):
             self.assertEqual(self.post("request_unlock_keybattle", **unlock)["iResultNo"], 0)
@@ -138,7 +135,7 @@ class ChallengeTests(SignedRequestCase):
             self.post("request_battleSeq", **args, help_user_id=-1, expected=400)
 
     def test_campaign_captures_grant_one_free_draw_per_target_and_refresh_after_reentry(self):
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         now = server_clock.unix_seconds()
         for area, target, level, pick in ((2026, 142, 27, 142), (2056, 149, 47, 163), (2061, 156, 50, 156)):
             now += 86400
@@ -172,7 +169,7 @@ class ChallengeTests(SignedRequestCase):
 
     def test_missed_boss_returns_to_the_same_captive_then_only_orders_can_retry(self):
         # B94: MyPageBossGet re-reads the offer immediately after a miss.
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "battle.clear.2025", 1)
         args = dict(area_id=2026, cam_mode=False)
@@ -213,7 +210,7 @@ class ChallengeTests(SignedRequestCase):
         fixtures.open_pool(self.db, "boss", [142])
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "battle.clear.2025", 1)
-            tx.grant_item("1", 7, "説得アイテム（大）", 2, 52)
+            player_fixtures.grant_item(tx, "1", 7, "説得アイテム（大）", 2, 52)
         args = dict(area_id=2026, cam_mode=False)
         seq = self.post("request_battleSeq", **args, help_user_id=-1)
         info = seq["boss_get_info"]
@@ -295,7 +292,7 @@ class ChallengeTests(SignedRequestCase):
         ready = self.post("request_tough_enemy_ready", **stage, area_id=row["em_area_id"])
         self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 200)
         character_inventory.acquire_starter(self.db, "2", 1, 5, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         ally, = self.post("request_battle_friend_list", big_boss=False)["drawList"]

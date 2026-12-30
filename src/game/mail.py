@@ -19,26 +19,6 @@ MAX_INT = 2 ** 31 - 1
 UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
 
 
-def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, anitama=0):
-    """本地投递；相同 uid 与内容可重试，内容冲突时不覆盖已有邮件。"""
-    if (not isinstance(uid, str) or not uid
-            or any(not isinstance(value, str) for value in (subject, body, received_at))
-            or type(is_html) is not bool
-            or any(type(value) is not int or not 0 <= value <= MAX_INT
-                   for value in (money, anitama))):
-        raise ValueError("invalid mail delivery")
-    with database.mail.mail_transaction(db, write=True) as transaction:
-        if not transaction.save_exists(user_id):
-            return None
-        existing = transaction.delivered_mail(user_id, uid)
-        if existing is not None:
-            if existing != (subject, body, received_at, int(is_html), money, anitama, None, 0):
-                raise ValueError("conflicting mail delivery")
-            return True
-        transaction.deliver_mail(user_id, uid, subject, body, received_at, int(is_html), money, anitama)
-        return True
-
-
 def awakening_gift(tx, user, char, catalog):
     """One Lv1 gift on target change. The save lock covers progress and delivery."""
     reward = dict(kind="character", id=char, amount=1, level=1)
@@ -123,12 +103,6 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
             transaction.update_wallet_balance(user_id, old_money + money, old_anitama + anitama)
     transaction.mark_rewards_claimed(user_id, rewards)
     return money, anitama, bool(attachments), bool(pending), deferred
-
-
-def count(db, user_id):
-    with database.mail.mail_transaction(db) as transaction:
-        row = transaction.unread_count(user_id)
-        return None if row is None else {"notOpenNum": row[0]}
 
 
 def list_mail(db, user_id, page):

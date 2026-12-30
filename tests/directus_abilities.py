@@ -17,15 +17,16 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-from database import activities, player, inventory
-from game import preferences, home_state, numeric_rules
+from tests import home_fixtures, inventory_fixtures, player_fixtures
+from database import activities, inventory
+from game import preferences, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
 from admin.catalog_files import CatalogFiles
 from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
-from game import character_definitions, character_inventory, gacha
+from game import character_definitions, gacha
 from tools.directus_pools import configure as configure_pools
 from game import character_collection
 from admin import atlas, image_versions
@@ -48,19 +49,17 @@ from directus_merge import copy_studio
 def studio():
     mysql = instance()
     db = seed_db()
-    player.initialize_saves(db)
-    gacha.initialize(db)
     catalog = character_definitions.load(db)
     for uid in ("player-a", "player-b"):
-        player.create_save(db, uid, 1)
+        player_fixtures.create_save(db, uid, 1)
         with activities.transaction(db) as tx:
             tx.initialize_commander_experience(uid, numeric_rules.load_commander_progression(db)["initial_total_experience"])
-        character_inventory.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
+        inventory_fixtures.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
         with inventory.inventory_transaction(db, write=True) as tx:
             tx.create_wallet(uid, 10, 0)
             tx.commit()
         preferences.set_picture(db, uid, 0)
-        home_state.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
+        home_fixtures.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
     lab = Path(os.environ.get("PAZUANI_TEST_DIRECTUS") or subprocess.check_output(
         ["git", "config", "--local", "--path", "--get", "pazuani.directus"], cwd=ROOT, text=True
     ).strip())
@@ -715,7 +714,7 @@ def verify_player_form(browser, url, env, game):
     expect(title).to_have_value("Original")
     title.fill("Conflict")
     title.blur()
-    home_state.save_settings(game.db, "player-b", "Other", dict(numeric_rules.load_home_menu(game.db)["initial_settings"]))
+    home_fixtures.save_settings(game.db, "player-b", "Other", dict(numeric_rules.load_home_menu(game.db)["initial_settings"]))
     with page.expect_response(lambda r: "/pazuani/api/player-section" in r.url) as conflict:
         root.locator("aside button").filter(has_text="player-a").click()
     assert conflict.value.status in (400, 409)

@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Barrier
 
-import database.player
+from tests import player_fixtures
 from game import character_inventory, wallet
 from tests import test_challenge_live
 from tests.test_simulated_routes import SignedRequestCase
@@ -15,7 +15,7 @@ class SurvivalExit(SignedRequestCase):
 
     def test_two_new_players_can_finish_their_first_course_and_report_the_last_wave(self):
         character_inventory.acquire_starter(self.db, "2", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         ready = Barrier(2, timeout=15)
 
         def complete(user):

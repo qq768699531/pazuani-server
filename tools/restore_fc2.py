@@ -1,5 +1,6 @@
 """Import reviewed FC2 book entries after the other research patches (provisional)."""
 
+from tools import definition_import
 import argparse
 from collections import Counter
 from pathlib import Path
@@ -350,7 +351,7 @@ def import_rows(db, rows):
     materials.sort(key=lambda r: r["rarity"])
     if rules["awakening_materials"] != materials:
         rules["awakening_materials"] = materials
-        definitions.write_rules(db, "character_synthesis_rules", rules)
+        definition_import.write_rules(db, "character_synthesis_rules", rules)
     character_synthesis.load_rules(db)
     return sorted(changed)
 

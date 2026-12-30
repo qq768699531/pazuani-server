@@ -1,22 +1,20 @@
 """New game through first fire evolution. No injected progress, wallet or rewards."""
 
+from tests import fixtures
 import json
 import tempfile
 from unittest.mock import patch
 
-import database.player
 from admin import definitions as admin_definitions
-from game import character_definitions, gacha, server_clock, tutorial_catalog
+from game import character_definitions, server_clock, tutorial_catalog
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class CampaignEvolutionTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
-        database.player.initialize_saves(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
         self.catalog = character_definitions.load(self.db)
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
@@ -57,8 +55,7 @@ class CampaignEvolutionTests(SignedRequestCase):
         self.post("request_tutorial_clear")
 
     def test_powerup_of_black_scroll_draw_uses_current_special_like_stock(self):
-        gacha.initialize(self.db)
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         self.complete_tutorial()
         recruit, = self.post("request_campaign_gacha", gacha_id=24)["chara_array"]
         char = recruit["char_id"]

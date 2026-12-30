@@ -1,12 +1,12 @@
 import tempfile
 import unittest
 
+from tests import definition_fixtures
 from database.core import connect
 from tests.mysql_instance import test_db
 from game import character_collection, character_definitions
 from tools import restore_characters
 from game import character_evolution
-from database import definitions
 from tools.character_data.character_sources import research_data
 from tools.character_data import character_reference
 from tools import complete_characters, restore_fc2, restore_character_reference, restore_posters
@@ -44,9 +44,9 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(rows[7340]["BookNumber"], "17255")
         self.assertFalse(character_reference.reviewed(rows[9963]))
         self.assertTrue(all(no is None for _, no, *_ in character_reference.evidence()))
-        before = definitions.read(self.path)
+        before = definition_fixtures.read(self.path)
         preview = restore_character_reference.restore(self.path)
-        self.assertEqual(before, definitions.read(self.path))
+        self.assertEqual(before, definition_fixtures.read(self.path))
         self.assertEqual(preview, restore_character_reference.restore(self.path, commit=True))
         self.assertEqual(restore_character_reference.restore(self.path), [])
         catalog = character_definitions.load(self.path)
@@ -236,7 +236,7 @@ class CharacterReferenceTests(unittest.TestCase):
     def test_reject_ambiguous_portrait_before_import(self):
         with connect(self.path) as db, db:
             db.execute("UPDATE character_models SET model_id=2 WHERE id=1")
-        before = definitions.read(self.path)
+        before = definition_fixtures.read(self.path)
         with self.assertRaisesRegex(ValueError, "inconsistent model"):
             restore_character_reference.restore(self.path, commit=True)
-        self.assertEqual(definitions.read(self.path), before)
+        self.assertEqual(definition_fixtures.read(self.path), before)

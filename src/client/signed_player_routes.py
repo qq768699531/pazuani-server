@@ -287,7 +287,7 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "friend data unavailable"})
                 return RESPONDED
         elif self.path == service.EQUIP_DATA_PATH:
-            if not self.server.character_inventory_enabled or not self.server.character_catalog:
+            if not self.server.character_catalog:
                 self.error_reason = "character_inventory_not_configured"
                 self.respond(503, {"error": "character inventory unavailable"})
                 return RESPONDED

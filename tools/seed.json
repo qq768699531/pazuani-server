@@ -30657,7 +30657,7 @@
 ["/gacha/friend_draw_counts/1","integer","10"]
 ]},
 "gacha_config":{"columns":["id", "enabled", "title", "description", "max_inventory"],"rows":[
-[1,1,"ローカル無料テスト","所持済み初期キャラのコピー",2147483647]
+[1,1,"無料テスト","対象の武将から抽選",2147483647]
 ]},
 "home_menu_rules":{"columns":["path", "kind", "value"],"rows":[
 ["","object","null"],

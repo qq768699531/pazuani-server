@@ -3,7 +3,8 @@
 import shutil
 from unittest.mock import patch
 
-from game import character_definitions, character_inventory
+from tests import inventory_fixtures
+from game import character_definitions
 from resources import quest_map_assets
 from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 from tests.test_board_events import BoardEventCase
@@ -157,7 +158,7 @@ class QuestEntryContractTests(BoardEventCase):
 
     def test_borrowed_leader_and_visible_friend_use_the_same_account(self):
         ally = character_definitions.stock_character(self.catalog, 5, db=self.db)
-        character_inventory.grant(self.db, "8", ally)
+        inventory_fixtures.grant(self.db, "8", ally)
         self.act("equip", "8", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)

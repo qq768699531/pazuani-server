@@ -2,8 +2,9 @@
 import json
 from unittest.mock import patch
 
+from tests import mail_fixtures
 from admin import definitions as admin_definitions, player as admin_player
-from game import mail as mailbox, server_clock
+from game import server_clock
 from tests.test_board_events import BoardEventCase
 
 
@@ -69,7 +70,7 @@ class AwakeningRoute(BoardEventCase):
                 self.assertIn(self.catalog[29]["param"]["em_name"], preview["mail"]["body"])
                 self.assertFalse(preview["updateChara"])
                 self.assertEqual(preview["money"], 0)
-            mailbox.deliver(self.db, "7", "ordinary", "通常", "", "2026-01-01", False, money=7)
+            mail_fixtures.deliver(self.db, "7", "ordinary", "通常", "", "2026-01-01", False, money=7)
             self.assertEqual(self.act("mail_all_open")["money"], 7)
             self.assertEqual(self.act("mail_all_open")["money"], 0)
             self.assertEqual(self.money(), before + 7)

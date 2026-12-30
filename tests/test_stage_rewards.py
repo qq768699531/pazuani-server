@@ -1,13 +1,13 @@
 """Ordinary first-clear bonuses, using signed requests and an isolated schedule."""
 
-from database import activities, player
+from tests import player_fixtures
+from database import activities
 from game import wallet
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class StageRewards(SignedRequestCase):
-    placeholder_defaults = False
     start = dict(cam_mode=False, area_id=17)
     clear = dict(btlclr_json='{"area_id":17,"stage_clr_bonus":{"type":3,"icon_id":49,"num":99}}',
                  b_survival=0, b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0,
@@ -15,7 +15,7 @@ class StageRewards(SignedRequestCase):
 
     def setUp(self):
         super().setUp()
-        player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def configure(self, item):
         row = dict(stage_id=12, stage_name="Stage", adv_part_id=0, area_id=17, area_name="First",
@@ -62,7 +62,7 @@ class StageRewards(SignedRequestCase):
         self.configure(2)
         self.enter()
         with activities.transaction(self.db) as tx:
-            tx.grant_item("1", 2, "fixture", 2**31-1, 1)
+            player_fixtures.grant_item(tx, "1", 2, "fixture", 2**31-1, 1)
         before = wallet.balance(self.db, "1")
         self.post("request_battle_clr", **self.clear, expected=400)
         self.assertEqual(wallet.balance(self.db, "1"), before)

@@ -2,9 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+from tests import player_fixtures
 import database.activities
 import database.gacha
-from database import player
 from game import battles, gacha, server_clock, shop_limits, wallet
 from client import mobage_bank, mobage_billing
 from client.network_response import NETWORK_RESPONSE_ID
@@ -13,15 +13,14 @@ from tests.test_simulated_routes import SignedRequestCase, configure_ordinary_ar
 
 
 class ShopLiveTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         super().setUp()
-        player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def grant(self, item, count=1):
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", item, "fixture", count, 1)
+            player_fixtures.grant_item(tx, "1", item, "fixture", count, 1)
 
     def count(self, item):
         with database.activities.transaction(self.db) as tx:

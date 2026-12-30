@@ -1,11 +1,13 @@
 """Read the same weights as the draw, through the WebView HTTP handler."""
+
+from tools import initial_data
+from tests import fixtures
 import tempfile
 import unittest
 
-from database import activities, gacha as pools, player
+from database import activities, gacha as pools
 from admin import pools as pool_forms
 from web import account_handler
-from game import gacha
 from tests import test_news_route
 from tests.mysql_instance import test_db
 
@@ -17,13 +19,11 @@ class DrawPages(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.db = test_db(directory.name)
-        player.initialize_saves(self.db)
-        gacha.initialize(self.db)
         self.catalog = {key: dict(name=f"武将<{key}>", model_id=key, star_level=stars,
                                   param=dict(rarity_id=stars), awake_param={})
-                        for roster in (*gacha.GUIDE_POOLS.values(), gacha.SENGOKU_ROSTER,
-                                       gacha.STEPUP_ROSTER) for key, stars in roster.items()}
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+                        for roster in (*initial_data.GUIDE_POOLS.values(), initial_data.SENGOKU_ROSTER,
+                                       initial_data.STEPUP_ROSTER) for key, stars in roster.items()}
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
 
     def page(self, name):
         handler = self.handler(f"/~app03/HTML/{name}.php?signature=secret-value&user_id=123456789")

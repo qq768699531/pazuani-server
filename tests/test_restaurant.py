@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from unittest import mock
 
+from tests import definition_fixtures, inventory_fixtures, player_fixtures
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
-from game import character_inventory
 import database
 import database.definitions
 import database.inventory
@@ -24,7 +24,7 @@ class RestaurantVisitTests(SignedRequestCase):
     def test_first_visits_do_not_block_another_commanders_meal(self):
         users = ("1", "2")
         for user in users:
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
 
         def both(action, **fields):
             ready = Barrier(2, timeout=10)
@@ -56,7 +56,7 @@ class RestaurantTests(unittest.TestCase):
         self.starter = {"char_id": 1, "serial_no": 0, "lv": 1, "exp": 0, "awake_param": {},
                         "param": {"rarity_id": 0, "em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
         fixtures.publish_rarities(self.db, {1: self.starter})
-        character_inventory.initialize_starter_inventory(self.db, "a", self.starter)
+        inventory_fixtures.initialize_starter_inventory(self.db, "a", self.starter)
         self.catalog = {
             1: {"name": "角色一", "model_id": 7, "param": dict(em_hpmax=100, em_atmax=80, em_remax=40)},
             2: {"name": "角色二", "model_id": 8},
@@ -170,7 +170,7 @@ class RestaurantTests(unittest.TestCase):
         for rate in (-0.01, 1.01, "bad"):
             with self.subTest(rate=rate), self.assertRaises(StorageConflict):
                 self.set_fullness("a", rate)
-        self.assertTrue(database.player.delete_save(self.db, "a"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "a"))
         self.assertIsNone(self.state("a"))
 
     def seed_food(self, *, money=0, anitama=0, num=2):
@@ -178,7 +178,7 @@ class RestaurantTests(unittest.TestCase):
         fixtures.insert_wallet(self.db, "b", 999, 10)
         for user_id in ("a", "b"):
             for item_id in range(51, 55):
-                database.player.put_item(self.db, user_id, item_id, num, 0, "", "", 0, 0)
+                player_fixtures.put_item(self.db, user_id, item_id, num, 0, "", "", 0, 0)
 
     def resources(self, user_id="a"):
         with database.inventory.inventory_transaction(self.db) as transaction:
@@ -304,7 +304,7 @@ class RestaurantTests(unittest.TestCase):
     def test_first_team_leader_identity_and_bonus(self):
         self.seed_food()
         restaurant.details(self.db, "a", self.catalog)
-        character_inventory.grant(self.db, "a", dict(self.starter, serial_no=1))
+        inventory_fixtures.grant(self.db, "a", dict(self.starter, serial_no=1))
         restaurant.give(self.db, "a", 4)
         self.catalog[1]["param"] = dict(em_hpmax=500, em_atmax=300, em_remax=100)
         detail = restaurant.details(self.db, "a", self.catalog)
@@ -313,20 +313,20 @@ class RestaurantTests(unittest.TestCase):
         def team(table, serial):
             return {"tblId": table, "slotList": [{"id": 1, "sn": serial}]}
 
-        character_inventory.save_formation(self.db, "a", 1, [team(1, 1), team(0, 0)])
+        inventory_fixtures.save_formation(self.db, "a", 1, [team(1, 1), team(0, 0)])
         self.assertEqual(self.state("a")[0], 0.5)
-        character_inventory.save_formation(self.db, "a", None, [team(0, 1)])
+        inventory_fixtures.save_formation(self.db, "a", None, [team(0, 1)])
         self.assertEqual(self.state("a")[0], 0)
         before = self.resources()
         self.assertIsNone(restaurant.give(self.db, "a", 4))
         self.assertEqual(self.resources(), before)
         self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
-        character_inventory.save_formation(self.db, "a", None, [team(0, 0)])
+        inventory_fixtures.save_formation(self.db, "a", None, [team(0, 0)])
         self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
-        character_inventory.save_formation(self.db, "a", None, [team(0, 1)])
+        inventory_fixtures.save_formation(self.db, "a", None, [team(0, 1)])
         row = database.character.read_character_settings(self.db, "a", 1, 1)
         self.assertEqual(row[8:10], (1, 1))
-        character_inventory.save_formation(self.db, "a", None, [{"tblId": 0, "slotList": []}])
+        inventory_fixtures.save_formation(self.db, "a", None, [{"tblId": 0, "slotList": []}])
         before = self.resources()
         self.assertIsNone(restaurant.give(self.db, "a", 4))
         self.assertEqual(self.resources(), before)
@@ -459,7 +459,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual(result["manpuku_rate"], 0.8)
         self.assertEqual(self.resources()[0], (0, 1))
         with database.inventory.inventory_transaction(self.db, write=True) as transaction:
-            transaction.remove_wallet("a")
+            player_fixtures.remove_wallet(transaction, "a")
             transaction.commit()
         self.set_fullness("a", 0.8)
         result = restaurant.give(self.db, "a", 1)
@@ -523,7 +523,7 @@ class RestaurantTests(unittest.TestCase):
         rules = database.definitions.read_rules(self.db, "economy_rules")
         rules["restaurant"]["fullness_gains"][2] = 0.17
         rules["restaurant"]["fullness_gains"][3] = 0
-        database.definitions.save_rules(self.db, "economy_rules", rules)
+        definition_fixtures.save_rules(self.db, "economy_rules", rules)
         self.assertEqual(restaurant.give(self.db, "a", 2)["manpuku_rate"], 0.17)
         before = self.resources()
         with self.assertRaises(restaurant.InvalidMealRules):

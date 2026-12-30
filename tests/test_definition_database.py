@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import definition_fixtures, inventory_fixtures, mail_fixtures, player_fixtures
 from tests.fixtures import replace_catalog
 from database.core import StorageConflict, connect
 from tests.mysql_instance import seed_db, test_db
@@ -12,7 +13,6 @@ import database
 import database.core
 import database.gacha
 import database.mail
-import database.player
 from database import definitions as definition_database
 from game import gacha
 from game import mail
@@ -113,6 +113,34 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing game rules"):
             pool.verify()
 
+    def test_initial_data_is_atomic_and_respects_admin_changes(self):
+        from database import tables
+        from tools import initial_data
+
+        db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
+        with connect(db) as session, session:
+            for table in (tables.DrawRosters, tables.DrawPoolConfig, tables.ItemMaster,
+                          tables.CharaBoostRevision, tables.GiftRevision):
+                session.replace_all(table, [])
+        with mock.patch.object(initial_data, "seed_guide_pools", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                initial_data.initialize(db.mysql)
+        with connect(db) as session:
+            self.assertFalse(session.exists(tables.DrawRosters, kind="friend"))
+            self.assertFalse(session.exists(tables.ItemMaster, item_id=22))
+
+        initial_data.initialize(db.mysql)
+        with connect(db) as session, session:
+            self.assertTrue(session.get(tables.DrawPoolConfig, kind="friend").enabled)
+            self.assertTrue(session.exists(tables.CharaBoostRevision, id=1))
+            self.assertTrue(session.exists(tables.GiftRevision, id=1))
+            session.change(tables.ItemMaster, dict(name="Edited"), item_id=22)
+            session.remove(tables.DrawPoolConfig, kind="friend")
+        initial_data.initialize(db.mysql)
+        with connect(db) as session:
+            self.assertEqual(session.get(tables.ItemMaster, item_id=22).name, "Edited")
+            self.assertFalse(session.exists(tables.DrawPoolConfig, kind="friend"))
+
     def test_initialized_database_needs_no_seed_for_verification_or_game_reads(self):
         from tools import mysql_definitions
 
@@ -138,12 +166,12 @@ class DefinitionDatabaseTests(unittest.TestCase):
             path.mysql.verify()
             story = character_definitions.load_story_character(path)[32000]
             story["name"] = "Edited story character"
-            definition_database.save_story_character(path, story)
+            definition_fixtures.save_story_character(path, story)
             path.mysql.verify()
             self.assertEqual(character_definitions.load_story_character(path)[32000], story)
             self.assertNotIn(32000, character_definitions.load(path))
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
-                definition_database.save_story_character(path, {**story, "model_id": 2147483647})
+                definition_fixtures.save_story_character(path, {**story, "model_id": 2147483647})
             self.assertEqual(character_definitions.load_story_character(path)[32000], story)
 
     def test_tutorial_edits_survive_initialization_and_invalid_edits_do_not_apply(self):
@@ -153,16 +181,16 @@ class DefinitionDatabaseTests(unittest.TestCase):
             catalog = character_definitions.load(path)
             rows = definition_database.read_tutorials(path)
             rows[0]["character_id"] = 2
-            tutorial_catalog.save(path, rows, catalog)
+            definition_fixtures.save_tutorials(path, rows, catalog)
             path.mysql.verify()
             self.assertEqual(tutorial_catalog.load(path, catalog)[0]["character_id"], 2)
             rows[0]["character_id"] = 2147483647
             with self.assertRaises(ValueError):
-                tutorial_catalog.save(path, rows, catalog)
+                definition_fixtures.save_tutorials(path, rows, catalog)
             self.assertEqual(tutorial_catalog.load(path, catalog)[0]["character_id"], 2)
 
     def test_assignment_batch_rolls_back_on_invalid_character(self):
-        records, indexes = definition_database.read(seed_db())
+        records, indexes = definition_fixtures.read(seed_db())
         special = next(row for row in records[2] if row["kind"] == "special")
         effect = next(row for row in records[3] if row["kind"] == "special")
         records[2].append({**special, "id": 3, "effect_id": 3})
@@ -171,18 +199,18 @@ class DefinitionDatabaseTests(unittest.TestCase):
             path = test_db(directory)
             replace_catalog(path, records, indexes)
             with self.assertRaisesRegex(ValueError, "unknown character_id"):
-                definition_database.assign_specials(path, [(1, 3), (2147483647, 3)])
-            current, _ = definition_database.read(path)
+                definition_fixtures.assign_specials(path, [(1, 3), (2147483647, 3)])
+            current, _ = definition_fixtures.read(path)
             original_id = records[1][0]["skill_ids"]["em_spat"]
             other_id = records[1][1]["skill_ids"]["em_spat"]
             self.assertEqual(current[1][0]["skill_ids"]["em_spat"], original_id)
-            definition_database.assign_specials(path, [(1, 3)])
-            current, _ = definition_database.read(path)
+            definition_fixtures.assign_specials(path, [(1, 3)])
+            current, _ = definition_fixtures.read(path)
             self.assertEqual(current[1][0]["skill_ids"]["em_spat"], 3)
             self.assertEqual(current[1][1]["skill_ids"]["em_spat"], other_id)
 
     def test_local_loadout_generation_preserves_explicit_choices_and_is_idempotent(self):
-        records, indexes = definition_database.read(seed_db())
+        records, indexes = definition_fixtures.read(seed_db())
         parameters = {row["id"]: row for row in records[1]}
         parameters[1]["skill_ids"]["em_spat"] = 1
         parameters[1]["special_override"] = {"em_spattribute": 8, "em_spaticonid": 29}
@@ -206,11 +234,11 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             replace_catalog(path, records, indexes)
-            self.assertEqual(definition_database.assign_local_special_types(path), 1)
-            self.assertEqual(definition_database.assign_local_special_types(path), 0)
-            self.assertEqual(definition_database.assign_local_ordinary_skills(path), 1)
-            self.assertEqual(definition_database.assign_local_ordinary_skills(path), 0)
-            current, _ = definition_database.read(path)
+            self.assertEqual(definition_fixtures.assign_local_special_types(path), 1)
+            self.assertEqual(definition_fixtures.assign_local_special_types(path), 0)
+            self.assertEqual(definition_fixtures.assign_local_ordinary_skills(path), 1)
+            self.assertEqual(definition_fixtures.assign_local_ordinary_skills(path), 0)
+            current, _ = definition_fixtures.read(path)
             self.assertEqual(current[1][2]["skill_ids"], original_skills)
             catalog = character_definitions.load(path)
             self.assertEqual(catalog[1]["param"]["em_spat"]["em_geo"], 2)
@@ -233,10 +261,10 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             path.mysql.verify()
-            before, indexes = definition_database.read(path)
+            before, indexes = definition_fixtures.read(path)
             copy = test_db(Path(directory) / "copy")
             replace_catalog(copy, before, indexes)
-            after, _ = definition_database.read(copy)
+            after, _ = definition_fixtures.read(copy)
             self.assertEqual(before, after)
             with connect(path) as db:
                 for table in ("character_parameters", "skill_effects", "special_effects"):
@@ -255,19 +283,17 @@ class DefinitionDatabaseTests(unittest.TestCase):
     def test_player_mail_and_gacha_share_mysql_transactions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
-            database.player.initialize_saves(path)
-            gacha.initialize(path)
             fixtures.open_pool(path, "friend", [1])
-            database.player.create_save(path, "player", 1)
+            player_fixtures.create_save(path, "player", 1)
             catalog = character_definitions.load(path)
-            character_inventory.initialize_starter_inventory(
+            inventory_fixtures.initialize_starter_inventory(
                 path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
-            mail.deliver(path, "player", "gift", "subject", "body", "date", False, money=5)
+            mail_fixtures.deliver(path, "player", "gift", "subject", "body", "date", False, money=5)
             with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
                                    side_effect=StorageConflict("injected")):
                 with self.assertRaises(StorageConflict):
                     mail.open_mail(path, "player", "gift")
-            self.assertEqual(mail.count(path, "player")["notOpenNum"], 1)
+            self.assertEqual(mail_fixtures.count(path, "player")["notOpenNum"], 1)
             self.assertEqual(wallet.balance(path, "player"), {"money": 0, "anitama": 0})
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 5)
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 0)

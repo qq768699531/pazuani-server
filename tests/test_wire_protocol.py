@@ -9,6 +9,8 @@ import socket
 import tempfile
 import threading
 import unittest
+
+from tests import inventory_fixtures, mail_fixtures, player_fixtures
 from tests.mysql_instance import test_db
 from .isolated_server import endpoint
 from email.message import Message
@@ -21,10 +23,7 @@ from web import account_server
 from game import character_definitions
 from game import character_inventory
 from game import recovery
-from game import mail
 from client import service
-import database
-import database.player
 from . import fixtures
 from client import wire_protocol
 
@@ -286,14 +285,13 @@ class WireProtocolTest(unittest.TestCase):
         config = (b"example-cipher", b"example-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
-            database.player.initialize_saves(db)
-            database.player.create_save(db, "1", 7)
+            player_fixtures.create_save(db, "1", 7)
             catalog = character_definitions.load(db)
             catalog = {identifier: catalog[identifier] for identifier in (7, 9)}
             character = character_definitions.stock_character(catalog, 7, db=db)
-            character_inventory.initialize_starter_inventory(db, "1", character)
+            inventory_fixtures.initialize_starter_inventory(db, "1", character)
 
-            def request(payload, signature_override=None, inventory_enabled=True,
+            def request(payload, signature_override=None,
                         path=service.CHARACTER_COLLECTION_PATH):
                 plaintext = json.dumps(payload, separators=(",", ":"))
                 encoded = base64.b64encode(
@@ -308,8 +306,8 @@ class WireProtocolTest(unittest.TestCase):
                 handler.rfile = io.BytesIO(body)
                 handler.wfile = io.BytesIO()
                 handler.server = SimpleNamespace(
-                    db=db, original_config=config, character_inventory_enabled=inventory_enabled,
-                    character_catalog=catalog, character_placeholder_defaults=True)
+                    db=db, original_config=config,
+                    character_catalog=catalog)
                 handler.signed_protocol_available = mock.Mock(return_value=True)
                 handler.send_response = mock.Mock()
                 handler.send_header = mock.Mock()
@@ -338,8 +336,6 @@ class WireProtocolTest(unittest.TestCase):
                 400, {"error": "invalid request"})
             request({**claim, "user_id": "missing"}).respond.assert_called_once_with(
                 409, {"error": "save unavailable"})
-            request(claim, inventory_enabled=False).respond.assert_called_once_with(
-                503, {"error": "character inventory test not enabled"})
 
     def test_complete_diagnostics_keep_headers_and_body_separate_from_access_log(self):
         handler = object.__new__(account_handler.AccountHandler)
@@ -533,7 +529,7 @@ class WireProtocolTest(unittest.TestCase):
         from database import login_rewards
         from game import server_clock
         month = server_clock.utc_now().strftime("%Y-%m")
-        database.player.mark_tutorial_complete(db, claim["user_id"])
+        player_fixtures.mark_tutorial_complete(db, claim["user_id"])
         login_rewards.save(db, month, [dict(kind="money", amount=100)] * login_rewards.month_length(month), "")
         bonus = {**claim, "rmode": 0}
         first = request(service.LOGIN_BONUS_PATH, bonus)[1]
@@ -566,7 +562,7 @@ class WireProtocolTest(unittest.TestCase):
     def _check_mail_rewards(self, request, claim, db):
         mail_user = {**claim, "user_id": "mail-test"}
         fixtures.create_saves(db, [("mail-test", 123)])
-        self.assertTrue(mail.deliver(db, "mail-test", "reward", "subject", "body",
+        self.assertTrue(mail_fixtures.deliver(db, "mail-test", "reward", "subject", "body",
                                      "2026-01-01", False, money=5, anitama=2))
         reward = request(service.MAIL_OPEN_PATH, {**mail_user, "uid": "reward"})
         self.assertEqual((reward[0], reward[1]["money"], reward[1]["anitama"]), (200, 5, 2))
@@ -574,7 +570,7 @@ class WireProtocolTest(unittest.TestCase):
                                  {**mail_user, "uid": "reward"})[1]["money"], 0)
         self.assertEqual(request(service.MONEY_PATH, mail_user),
                          (200, {"money": 5, "anitama": 2}))
-        self.assertTrue(mail.deliver(db, "mail-test", "overflow", "", "", "", False,
+        self.assertTrue(mail_fixtures.deliver(db, "mail-test", "overflow", "", "", "", False,
                                      money=2 ** 31 - 1))
         status, skipped = request(service.MAIL_ALL_OPEN_PATH, mail_user)
         self.assertEqual((status, skipped["money"], skipped["anitama"]), (200, 0, 0))
@@ -582,7 +578,7 @@ class WireProtocolTest(unittest.TestCase):
                          (200, {"notOpenNum": 1}))
 
     def _check_story_gift_sale(self, request, claim, server):
-        database.player.mark_tutorial_complete(server.db, claim["user_id"])
+        player_fixtures.mark_tutorial_complete(server.db, claim["user_id"])
         present = {**claim, "adv_part_id": 101, "event_type": 101}
         gift = {
             "adv_part_id": 101, "event_type": 101, "id": 42, "evolveitem_id": 77,
@@ -661,10 +657,6 @@ class WireProtocolTest(unittest.TestCase):
             for address in (("not-an-ip", 3000), ("127.0.0.1", 0), ("127.0.0.1", 65536)):
                 with self.assertRaises(ValueError):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
-            with self.assertRaises(ValueError):
-                account_server.AccountServer(("127.0.0.1", 0), db, character_placeholder_defaults=True)
-            with self.assertRaises(ValueError):
-                account_server.AccountServer(("127.0.0.1", 0), db, character_inventory_enabled=True)
             with self.assertRaises(ValueError):
                 account_server.AccountServer(("127.0.0.1", 0), db, recovery_rules=recovery.Rules(3, 10, 2, 20))
             self.assertTrue(account_server.signed_protocol_address(("0.0.0.0", 8081)))
@@ -858,7 +850,7 @@ class WireProtocolTest(unittest.TestCase):
                                          {"Origin": "https://example.test"})[0], 403)
                 create = {**claim, "character_id": 123, "inviteCode": ""}
                 fixtures.create_saves(db, [("1", 123)])
-                self.assertEqual(request(service.CHARACTER_COUNT_PATH, claim), (200, {"num": 1}))
+                self.assertEqual(request(service.CHARACTER_COUNT_PATH, claim)[0], 503)
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH,
                                          {**claim, "user_id": "2"})[0], 409)
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH,
@@ -890,12 +882,15 @@ class WireProtocolTest(unittest.TestCase):
                 fixtures.create_saves(db, [("restaurant-test", 7)])
                 catalog = character_definitions.load(db)
                 starter = character_definitions.stock_character(catalog, 7, db=db)
-                character_inventory.initialize_starter_inventory(db, "restaurant-test", starter)
-                database.player.put_item(db, "restaurant-test", 52, 1, 0, "meal", "", 0, 0)
+                inventory_fixtures.initialize_starter_inventory(db, "restaurant-test", starter)
+                player_fixtures.put_item(db, "restaurant-test", 52, 1, 0, "meal", "", 0, 0)
                 visit = {**claim, "user_id": "restaurant-test"}
                 self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, visit)[0], 503)
                 with mock.patch.object(server, "character_catalog", catalog):
                     self._check_restaurant(request, visit)
+                    self.assertEqual(request(service.CHARACTER_COUNT_PATH, visit), (200, {"num": 1}))
+                    inventory_fixtures.grant(db, "restaurant-test", dict(starter, serial_no=1))
+                    self.assertEqual(request(service.CHARACTER_COUNT_PATH, visit), (200, {"num": 2}))
                 self._check_player_routes(request, claim)
                 self._check_mail_rewards(request, claim, db)
                 self._check_story_gift_sale(request, claim, server)

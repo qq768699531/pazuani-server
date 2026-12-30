@@ -1,5 +1,7 @@
 """Generate an isolated test catalog. No original server tuning or assignments are implied."""
 
+from tools import skill_presets
+from tools import definition_import
 from database import core
 from game import character_definitions
 from database import definitions
@@ -10,7 +12,7 @@ def simulate(index, stage):
     """Provisional values for base and three awakening grades."""
     if type(stage) is not int or stage not in range(4):
         raise ValueError("invalid awakening stage")
-    param = puzzle_rules.skill_preset(index)
+    param = skill_presets.skill_preset(index)
     rate = (1.1, 1.15, 1.2, 1.3)[stage]
     reduction = (0.9, 0.85, 0.8, 0.7)[stage]
     chance = (10, 15, 20, 30)[stage]
@@ -52,7 +54,7 @@ def _insert_simulated_skills(db, first, size):
             identifier = first + stage * size + index
             skill = dict(id=identifier, effect_id=identifier, name=name,
                          description=puzzle_rules.description(index))
-            definitions.insert_skill_with_effect(db, skill, dict(
+            definition_import.insert_skill_with_effect(db, skill, dict(
                 id=identifier, param=simulate(index, stage)))
 
 

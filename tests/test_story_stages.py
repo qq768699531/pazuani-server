@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
 import database.player
 from game import missions
@@ -18,7 +19,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
 
     def test_two_friends_can_preview_and_finish_the_same_story_together(self):
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
 
@@ -50,7 +51,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual([result["now_stamina"] for result in results], [20, 20])
 
     def test_story_clear_retry_does_not_reopen_the_run_or_replace_a_mission_report(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_set_adv_part_play_flag", adv_part_id=101, event_type=1)
         args = dict(area_id=101, cam_mode=True)
         seq = self.post("request_battleSeq", **args, help_user_id=-1)
@@ -85,7 +86,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual(len(ids), 75)
         self.assertEqual(self.stages(), [])
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         play = "request_set_adv_part_play_flag"
         self.post(play, adv_part_id=102, event_type=1, http=404)
         self.post(play, adv_part_id=101, event_type=2, http=404)
@@ -119,7 +120,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
 
     def test_story_playback_enters_free_replayable_battle(self):
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         args = dict(area_id=101, cam_mode=True)
         self.post("request_battleSeq", area_id=102, cam_mode=True, expected=400)
         preview = self.post("request_mypage_battle_start", **args)["area_param"]
@@ -152,7 +153,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
 
     def test_story_mission_report_does_not_replace_pending_training_counters(self):
         test_simulated_routes.configure_ordinary_area(self.db)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         training = self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0)
         self.post("request_battleSeq", area_id=101, cam_mode=True, help_user_id=0)
         self.post("request_battle_clr", btlclr_json='{"area_id":101}')
@@ -173,7 +174,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
                               requires=[] if part == 101 else [[101, 2]], completion=[[part, 2]])
         with patch.object(story_progress, "parts", return_value=rows):
             self.assertEqual(self.stages(), [])
-            database.player.mark_tutorial_complete(self.db, "1")
+            player_fixtures.mark_tutorial_complete(self.db, "1")
             self.assertEqual(self.stages(), [rows[101]["stage_info"]])
             def areas(stage):
                 return self.post("request_mypage_area", stage_id=stage, cam_mode=True)["area_array"]
@@ -191,7 +192,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
 
     def test_missing_story_preserves_independent_training(self):
         test_simulated_routes.configure_ordinary_area(self.db)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with patch.object(story_progress, "parts", return_value={}):
             self.assertEqual(self.stages(), [])
             ordinary = self.post("request_mypage_stage", cam_mode=False, adv_event_mode=False)
@@ -199,7 +200,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
 
     def test_locked_story_must_not_fall_through_to_training_with_same_id(self):
         test_simulated_routes.configure_ordinary_area(self.db)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         rows = {83: dict(stage_info=dict(stage_id=1), area_info=dict(area_id=1),
                          requires=[[21, 2]], completion=[])}
         with patch.object(story_progress, "parts", return_value=rows):

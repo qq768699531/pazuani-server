@@ -2,6 +2,7 @@ import copy
 import tempfile
 import unittest
 
+from tests import definition_fixtures
 from tests.fixtures import replace_catalog
 from tests.mysql_instance import seed_db, test_db
 from game import character_detail
@@ -24,7 +25,7 @@ class SkillDefinitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             replace_catalog(path, ([], [], self.skills, self.effects, [], [], {}), self.indexes)
-            catalog = skill_definitions.load(path)
+            catalog = definition_fixtures.load_skills(path)
         special = catalog[self.special_id]["param"]
         skill = catalog[self.skill_id]["param"]
         character_detail._parameters(special, character_detail.SPECIAL_STRINGS,

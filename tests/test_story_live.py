@@ -2,8 +2,8 @@
 
 import json
 
+from tests import player_fixtures
 import database.activities
-import database.player
 from game import story_gifts, tutorial_catalog
 from tests import fixtures, test_character_definitions, test_simulated_routes
 
@@ -13,12 +13,11 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
         super().setUp()
         self.tutorial_definitions = tutorial_catalog.parse(
             test_character_definitions.tutorial_rows(), self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def test_acquisition_hint_checks_actual_ownership_and_unlocked_schedule(self):
         self.publish_home_story()
         hint = "request_adv_part_chara_get"
-        self.placeholder_defaults = False
         both = dict(chara_id_list="[73,41,41]")
         self.assertEqual(self.post(hint, **both), dict(
             isAdvPartGet=True, stageNameList=["chapter"],
@@ -51,7 +50,7 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
         for _ in range(2):
             self.post(play, adv_part_id=83, event_type=3)
             self.assertEqual(self.post(home)["advPartIdList"], [])
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.assertEqual(self.post(home, "2")["advPartIdList"], [83])
 
     def test_gift_preload_and_receipt_show_the_current_friend_balance(self):
@@ -136,5 +135,5 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
         second = self.post(lookup, adv_part_id=102, area_id=-1, session_id=session)
         self.assertEqual(second["start_event_id"], 102)
         self.post(lookup, adv_part_id=103, area_id=-1, http=404)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post(lookup, "2", adv_part_id=102, area_id=-1, http=404)

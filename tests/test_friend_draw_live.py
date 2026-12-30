@@ -8,12 +8,12 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests import inventory_fixtures, player_fixtures
 import database.activities
 from admin import pools as pool_forms
 import database.gacha
-import database.player
 from web import account_server
-from game import character_definitions, character_inventory, gacha
+from game import character_definitions, character_inventory
 from host import launcher
 from tests import fixtures
 from tests.isolated_server import run as run_isolated
@@ -22,15 +22,14 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class GuideBootstrapTests(unittest.TestCase):
-    def test_real_launcher_only_seeds_first_install(self):
+    def test_launcher_preserves_initialized_pools(self):
         runtime = Path(self.enterContext(tempfile.TemporaryDirectory()))
         db = test_db(runtime)
+        fixtures.seed_guide_pools(db, character_definitions.load(db), startup=True)
         with (mock.patch.object(launcher.logging, "basicConfig"),
               mock.patch.object(logging.getLogger(), "addHandler"),
-              mock.patch.object(account_server.AccountServer, "serve_forever"),
-              mock.patch.object(gacha, "seed_guide_pools", wraps=gacha.seed_guide_pools) as seed):
+              mock.patch.object(account_server.AccountServer, "serve_forever")):
             run_isolated(runtime, port=0)
-            seed.assert_called_once()
             entries = database.gacha.pools_for(db, "friend")
             self.assertEqual([r["id"] for r in entries["entries"]], [1, 5, 9, 13, 17])
             settings = database.gacha.configs(db)
@@ -41,18 +40,16 @@ class GuideBootstrapTests(unittest.TestCase):
             before = database.gacha.pools_for(db, "black")
             configs = database.gacha.configs(db)
             run_isolated(runtime, port=0)
-            seed.assert_called_once()
             self.assertEqual(database.gacha.pools_for(db, "friend"), empty)
             self.assertEqual(database.gacha.pools_for(db, "black"), before)
             self.assertEqual(database.gacha.configs(db), configs)
 
 
 class FriendDrawLiveTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         super().setUp()
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def draw(self, count=1, **params):
         return self.post("request_friend_gacha", gacha_id=1, use_item=0, app_time=-1, num=count, **params)
@@ -105,7 +102,7 @@ class FriendDrawLiveTests(SignedRequestCase):
         fixtures.open_pool(self.db, "friend", [73])
         for serial in range(149):
             unit = character_definitions.stock_character(self.catalog, 73, serial, db=self.db)
-            character_inventory.grant(self.db, "1", unit)
+            inventory_fixtures.grant(self.db, "1", unit)
         page = self.panel()
         self.assertEqual((page["numExec"], page["lunch"]), (0, True))
         self.draw(http=409)
@@ -114,21 +111,18 @@ class FriendDrawLiveTests(SignedRequestCase):
 
 
 class GuideDrawLiveTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
         self.config = (b"local-cipher", b"local-signature", 63000)
         self.catalog = character_definitions.load(self.db)
-        self.fresh = gacha.initialize(self.db)
 
     def test_starter_pools_keep_black_batch_and_daily_friend_draws_independent(self):
-        database.player.initialize_saves(self.db)
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 22, "黒の巻物", 10, 65)
+            player_fixtures.grant_item(tx, "1", 22, "黒の巻物", 10, 65)
             tx.put("1", "friend", 100)
 
         def check_friend(balance, free):
@@ -169,10 +163,9 @@ class GuideDrawLiveTests(SignedRequestCase):
         settings = database.gacha.configs(self.db)
         self.assertFalse(any("模擬決済" in row.description or "演習" in row.title
                              for row in settings.values()))
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         entries = database.gacha.pools_for(self.db, "friend")
         self.assertEqual(entries["entries"], [dict(id=i, weight=1) for i in (1, 5, 9, 13, 17)])
-        self.assertTrue(self.fresh)
         self.assertEqual([self.catalog[i]["name"] for i in (13, 17, 16, 20)],
                          ["茶々", "風魔忍者", "救世済民・顕如", "五代目風魔小太郎"])
         self.assertTrue(database.gacha.configs(self.db)["friend"].enabled)
@@ -180,12 +173,10 @@ class GuideDrawLiveTests(SignedRequestCase):
                          [4, 8, 12, 16, 20])
         self.assertTrue(database.gacha.configs(self.db)["black"].enabled)
         empty = database.gacha.save_pools(self.db, "friend", [], entries["revision"], set())
-        self.assertFalse(gacha.initialize(self.db))
-        gacha.seed_guide_pools(self.db, self.catalog)
+        fixtures.seed_guide_pools(self.db, self.catalog)
         self.assertEqual(database.gacha.pools_for(self.db, "friend"), empty)
         database.gacha.delete_pool(self.db, "friend")
-        self.assertFalse(gacha.initialize(self.db))
-        gacha.seed_guide_pools(self.db, self.catalog)
+        fixtures.seed_guide_pools(self.db, self.catalog)
         self.assertNotIn("friend", database.gacha.configs(self.db))
 
     def test_fresh_guide_draws_and_capture_are_playable_without_operator_edits(self):
@@ -195,12 +186,12 @@ class GuideDrawLiveTests(SignedRequestCase):
                                 (156, 136, "伊達政宗"), (163, 143, "織田信長")):
             row = self.catalog[key]
             self.assertEqual((row["collection_no"], row["name"], row["star_level"]), (book, name, 5))
-        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         with database.activities.transaction(self.db) as tx:
             for key in (22, 3):
-                tx.grant_item("1", key, "券", 1, 65)
+                player_fixtures.grant_item(tx, "1", key, "券", 1, 65)
         self.assertTrue(self.post("request_gacha_param2")["friend"]["lunch"])
         self.post("request_friend_gacha", gacha_id=1, use_item=0, num=1, app_time=-1)
         self.post("request_friend_gacha", gacha_id=3, use_item=1, num=1, app_time=-1)
@@ -235,14 +226,13 @@ class GuideDrawLiveTests(SignedRequestCase):
 
     def test_black_scroll_manual_pool_uses_verified_six_star_forms(self):
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         available = (4, 8, 12, 16, 20)
         self.assertTrue(all(self.catalog[i]["star_level"] == 6 for i in available))
         fixtures.open_pool(self.db, "black", available)
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 22, "黒の巻物", 1, 65)
-        self.assertFalse(gacha.initialize(self.db))
-        gacha.seed_guide_pools(self.db, self.catalog)
+            player_fixtures.grant_item(tx, "1", 22, "黒の巻物", 1, 65)
+        fixtures.seed_guide_pools(self.db, self.catalog)
         self.assertEqual(self.post("request_gacha_param2")["black"]["numExec"], 1)
         unit, = self.post("request_campaign_gacha", gacha_id=24)["chara_array"]
         self.assertIn(unit["char_id"], available)
@@ -250,10 +240,9 @@ class GuideDrawLiveTests(SignedRequestCase):
 
     def test_real_support_credit_can_complete_one_draw_and_recruit_levels_starter(self):
         # Ordinary battles reserve the guaranteed raid ticket at useStamina.
-        database.player.initialize_saves(self.db)
         for i, key in enumerate((1, 5), 1):
             character_inventory.acquire_starter(self.db, str(i), i-1, key, self.catalog)
-            database.player.mark_tutorial_complete(self.db, str(i))
+            player_fixtures.mark_tutorial_complete(self.db, str(i))
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         fixtures.open_pool(self.db, "friend", [1])

@@ -3,6 +3,7 @@ from pathlib import Path
 import csv
 import unittest
 
+from tools.audit_client_routes import REQUEST_PATHS
 from client import service, signed_dispatch, simulated_catalog
 
 
@@ -13,9 +14,9 @@ class InterfaceIndex(unittest.TestCase):
                   "/~app03/v63000/request_stock_add.php"}
         self.assertEqual(closed, {f"/~app03/v63000/{action}.php" for action in simulated_catalog.INACTIVE})
         self.assertEqual(signed_dispatch.OPEN_PATHS, service.IMPLEMENTED_POST_PATHS - closed)
-        self.assertEqual(service.REQUEST_PATHS, get | service.IMPLEMENTED_POST_PATHS)
+        self.assertEqual(REQUEST_PATHS, get | service.IMPLEMENTED_POST_PATHS)
         self.assertEqual(set(service.SIGNED_OWNERS), service.IMPLEMENTED_POST_PATHS)
-        self.assertEqual((len(service.REQUEST_PATHS), len(signed_dispatch.OPEN_PATHS)), (189, 185))
+        self.assertEqual((len(REQUEST_PATHS), len(signed_dispatch.OPEN_PATHS)), (189, 185))
 
     def test_client_requests_match_dispatch_and_access_policy(self):
         # 独立的客户端清单能发现服务端同时漏掉路由和处理器的情况。
@@ -24,7 +25,7 @@ class InterfaceIndex(unittest.TestCase):
             rows = list(csv.DictReader(stream))
         paths = {"/~app03/v63000/" + row["endpoint"]: row["method"] for row in rows}
         self.assertEqual(len(paths), len(rows))
-        self.assertEqual(paths.keys(), service.REQUEST_PATHS)
+        self.assertEqual(paths.keys(), REQUEST_PATHS)
         for path, method in paths.items():
             self.assertEqual(method, "POST" if path in service.IMPLEMENTED_POST_PATHS else "GET", path)
 

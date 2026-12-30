@@ -4,8 +4,8 @@ import json
 import tempfile
 from unittest.mock import patch
 
+from tests import player_fixtures
 from database.campaigns import ordinary
-import database.player
 from game import character_definitions, character_inventory, server_clock
 from tests.fixtures import publish_campaign
 from tests.mysql_instance import test_db
@@ -16,13 +16,11 @@ class NormalCampaignTests(SignedRequestCase):
     def setUp(self):
         # Keep all seed definitions, including rarities, exactly as shipped.
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
-        database.player.initialize_saves(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
-        self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "7", 0, 1, self.catalog)
         character_inventory.acquire_starter(self.db, "2", 1, 5, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "7")
+        player_fixtures.mark_tutorial_complete(self.db, "7")
 
     def request(self, action, **fields):
         return self.post("request_" + action, "7", **fields)

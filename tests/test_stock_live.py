@@ -3,8 +3,8 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-import database.player
-from game import character_definitions, character_inventory
+from tests import inventory_fixtures, player_fixtures
+from game import character_definitions
 from client.network_response import NETWORK_RESPONSE_ID
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -18,11 +18,10 @@ class StockLiveTests(SignedRequestCase):
 
     def setUp(self):
         super().setUp()
-        self.placeholder_defaults = False
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         unit = character_definitions.stock_character(self.catalog, 73, db=self.db)
         unit["param"].update(em_money=81, anitama=2, anitama_awake=5)
-        character_inventory.grant(self.db, "1", unit)
+        inventory_fixtures.grant(self.db, "1", unit)
 
     def test_stored_unit_is_still_owned_and_can_be_sold_only_once_after_return(self):
         self.post(self.send, chara_list=self.rows)
@@ -60,7 +59,7 @@ class StockLiveTests(SignedRequestCase):
         selected = json.dumps([dict(chara_id=73, serial_no=0, uid=stored["uid"])])
         unit = character_definitions.stock_character(self.catalog, 89, db=self.db)
         for index in range(99):
-            character_inventory.grant(self.db, "1", dict(unit, serial_no=index))
+            inventory_fixtures.grant(self.db, "1", dict(unit, serial_no=index))
         self.assertEqual(self.post("request_num_stock_chara")["num"], 100)
         self.post(self.take, chara_list=selected, expected=400)
         self.assertEqual(len(self.post(self.room)["stockCharaList"]), 1)

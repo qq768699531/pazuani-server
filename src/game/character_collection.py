@@ -42,11 +42,6 @@ def has_description(row):
     return row["param"].get("has_description") is True and isinstance(text, str) and bool(text.strip())
 
 
-def from_stock(stock, catalog=None, *, acquired=()):
-    owned = {character["char_id"] for character in stock}
-    return from_ids(owned, acquired, catalog)
-
-
 def from_ids(owned, acquired, catalog):
     if catalog is None:
         raise LookupError("character catalog unavailable")

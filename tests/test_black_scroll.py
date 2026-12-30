@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 
+from tests import player_fixtures
 import database.activities
 import database.gacha
 from game import tutorial_catalog
@@ -11,7 +12,6 @@ from tests import fixtures, test_character_definitions, test_simulated_routes
 class BlackScrollTests(test_simulated_routes.SignedRequestCase):
     def setUp(self):
         super().setUp()
-        self.placeholder_defaults = False
 
     def test_only_one_parallel_draw_can_spend_the_actual_tutorial_reward(self):
         self.tutorial_definitions = tutorial_catalog.parse(
@@ -108,8 +108,8 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
 
     def grant_scrolls(self, count):
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 22, "黒の巻物", count, 65)
-            tx.grant_item("1", 16, "other", 10, 59)
+            player_fixtures.grant_item(tx, "1", 22, "黒の巻物", count, 65)
+            player_fixtures.grant_item(tx, "1", 16, "other", 10, 59)
 
     def test_page_keeps_configured_black_and_gold_balances_separate(self):
         self.grant_scrolls(1)

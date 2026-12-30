@@ -3,16 +3,15 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from tests import inventory_fixtures, player_fixtures
 import database.activities
 import database.character
-import database.player
-from game import character_inventory, missions, wallet
+from game import missions, wallet
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class AccountAndInventoryTests(SignedRequestCase):
-    placeholder_defaults = False
 
     def test_social_reads_and_recorded_invites_do_not_create_friends(self):
         code = self.post("request_invite_code", "guest")["user_id"]
@@ -46,7 +45,7 @@ class AccountAndInventoryTests(SignedRequestCase):
     def test_ticket_draw_applies_current_settings_to_each_new_card_once(self):
         fixtures.open_pool(self.db, "sengoku", [41])
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 24, "戦国絵巻", 2, 1)
+            player_fixtures.grant_item(tx, "1", 24, "戦国絵巻", 2, 1)
         self.catalog[41]["param"].update(em_money=120, anitama=3, anitama_awake=5)
         self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
         before = wallet.balance(self.db, "1")
@@ -74,7 +73,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         key = hero["id"]
         self.catalog[key] = hero
         unit = character_definitions.stock_character(definitions, key, db=self.db)
-        character_inventory.grant(self.db, "1", unit)
+        inventory_fixtures.grant(self.db, "1", unit)
         target = dict(em_id=key, serial_no=0)
         options = self.post("request_chara_costume_list", **target, awake=0)
         self.assertEqual(options["modelIdList"], [5378, 305378])
@@ -97,12 +96,12 @@ class AccountAndInventoryTests(SignedRequestCase):
             for serial in (0, 1):
                 unit = character_definitions.stock_character(seed, key, serial, db=self.db)
                 unit["awake_param"]["lv"] = level - 1 + serial
-                character_inventory.grant(self.db, "1", unit)
+                inventory_fixtures.grant(self.db, "1", unit)
             options = self.post("request_chara_costume_list", em_id=key, serial_no=1, awake=level)
             self.assertEqual(options["modelIdList"], [key - 1])
         for key in (9303, 9304):
             self.catalog[key] = seed[key]
-            character_inventory.grant(self.db, "1", character_definitions.stock_character(seed, key, db=self.db))
+            inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(seed, key, db=self.db))
             options = self.post("request_chara_costume_list", em_id=key, serial_no=0, awake=0)
             self.assertEqual(options["modelIdList"], [key - 1, 309303])
         self.give_costume_tickets()
@@ -148,7 +147,7 @@ class AccountAndInventoryTests(SignedRequestCase):
             main.update(grace_num=2, grace=[])
             tx.synthesis_update_character("1", 41, 0, main)
         for sn in (1, 2):
-            character_inventory.grant(self.db, "1", dict(main, serial_no=sn, isGraceSynthesis=True,
+            inventory_fixtures.grant(self.db, "1", dict(main, serial_no=sn, isGraceSynthesis=True,
                                       grace=[{"em_grace_id": sn}]))
         target = dict(chara_id=unit["char_id"], chara_serial_no=0)
         pair = dict(fox_chara_id1=41, fox_chara_serial_no1=1, fox_chara_id2=41, fox_chara_serial_no2=2)

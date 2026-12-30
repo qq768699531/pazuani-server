@@ -3,7 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from game import character_definitions, character_inventory, grace
+from tests import inventory_fixtures
+from game import character_definitions, grace
 from tests.test_board_events import BoardEventCase
 
 
@@ -75,7 +76,7 @@ class EventLineupTests(BoardEventCase):
     def test_sugoroku_reentry_uses_the_current_team_before_but_not_after_bp_debit(self):
         unit = character_definitions.stock_character(self.catalog, 5, db=self.db)
         unit.update(grace_num=1, grace=[grace.ability(1, 10, kind="xp")])
-        character_inventory.grant(self.db, "7", unit)
+        inventory_fixtures.grant(self.db, "7", unit)
         before = self.bp()
         original = self.start("sugoroku")["m_battle_sequence"]["return_key"]
         self.act("equip", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
@@ -96,7 +97,7 @@ class EventLineupTests(BoardEventCase):
 
     def test_tough_enemy_can_be_reselected_after_an_unpaid_formation_change(self):
         unit = character_definitions.stock_character(self.catalog, 5, db=self.db)
-        character_inventory.grant(self.db, "7", unit)
+        inventory_fixtures.grant(self.db, "7", unit)
         args = dict(em_tough_enemy_id=1, em_difficulty=0, area_id=63001,
                     attack_rate=1.0, cam_mode=True, help_user_id=-1)
         first = self.act("tough_enemy_event_start", **args)["m_battle_sequence"]["return_key"]

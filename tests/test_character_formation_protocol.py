@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+from tests import inventory_fixtures
 from tests.mysql_instance import test_db
 from game import character_definitions
 from client import character_formation_protocol as protocol
@@ -15,8 +16,8 @@ class FormationProtocolTests(unittest.TestCase):
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7)])
         unit = character_definitions.stock_character(character_definitions.load(self.db), 7, 2, db=self.db)
-        inventory.grant(self.db, "a", unit)
-        inventory.save_formation(
+        inventory_fixtures.grant(self.db, "a", unit)
+        inventory_fixtures.save_formation(
             self.db, "a", 0, [{"tblId": 0, "slotList": [{"id": 7, "sn": 2}]}]
         )
 
@@ -33,21 +34,21 @@ class FormationProtocolTests(unittest.TestCase):
             {"tblId": 0, "slotList": [{"id": 7, "sn": 2}, None]},
             {"tblId": 3, "slotList": [None]},
         ])
-        self.assertTrue(inventory.save_formation(self.db, "a", selected, tables))
+        self.assertTrue(inventory_fixtures.save_formation(self.db, "a", selected, tables))
         equip = inventory.equip_data(self.db, "a")["equipData"]
         self.assertEqual(equip["equip_tbl_id"], 0)
         self.assertEqual(equip["tbl_list"][0]["charaList"][1]["char_id"], -1)
         self.assertEqual(equip["tbl_list"][1]["tbl_id"], 3)
         self.assertEqual([slot["char_id"] for slot in equip["tbl_list"][1]["charaList"]], [-1] * 5)
         selected, tables = protocol.decode({"equip_tbl_id": 3})
-        inventory.save_formation(self.db, "a", selected, tables)
+        inventory_fixtures.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["equip_tbl_id"], 3)
 
     def test_missing_selection_requires_initialized_profile(self):
         self.assertEqual(protocol.decode({}), (None, []))
         with self.assertRaises(LookupError):
-            inventory.save_formation(self.db, "b", *protocol.decode({}))
-        self.assertIsNone(inventory.save_formation(self.db, "missing", *protocol.decode({})))
+            inventory_fixtures.save_formation(self.db, "b", *protocol.decode({}))
+        self.assertIsNone(inventory_fixtures.save_formation(self.db, "missing", *protocol.decode({})))
 
     def test_rejects_malformed_and_ambiguous_fields(self):
         for payload in (
@@ -68,7 +69,7 @@ class FormationProtocolTests(unittest.TestCase):
             "equip_tbl_id": 1, "tbl_id1_id0": 9, "tbl_id1_sn0": 1,
         })
         with self.assertRaises(LookupError):
-            inventory.save_formation(self.db, "a", selected, tables)
+            inventory_fixtures.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
 
 

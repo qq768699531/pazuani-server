@@ -3,8 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 
-import database.definitions
-import database.player
+from tests import definition_fixtures, player_fixtures
 from game import character_definitions
 from game import tutorial_catalog
 from tests import test_character_definitions, test_simulated_routes
@@ -16,11 +15,9 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.db = test_db(tmp.name)
-        database.player.initialize_saves(self.db)
         self.config = (b"test-cipher", b"test-signature", 63000)
         self.catalog = character_definitions.load(self.db)
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
-        self.placeholder_defaults = False
 
     def test_resume_at_first_battle_and_gift_for_each_starter(self):
         for selection, starter in enumerate((1, 5, 9)):
@@ -99,7 +96,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual(self.post("request_new_tutorial", cam_mode=False)["chara_id"], 0)
 
     def test_enemy_levels_and_preview_are_independent_of_the_friend_level(self):
-        database.definitions.save_rules(self.db, "character_initial_values",
+        definition_fixtures.save_rules(self.db, "character_initial_values",
                                         dict(initial_level=2, initial_experience=100))
         battle = self.post("request_new_tutorial", cam_mode=False)
         self.assertEqual(battle["friendChara"]["lv"], 2)
@@ -171,7 +168,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
                 self.assertEqual(board, [[colors[int(v)] for v in row] for row in before_light_enemy])
 
     def test_replay_after_clear_can_load_the_battle_with_no_new_save(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         before = self.post("request_stock")
         preview = self.post("request_tutorial_init_chara_id", select_chara_no=2)
         self.assertEqual(preview["stockCharaList"][0]["char_id"], 89)
@@ -237,10 +234,10 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual((retried["now_stamina"], retried["clr_num"]), (20, 1))
         self.post("request_adv_part_data", adv_part_id=6, area_id=-1, session_id="resume")
         self.post("request_set_adv_part_play_flag", adv_part_id=6, event_type=2, session_id="resume")
-        database.player.put_item(self.db, "1", 22, 2**31 - 1, 22, "黒の巻物", "", 1, 65)
+        player_fixtures.put_item(self.db, "1", 22, 2**31 - 1, 22, "黒の巻物", "", 1, 65)
         self.post("request_tutorial_clear", http=409)
         self.assertEqual(self.post("request_tutorial_progress")["progress"], 8)
-        database.player.set_item_quantity(self.db, "1", 22, 2)
+        player_fixtures.set_item_quantity(self.db, "1", 22, 2)
         self.post("request_tutorial_clear")
         scroll, = self.post("request_user_item")["user_items"]
         self.assertEqual((scroll["item_id"], scroll["num"]), (22, 3))

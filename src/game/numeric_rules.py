@@ -46,9 +46,5 @@ def load_economy_rewards(path):
     return _load("economy_rules", path, rules._validate_economy_rewards)
 
 
-def load_boss_combat(path):
-    return _load("boss_combat_rules", path, rules._validate_boss_combat)
-
-
 def load_home_menu(path):
     return _load("home_menu_rules", path, rules._validate_home_menu)

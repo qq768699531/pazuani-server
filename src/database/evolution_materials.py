@@ -11,8 +11,3 @@ BY_NAME = {
     for group, attribute in enumerate(("炎", "嵐", "氷", "魔", "聖"))
     for index, (suffix, icon) in enumerate(_KINDS, 1)
 }
-
-
-def initial_rows():
-    return [(key, category, icon, price, orbs, name, description)
-            for name, (key, icon, category, price, orbs, description) in BY_NAME.items()]

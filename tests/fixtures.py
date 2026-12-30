@@ -1,14 +1,20 @@
 """共享测试数据准备。"""
 
+from tests import player_fixtures
+from tools import definition_import, skill_presets
 from game import character_definitions
 from game import puzzle_rules
 from database import definitions as definition_database
 from admin.definitions import _available_skill, _missing_skills, _published_catalog, _skill_revision
 import database
 import database.core
-import database.definitions
 import database.inventory
-import database.player
+
+
+def seed_guide_pools(db, catalog, *, startup=False):
+    from tools import initial_data
+    with database.core._write_transaction(db) as connection:
+        initial_data.seed_guide_pools(connection, catalog, startup=startup)
 
 
 def open_pool(path, kind, keys):
@@ -23,9 +29,8 @@ def open_pool(path, kind, keys):
 
 
 def create_saves(path, saves):
-    database.player.initialize_saves(path)
     for user_id, character_id in saves:
-        database.player.create_save(path, user_id, character_id)
+        player_fixtures.create_save(path, user_id, character_id)
 
 
 def insert_wallet(path, user_id, money, anitama):
@@ -63,10 +68,10 @@ def add_skill_presets(path, expected):
                 identifier += 1
             skill = {"id": identifier, "kind": "skill", "effect_id": identifier,
                      "name": puzzle_rules.SKILL_NAMES[index], "description": puzzle_rules.description(index)}
-            effect = {"id": identifier, "kind": "skill", "param": puzzle_rules.skill_preset(index)}
+            effect = {"id": identifier, "kind": "skill", "param": skill_presets.skill_preset(index)}
             skills.append(skill)
             effects.append(effect)
-            definition_database.insert_skill_with_effect(db, skill, effect)
+            definition_import.insert_skill_with_effect(db, skill, effect)
             identifier += 1
         catalog = character_definitions.parse(*records, indexes=indexes)
         return _published_catalog(db, catalog)
@@ -101,7 +106,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
         records[3].append(effect)
         records[2].append(copied)
         catalog = character_definitions.parse(*records, indexes=indexes)
-        definition_database.insert_skill_with_effect(db, copied, effect)
+        definition_import.insert_skill_with_effect(db, copied, effect)
         return _published_catalog(db, catalog)
 
 

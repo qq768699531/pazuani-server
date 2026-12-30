@@ -1,3 +1,4 @@
+from tests import definition_fixtures, inventory_fixtures
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from fractions import Fraction
@@ -68,9 +69,9 @@ class Fc2Tests(unittest.TestCase):
         # Give the importer a real discrepancy to preview and then repair.
         with connect(self.db) as db, db:
             db.execute("UPDATE character_parameters SET cost=1 WHERE id=164")
-        before = definitions.read(self.db)
+        before = definition_fixtures.read(self.db)
         preview = restore_fc2.restore(self.db)
-        self.assertEqual(before, definitions.read(self.db))
+        self.assertEqual(before, definition_fixtures.read(self.db))
         self.assertIn(164, preview)
         self.assertEqual(preview, restore_fc2.restore(self.db, commit=True))
         self.assertEqual(restore_fc2.restore(self.db), [])
@@ -121,9 +122,9 @@ class Fc2Tests(unittest.TestCase):
         self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
         with connect(self.db) as db, db:
             original = db.execute("SELECT id,model_id,collection_no FROM characters JOIN character_models USING(id) ORDER BY id").fetchall()
-        before = definitions.read(self.db)
+        before = definition_fixtures.read(self.db)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), sorted(matches))
-        self.assertEqual(definitions.read(self.db), before)
+        self.assertEqual(definition_fixtures.read(self.db), before)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True, commit=True), sorted(matches))
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), [])
         with connect(self.db) as db:
@@ -171,11 +172,11 @@ class Fc2Tests(unittest.TestCase):
     def test_unnumbered_growth_conflict_identifies_model_and_rolls_back(self):
         from unittest.mock import patch
         source = [(10000, dict(name="第一名"), []), (10001, dict(name="第二名", hp=500, maxHp=100), [])]
-        before = definitions.read(self.db)
+        before = definition_fixtures.read(self.db)
         with patch.object(CharacterSources, "portrait_evidence", return_value=source):
             with self.assertRaisesRegex(ValueError, "model 10001"):
                 restore_fc2.restore(self.db, portraits_only=True, commit=True)
-        self.assertEqual(definitions.read(self.db), before)
+        self.assertEqual(definition_fixtures.read(self.db), before)
 
     def test_book_numbers_and_all_reported_slots_survive_import(self):
         rows = research_data.fc2
@@ -318,10 +319,10 @@ class Fc2Tests(unittest.TestCase):
             db.execute("UPDATE characters SET collection_no=740 WHERE id=797")
             db.execute("UPDATE characters SET collection_no=732 WHERE id=789")
             db.execute("UPDATE characters SET name='Edited' WHERE collection_no=740")
-        before = definitions.read(self.db)
+        before = definition_fixtures.read(self.db)
         with self.assertRaisesRegex(ValueError, "collection No.740"):
             restore_fc2.restore(self.db, commit=True)
-        self.assertEqual(before, definitions.read(self.db))
+        self.assertEqual(before, definition_fixtures.read(self.db))
         self.assertEqual(list(restore_fc2.slots(dict(number=2, skills=["A", "B [+25]", "C", "D [+20]"]))),
                          [(0, "A"), (1, "B"), (2, "C"), (3, "D")])
 
@@ -336,7 +337,7 @@ class Fc2Tests(unittest.TestCase):
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         for key in (3, 788, 790):
-            character_inventory.grant(paths, "new", character_definitions.stock_character(catalog, key, db=seed_db()))
+            inventory_fixtures.grant(paths, "new", character_definitions.stock_character(catalog, key, db=seed_db()))
         with self.assertRaisesRegex(ValueError, "invalid awakening material"):
             character_synthesis.synthesize(paths, "new", (3, 0), [(788, 0)], "awake", catalog=catalog)
         result = character_synthesis.synthesize(paths, "new", (3, 0), [(790, 0)], "awake", catalog=catalog)
@@ -372,7 +373,7 @@ class Fc2Tests(unittest.TestCase):
             if sn == 1:
                 unit["lv"] = unit["param"]["em_maxlv"]
             unit["awake_param"]["lv"] = level
-            character_inventory.grant(paths, "new", unit)
+            inventory_fixtures.grant(paths, "new", unit)
         self.assertEqual(game_views.handle(paths, "new", "evo_chara", {}, catalog, True),
                          {"em_id_array": [{"em_id": 3}]})
         for key, name, icon, count in ((1005, "炎の魂", 10, 2), (1006, "炎の印籠", 11, 2),

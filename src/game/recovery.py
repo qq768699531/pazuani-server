@@ -1,15 +1,7 @@
 """自建本地士气、斗志计时规则；不代表原版服务器。"""
 
-import database.recovery
 from game import server_clock
 from game.domain.recovery import MAX_INT, RecoveryConflict, Rules, settle, validate_request
-
-
-def update(db, user_id, rules, *, resource=None, amount=0, now=None):
-    """教程完成后读取或消耗本地资源；不作为客户端直接授权的扣款接口。"""
-    validate_request(rules, resource, amount)
-    with database.recovery.recovery_transaction(db) as transaction:
-        return update_in_transaction(transaction, user_id, rules, resource=resource, amount=amount, now=now)
 
 
 def initialize_in_transaction(transaction, user_id, rules, stamina, bp, *, now=None):

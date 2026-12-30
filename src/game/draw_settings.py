@@ -2,10 +2,10 @@
 
 from database import tables
 from database.activities import Activities
-from database.core import _write_transaction, revision
+from database.core import revision
 from database.gacha import (
-    SHARED_PANEL_KINDS, close_shared_pools, config as draw_config, boss_configuration, boss_cost, boss_offer,
-    draw_cost, read_configs, replace_entries, roster_kind, set_boss_offer, set_daily_free,
+    SHARED_PANEL_KINDS, close_shared_pools, config as draw_config, boss_configuration, boss_cost,
+    draw_cost, read_configs, set_boss_offer, set_daily_free,
 )
 from game import server_clock
 
@@ -97,34 +97,3 @@ def update(db, changes, expected, kind, eligible):
     result = read(db, kind, eligible)
     result["closed"] = list(conflicts)
     return result
-
-
-def seed_rosters(path, rosters, *, open_tabs=None):
-    with _write_transaction(path) as connection:
-        configs = read_configs(connection)
-        available = {roster_kind(kind) for kind in configs}
-        published = {roster_kind(kind) for kind, settings in configs.items() if settings.enabled}
-        for kind, roster in rosters.items():
-            if kind not in available or kind in published:
-                continue
-            if connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind=kind).fetchone()[0] != 0:
-                continue
-            if connection.fetch(
-                   tables.DrawMembers, tables.DrawMembers.char_id, tables.DrawMembers.weight,
-                   order_by=(tables.DrawMembers.sequence_no,), kind=kind).fetchone():
-                continue
-            if kind == "boss" and boss_offer(connection) != (None, None):
-                continue
-            replace_entries(connection, kind, ((char, 1) for char in roster), 0)
-            if open_tabs:
-                for tab, (title, description) in open_tabs.items():
-                    if tab not in configs or roster_kind(tab) != kind:
-                        continue
-                    settings = configs[tab]
-                    if settings.starts_at is not None or settings.ends_at is not None:
-                        continue
-                    changes = dict(title=title, description=description, enabled=True)
-                    if tab == "boss":
-                        changes.update(price=120, stock=0)
-                    current = read(connection, tab)
-                    update(connection, changes, current["revision"], tab, None)

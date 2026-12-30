@@ -3,7 +3,8 @@
 from collections import deque
 from unittest.mock import patch
 
-from game import puzzle_rules, server_clock
+from tools import skill_presets
+from game import server_clock
 from resources import quest_map_assets
 from tests import test_board_events
 
@@ -42,13 +43,13 @@ class QuestCampaign(test_board_events.BoardEventCase):
 
     def test_base_encounters_and_active_party_abilities(self):
         self.assertEqual(self.act("quest")["quest_player"]["encount_adjust_rate"], 100)
-        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(112)):
+        with patch.dict(self.catalog[1]["param"], em_cnat=skill_presets.skill_preset(112)):
             self.assertEqual(self.act("quest")["quest_player"]["encount_adjust_rate"], 90)
         self.quest_step(36, 100, 13)
         self.first_guard()
         self.clear(62004)
         self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.85)
-        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(113)):
+        with patch.dict(self.catalog[1]["param"], em_cnat=skill_presets.skill_preset(113)):
             self.assertEqual(self.act("quest")["quest_player"]["auto_recover_rate"], 10)
             self.quest_step(36, 100)
             self.assertEqual(self.act("quest")["quest_player"]["hp_rate"], 0.95)
@@ -57,12 +58,12 @@ class QuestCampaign(test_board_events.BoardEventCase):
 
     def test_charge_uses_active_walk_bonus_and_requires_matching_quote(self):
         bp = self.bp()
-        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(108)):
+        with patch.dict(self.catalog[1]["param"], em_cnat=skill_presets.skill_preset(108)):
             quote = self.act("quest_charge", quest_id=1)
             self.assertEqual((quote["base_step"], quote["bonus_step"]), (5, 1))
         self.act("use_bp_quest", expected=2502)
         self.assertEqual(self.bp(), bp)
-        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(108)):
+        with patch.dict(self.catalog[1]["param"], em_cnat=skill_presets.skill_preset(108)):
             self.act("quest_charge", quest_id=1)
             self.act("use_bp_quest")
             self.act("use_bp_quest", expected=2502)

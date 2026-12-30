@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 
 from sqlalchemy import case, func, select, update
-from sqlalchemy.dialects.mysql import insert
 
 from . import card_queries, structured_values, tables
 from .commander import CommanderTransaction
@@ -142,17 +141,6 @@ class Activities(Friends, CommanderTransaction):
     def lookup(self, user, receipt, mode):
         return self._connection.execute(select(Order.sale, Order.quantity, Order.sub).where(
             Order.user_id == user, Order.receipt == receipt, Order.mode == mode, ~_marked("bank.canceled."))).fetchone()
-
-    def grant_item(self, user, kind, name, count, icon):
-        conn = self._connection
-        held = conn.execute(select(Item.num, Item.use_item_id).where(
-            Item.user_id == user, Item.item_id == kind).with_for_update()).fetchone()
-        if held and (held[1] != kind or held[0] + count > 2147483647):
-            raise LookupError("incompatible item or quantity")
-        grant = insert(Item.__table__).values(user_id=user, item_id=kind, num=count, use_item_id=kind,
-                                              name=name, txt=name, ctgry_id=1, icon_id=icon)
-        if not conn.execute(grant.on_duplicate_key_update(num=Item.num + grant.inserted.num)).rowcount:
-            raise LookupError("incompatible item or quantity")
 
     def party_members(self, user):
         return self._connection.execute(card_queries.members(user)).fetchall()

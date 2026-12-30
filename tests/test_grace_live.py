@@ -1,6 +1,8 @@
 """StockChara / INetReqGrace* round trips using the signed v63000 routes."""
 import copy
 import json
+
+from tests import inventory_fixtures
 from client.network_response import NETWORK_RESPONSE_ID
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +11,7 @@ from unittest.mock import patch
 
 import database.activities
 import database.character
-from game import character_definitions, character_inventory
+from game import character_definitions
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -35,7 +37,7 @@ class GraceTests(SignedRequestCase):
         unit = character_definitions.stock_character(self.catalog, char, sn, db=self.db)
         unit.update(grace_num=1, grace=[ability(i)])
         unit.update(flags)
-        character_inventory.grant(self.db, "1", unit)
+        inventory_fixtures.grant(self.db, "1", unit)
         return char, sn
 
     def synth(self, ids, left=(-1, -1), right=(-1, -1), **args):
@@ -120,7 +122,7 @@ class GraceTests(SignedRequestCase):
             target.update(grace_num=0, grace=[])
             tx.synthesis_update_character("1", 1, 0, target)
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
-        character_inventory.grant(self.db, "1", duplicate)
+        inventory_fixtures.grant(self.db, "1", duplicate)
         self.assertTrue(self.stock()[1, 1]["isGraceSynthesis"])
         payload = dict(char_id=1, serial_no=0, material=[dict(char_id=1, serial_no=1)])
         result = self.post("request_grace_synth", synth_json=json.dumps(payload))
@@ -187,7 +189,7 @@ class GraceTests(SignedRequestCase):
     def test_equipped_drop_abilities_follow_the_selected_serial_instead_of_the_species(self):
         from game import grace, puzzle_rules
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
-        character_inventory.grant(self.db, "1", duplicate)
+        inventory_fixtures.grant(self.db, "1", duplicate)
         options = [grace.ability(3, 10, kind=k) for k in ("recruit", "training")]
         with database.activities.transaction(self.db) as tx:
             grace.offer(tx, "1", 1, 0, options)
@@ -216,7 +218,7 @@ class GraceTests(SignedRequestCase):
     def test_two_targets_competing_for_reversed_foxes_get_one_complete_result(self):
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
         duplicate.update(grace_num=2, grace=[])
-        character_inventory.grant(self.db, "1", duplicate)
+        inventory_fixtures.grant(self.db, "1", duplicate)
         foxes = [self.fox(3), self.fox(4, 4040)]
         ready = Barrier(2, timeout=10)
 
@@ -258,9 +260,9 @@ class GraceTests(SignedRequestCase):
 
     def test_fox_cannot_be_powerup_material_or_target_even_without_a_grace(self):
         plain = character_definitions.stock_character(self.catalog, 4039, 0, db=self.db)
-        character_inventory.grant(self.db, "1", plain)
+        inventory_fixtures.grant(self.db, "1", plain)
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
-        character_inventory.grant(self.db, "1", duplicate)
+        inventory_fixtures.grant(self.db, "1", duplicate)
         before = self.stock()
         source = dict(char_id=4039, serial_no=0)
         other = dict(char_id=1, serial_no=1)
@@ -284,20 +286,19 @@ class GraceTests(SignedRequestCase):
         from game import gacha
         from tests import fixtures
         plain = character_definitions.stock_character(self.catalog, 4039, 0, db=self.db)
-        character_inventory.grant(self.db, "1", plain)
+        inventory_fixtures.grant(self.db, "1", plain)
         self.post("request_user_stock_chara_setting_update", em_id=4039, auto_sell=False, auto_awake=True)
-        gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [4039])
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 100)
-        draw, = gacha.draw(self.db, "1", 1, "fox", catalog=self.catalog, random_pool=True)
+        draw, = gacha.draw(self.db, "1", 1, "fox", catalog=self.catalog)
         self.assertFalse(draw["auto_sell_awake_ret"])
         self.assertEqual(set(self.stock()), {(1, 0), (4039, 0), (4039, 1)})
 
     def test_unchanged_target_or_unloaded_fox_does_not_count_as_a_hoju_synthesis(self):
         self.slots(1, 2)
         card = character_definitions.stock_character(self.catalog, 4039, 0, db=self.db)
-        character_inventory.grant(self.db, "1", card)
+        inventory_fixtures.grant(self.db, "1", card)
         self.assertEqual(self.stock()[4039, 0]["grace"], [])
         self.synth([1, 2], (4039, 0), expected=400)
         self.synth([1, 2], expected=400)

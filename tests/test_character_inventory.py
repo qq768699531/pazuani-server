@@ -4,6 +4,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+from tests import inventory_fixtures
 from tests.fixtures import trace_sql
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
@@ -11,7 +12,7 @@ from game import character_inventory as inventory
 import database
 import database.character
 from game import character_collection
-from client import tutorial_fixture
+from tests import tutorial_fixture
 from . import fixtures
 
 
@@ -41,7 +42,7 @@ class FormationValidationTests(unittest.TestCase):
         before = copy.deepcopy(character)
         with mock.patch.object(database.character, "character_inventory_transaction") as context:
             with self.assertRaisesRegex(ValueError, "invalid character instance"):
-                inventory.grant(mock.sentinel.db, "private-user", character)
+                inventory_fixtures.grant(mock.sentinel.db, "private-user", character)
             context.assert_not_called()
         with self.assertRaises(inventory.FormationUnavailable) as caught:
             formation_equipment(character)
@@ -138,11 +139,11 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertEqual(inventory.display_model(unit), 5265)
         self.assertTrue(catalog[5103]["resource_only"])
         unit["awake_param"]["lv"] = 30
-        inventory.grant(self.db, "a", unit)
+        inventory_fixtures.grant(self.db, "a", unit)
         second = copy.deepcopy(unit)
         second["serial_no"] = 1
         second["awake_param"]["lv"] = 31
-        inventory.grant(self.db, "a", second)
+        inventory_fixtures.grant(self.db, "a", second)
         units = inventory.stock(self.db, "a", catalog)
         self.assertEqual([inventory.display_model(row) for row in units], [5265, 305265])
         self.assertEqual(catalog[9303]["costume_model_id"], 309304)
@@ -151,38 +152,38 @@ class CharacterInventoryTests(unittest.TestCase):
 
     def test_inventory_preserves_instances_and_isolates_users(self):
         first, second = self.character(), self.character(serial_no=2)
-        self.assertTrue(inventory.grant(self.db, "a", first))
-        inventory.grant(self.db, "a", second)
-        inventory.grant(self.db, "b", self.character(9))
+        self.assertTrue(inventory_fixtures.grant(self.db, "a", first))
+        inventory_fixtures.grant(self.db, "a", second)
+        inventory_fixtures.grant(self.db, "b", self.character(9))
         self.assertEqual(inventory.stock(self.db, "a"), [first, second])
         self.assertEqual(inventory.count(self.db, "a"), 2)
         self.assertEqual(inventory.count(self.db, "b"), 1)
         self.assertIsNone(inventory.stock(self.db, "missing"))
         self.assertIsNone(inventory.count(self.db, "missing"))
-        self.assertIsNone(inventory.grant(self.db, "missing", first))
+        self.assertIsNone(inventory_fixtures.grant(self.db, "missing", first))
         with self.assertRaises(StorageConflict):
-            inventory.grant(self.db, "a", first)
+            inventory_fixtures.grant(self.db, "a", first)
 
     def test_collection_uses_distinct_owned_character_parameters(self):
         first = self.character(7, 1)
-        inventory.grant(self.db, "a", first)
-        inventory.grant(self.db, "a", self.character(7, 2))
-        inventory.grant(self.db, "a", self.character(9, 1))
-        inventory.grant(self.db, "b", self.character(10, 1))
+        inventory_fixtures.grant(self.db, "a", first)
+        inventory_fixtures.grant(self.db, "a", self.character(7, 2))
+        inventory_fixtures.grant(self.db, "a", self.character(9, 1))
+        inventory_fixtures.grant(self.db, "b", self.character(10, 1))
         catalog = {key: {"param": self.character(key)["param"], "collection_no": key}
                    for key in (7, 9)}
-        result = character_collection.from_stock(inventory.stock(self.db, "a"), catalog)
+        result = inventory_fixtures.from_stock(inventory.stock(self.db, "a"), catalog)
         self.assertEqual([entry["collection_no"] for entry in result], [7, 9])
         self.assertEqual(result[0]["param"], first["param"])
         self.assertTrue(all(entry["got_flag"] and entry["find_flag"]
                             for entry in result))
-        entries = character_collection.from_stock([], catalog)
+        entries = inventory_fixtures.from_stock([], catalog)
         self.assertEqual(entries, [])
 
     def test_collection_keeps_model_and_character_ids_separate(self):
         stock = [{"char_id": 7, "param": {"em_id": 7, "model_id": 1}}]
         catalog = {7: {"param": stock[0]["param"], "collection_no": 5}}
-        result = character_collection.from_stock(stock, catalog)
+        result = inventory_fixtures.from_stock(stock, catalog)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["param"]["em_id"], 7)
         self.assertTrue(result[0]["got_flag"])
@@ -194,9 +195,9 @@ class CharacterInventoryTests(unittest.TestCase):
                        "collection_no": 8}}
         stock = [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]
         with self.assertRaises(LookupError):
-            character_collection.from_stock(stock, catalog)
+            inventory_fixtures.from_stock(stock, catalog)
         catalog[7] = {"param": stock[0]["param"], "collection_no": 7}
-        entries = character_collection.from_stock(stock, catalog, acquired={9})
+        entries = inventory_fixtures.from_stock(stock, catalog, acquired={9})
         self.assertEqual([entry["param"]["em_id"] for entry in entries], [7, 9])
         self.assertEqual(entries[1]["param"]["em_name"], "Named")
         self.assertEqual(entries[1]["param"]["rarity_id"], 3)
@@ -212,8 +213,8 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertFalse(character_collection.is_public(8, catalog[8]))
 
     def test_serial_and_discovery_survive_consumption_without_startup_backfill(self):
-        inventory.grant(self.db, "a", self.character(7, 8))
-        inventory.grant(self.db, "a", self.character(7, 2))
+        inventory_fixtures.grant(self.db, "a", self.character(7, 8))
+        inventory_fixtures.grant(self.db, "a", self.character(7, 2))
         with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
             tx.synthesis_delete_character("a", 7, 8)
             tx.synthesis_delete_character("a", 7, 2)
@@ -227,10 +228,10 @@ class CharacterInventoryTests(unittest.TestCase):
         stock = [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]
         catalog = {7: {"param": stock[0]["param"], "collection_no": 7},
                    9: {"param": {"em_id": 9, "model_id": 4}, "collection_no": 8}}
-        entries = character_collection.from_stock(stock, catalog, acquired={9})
+        entries = inventory_fixtures.from_stock(stock, catalog, acquired={9})
         self.assertTrue(all(entry["find_flag"] for entry in entries))
         self.assertFalse(entries[1]["got_flag"])
-        normal = character_collection.from_stock(stock, catalog)
+        normal = inventory_fixtures.from_stock(stock, catalog)
         self.assertTrue(normal[0]["got_flag"])
         self.assertEqual(len(normal), 1)
         self.assertEqual(len(stock), 1)
@@ -239,7 +240,7 @@ class CharacterInventoryTests(unittest.TestCase):
         starter = self.character(1, 0)
         with ThreadPoolExecutor(max_workers=4) as executor:
             results = list(executor.map(
-                lambda _: inventory.initialize_starter_inventory(self.db, "a", starter), range(8)))
+                lambda _: inventory_fixtures.initialize_starter_inventory(self.db, "a", starter), range(8)))
         self.assertEqual(results, [True] * 8)
         self.assertEqual(inventory.count(self.db, "a"), 1)
         slots = inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"]
@@ -251,26 +252,26 @@ class CharacterInventoryTests(unittest.TestCase):
             for name in ("em_spat", "em_cnat", "em_cnat2"):
                 self.assertIsInstance(slot["param"][name], dict)
             self.assertIsInstance(slot["awake_param"], dict)
-        inventory.grant(self.db, "a", self.character(7, 1))
-        inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1})])
-        self.assertTrue(inventory.initialize_starter_inventory(self.db, "a", starter))
+        inventory_fixtures.grant(self.db, "a", self.character(7, 1))
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1})])
+        self.assertTrue(inventory_fixtures.initialize_starter_inventory(self.db, "a", starter))
         self.assertEqual(inventory.count(self.db, "a"), 2)
         self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"][0],
                          self.character(7, 1))
-        self.assertIsNone(inventory.initialize_starter_inventory(self.db, "missing", starter))
+        self.assertIsNone(inventory_fixtures.initialize_starter_inventory(self.db, "missing", starter))
         with self.assertRaises(ValueError):
-            inventory.initialize_starter_inventory(self.db, "b", self.character(2, 0))
-        inventory.grant(self.db, "b", self.character(9, 1))
+            inventory_fixtures.initialize_starter_inventory(self.db, "b", self.character(2, 0))
+        inventory_fixtures.grant(self.db, "b", self.character(9, 1))
         with self.assertRaises(LookupError):
-            inventory.initialize_starter_inventory(self.db, "b", starter)
+            inventory_fixtures.initialize_starter_inventory(self.db, "b", starter)
         self.assertEqual(inventory.count(self.db, "b"), 1)
 
     def test_formation_round_trip_and_partial_update(self):
         first, second = self.character(), self.character(serial_no=2)
-        inventory.grant(self.db, "a", first)
-        inventory.grant(self.db, "a", second)
+        inventory_fixtures.grant(self.db, "a", first)
+        inventory_fixtures.grant(self.db, "a", second)
         one, two = {"id": 7, "sn": 1}, {"id": 7, "sn": 2}
-        inventory.save_formation(self.db, "a", 0, [
+        inventory_fixtures.save_formation(self.db, "a", 0, [
             self.table(0, one, None, two), self.table(1, two),
         ])
         equip = inventory.equip_data(self.db, "a")["equipData"]
@@ -279,8 +280,8 @@ class CharacterInventoryTests(unittest.TestCase):
                           for table in equip["tbl_list"]], [[7, -1, 7, -1, -1], [7, -1, -1, -1, -1]])
         self.assertEqual(equip["tbl_list"][0]["charaList"][0], first)
         self.assertEqual(equip["tbl_list"][0]["charaList"][2], second)
-        inventory.save_formation(self.db, "a", 0, [self.table(0, two)])
-        inventory.save_formation(self.db, "a", 1, [])
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, two)])
+        inventory_fixtures.save_formation(self.db, "a", 1, [])
         equip = inventory.equip_data(self.db, "a")["equipData"]
         self.assertEqual(equip["equip_tbl_id"], 1)
         self.assertEqual([table["charaList"][0] for table in equip["tbl_list"]], [second, second])
@@ -290,33 +291,33 @@ class CharacterInventoryTests(unittest.TestCase):
             inventory.equip_data(self.db, "b")
 
     def test_invalid_or_unowned_data_never_changes_formation(self):
-        inventory.grant(self.db, "a", self.character())
-        inventory.grant(self.db, "b", self.character(8))
+        inventory_fixtures.grant(self.db, "a", self.character())
+        inventory_fixtures.grant(self.db, "b", self.character(8))
         one = {"id": 7, "sn": 1}
-        inventory.save_formation(self.db, "a", 0, [self.table(0, one)])
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, one)])
         before = inventory.equip_data(self.db, "a")
         with self.assertRaises(LookupError):
-            inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 8, "sn": 1})])
+            inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, {"id": 8, "sn": 1})])
         with self.assertRaises(LookupError):
-            inventory.save_formation(self.db, "a", 5, [self.table(0, None)])
+            inventory_fixtures.save_formation(self.db, "a", 5, [self.table(0, None)])
         for selected, tables in (
             (True, [self.table(0, one)]), (0, [self.table(0, one, one)]),
             (0, [self.table(0, {"id": True, "sn": 1})]),
             (0, [self.table(0, one), self.table(0, one)]),
         ):
             with self.subTest(tables=tables), self.assertRaises(ValueError):
-                inventory.save_formation(self.db, "a", selected, tables)
+                inventory_fixtures.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
-        self.assertIsNone(inventory.save_formation(self.db, "missing", 0, [self.table(0, one)]))
+        self.assertIsNone(inventory_fixtures.save_formation(self.db, "missing", 0, [self.table(0, one)]))
 
     def test_repeated_slots_share_reads_but_never_mutations(self):
         slots = []
         for serial in range(1, 6):
-            inventory.grant(self.db, "a", self.character(7, serial))
+            inventory_fixtures.grant(self.db, "a", self.character(7, serial))
             slots.append({"id": 7, "sn": serial})
         for size, width in ((1, 1), (1, 5), (3, 5)):
             tables = [self.table(n, *slots[:width]) for n in range(size)]
-            inventory.save_formation(self.db, "a", 0, tables)
+            inventory_fixtures.save_formation(self.db, "a", 0, tables)
             with database.character.character_inventory_transaction(self.db) as tx:
                 queries = []
                 with trace_sql(tx.definition_connection(), queries):
@@ -328,8 +329,8 @@ class CharacterInventoryTests(unittest.TestCase):
                     self.assertEqual(rows[5][4]["param"]["model_id"], 7)
 
     def test_missing_formation_character_is_not_reported_as_empty_slot(self):
-        inventory.grant(self.db, "a", self.character())
-        inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
+        inventory_fixtures.grant(self.db, "a", self.character())
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
         with connect(self.db) as connection, connection:
             connection.execute("DELETE FROM character_instances WHERE user_id = %s AND char_id = %s",
                                ("a", 7))
@@ -344,9 +345,9 @@ class CharacterInventoryTests(unittest.TestCase):
     def test_home_party_preserves_empty_positions_without_loading_model_zero(self):
         character = self.character()
         character["param"]["em_attribute"] = 2
-        inventory.grant(self.db, "a", character)
-        inventory.save_formation(self.db, "a", 0, [self.table(0, None, {"id": 7, "sn": 1})])
-        self.assertEqual(inventory.home_party(self.db, "a"), [
+        inventory_fixtures.grant(self.db, "a", character)
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, None, {"id": 7, "sn": 1})])
+        self.assertEqual(inventory_fixtures.home_party(self.db, "a"), [
             {"iImageNo": -1, "iAttribute": 0}, {"iImageNo": 7, "iAttribute": 2},
             *[{"iImageNo": -1, "iAttribute": 0} for _ in range(3)],
         ])
@@ -358,13 +359,13 @@ class CharacterInventoryTests(unittest.TestCase):
             dict(self.character(), exp=-1), dict(self.character(), extra=float("nan")),
         ):
             with self.subTest(character=character), self.assertRaises(ValueError):
-                inventory.grant(self.db, "a", character)
+                inventory_fixtures.grant(self.db, "a", character)
         self.assertEqual(inventory.count(self.db, "a"), 0)
 
     def test_failed_write_rolls_back_all_tables(self):
-        inventory.grant(self.db, "a", self.character())
+        inventory_fixtures.grant(self.db, "a", self.character())
         one = {"id": 7, "sn": 1}
-        inventory.save_formation(self.db, "a", 0, [self.table(0, one), self.table(1, one)])
+        inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, one), self.table(1, one)])
         before = inventory.equip_data(self.db, "a")
         replace = database.character.CharacterInventoryTransaction.replace_formation
 
@@ -375,13 +376,13 @@ class CharacterInventoryTests(unittest.TestCase):
 
         with mock.patch.object(database.character.CharacterInventoryTransaction, "replace_formation", fail_second):
             with self.assertRaises(StorageConflict):
-                inventory.save_formation(self.db, "a", 0, [self.table(0, None), self.table(1, None)])
+                inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, None), self.table(1, None)])
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
 
     def test_concurrent_duplicate_grant_has_one_winner(self):
         def attempt(_):
             try:
-                return inventory.grant(self.db, "a", self.character())
+                return inventory_fixtures.grant(self.db, "a", self.character())
             except StorageConflict:
                 return False
 

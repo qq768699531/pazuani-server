@@ -72,8 +72,14 @@ assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.mo
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
                                  {"game", "database", "admin", "host", "resources", "web", "client", "server.py", "tools"})
-                self.assertFalse(any(Path(name).name in {"seed.json", "mysql_definitions.py", "init.bat"}
-                                     for name in package.namelist()))
+                self.assertEqual({name for name in package.namelist() if name.startswith("tools/")}, {
+                    "tools/directus_avatars.py", "tools/directus_characters.py",
+                    "tools/render_avatars.py", "tools/pazuani-avatar-sync.service",
+                })
+                self.assertFalse(any(Path(name).name in {
+                    "seed.json", "mysql_definitions.py", "initial_data.py", "init.bat",
+                    "copy_preview_assets.py", "tutorial_fixture.py", "skill_presets.py", "definition_import.py",
+                } for name in package.namelist()))
                 for entry in ("game/requirements.txt",
                               "client/service.py", "client/wire_protocol.py", "resources/resource_catalog.py",
                               "web/account_handler.py", "web/news/index.html", "host/__main__.py",

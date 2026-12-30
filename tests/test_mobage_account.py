@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
+from tests import player_fixtures
 import database.core
 import database.player
 from tests.mysql_instance import test_db
@@ -13,13 +14,11 @@ class MobageAccountTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        database.player.initialize_saves(self.db)
 
     def test_login_persists_binding_and_name_without_creating_save(self):
         first = sdk.login(self.db, "device", "Player")
         self.assertEqual(sdk.profile(self.db, "device", first["session_id"]), first)
         self.assertFalse(database.player.save_exists(self.db, first["user_id"]))
-        database.player.initialize_saves(self.db)
         second = sdk.login(self.db, "device", "Changed")
         self.assertEqual(second["user_id"], first["user_id"])
         self.assertEqual(second["nickname"], "Player")
@@ -32,7 +31,7 @@ class MobageAccountTests(unittest.TestCase):
         self.assertEqual(sdk.login(self.db, "device", "New")["user_id"], first["user_id"])
 
     def test_explicit_test_account_preserves_save_and_separates_sessions(self):
-        database.player.create_save(self.db, "100000000", 20)
+        player_fixtures.create_save(self.db, "100000000", 20)
         a = sdk.login(self.db, "a", "Alice", "100000000")
         b = sdk.login(self.db, "b", "Bob", "100000000")
         self.assertEqual(b["nickname"], "Alice")
@@ -46,11 +45,10 @@ class MobageAccountTests(unittest.TestCase):
         self.assertEqual(database.player.tutorial_character(self.db, "100000000"), 20)
 
     def test_generated_id_skips_saved_and_bound_accounts(self):
-        database.player.create_save(self.db, "100000008", 20)
-        database.player.create_save(self.db, "999-helper", 20)
+        player_fixtures.create_save(self.db, "100000008", 20)
+        player_fixtures.create_save(self.db, "999-helper", 20)
         self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "100000009")
         sdk.login(self.db, "other", "Other", "100000040")
-        database.player.initialize_saves(self.db)
         self.assertEqual(sdk.login(self.db, "device", "Player")["user_id"], "100000041")
         self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "100000009")
 
@@ -68,7 +66,6 @@ class MobageAccountTests(unittest.TestCase):
             connection.execute("DELETE FROM account_display_names")
             connection.execute("DELETE FROM mobage_accounts")
             connection.commit()
-        database.player.initialize_saves(self.db)
         self.assertEqual(sdk.login(self.db, "second", "Player")["user_id"], "100000001")
 
     def test_exhausted_range_does_not_wrap(self):

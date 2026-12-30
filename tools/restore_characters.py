@@ -1,4 +1,6 @@
 """Apply researched records to matching v8 definitions regardless of ownership."""
+from tools import skill_presets
+from tools import definition_import
 import argparse
 from copy import deepcopy
 from collections import Counter
@@ -50,7 +52,7 @@ def skill_effect(skill):
     if (skill["name"] == "戦術の達人" and "leaderBonus" not in skill
             and type(level) is int and 1 <= level <= 5):
         skill = dict(skill, leaderBonus=(10, 15, 20, 25, 30)[level - 1])  # FC2 能力一覧
-    values = puzzle_rules.encode_generated_rates(skill_ratios(skill))
+    values = skill_presets.encode_generated_rates(skill_ratios(skill))
     if not values["em_cnattypeid"]:
         index, _ = skill_research.lookup(skill_name(skill))
         if index is not None:
@@ -187,7 +189,7 @@ def correct_generated_rates(db, records, entries):
     prior = {(skill_name(s), skill_text(s)): prior_leader_fit(s) for s in entries if "leaderBonus" in s}
     for index in (0, 1, 3, 4, 5, 6):
         key = (puzzle_rules.SKILL_NAMES[index], puzzle_rules.description(index))
-        originals[key] = puzzle_rules.preset_ratios(index)
+        originals[key] = skill_presets.preset_ratios(index)
     effects = {row["id"]: row["param"] for row in records[3]}
     changed = []
     for record in records[2]:
@@ -198,7 +200,7 @@ def correct_generated_rates(db, records, entries):
         actual = effects[record["effect_id"]]
         if actual != original and (key not in prior or actual != prior[key]):
             continue
-        values = puzzle_rules.encode_generated_rates(original)
+        values = skill_presets.encode_generated_rates(original)
         if values != original:
             _write_effect(db, record["effect_id"], values)
             changed.append(record["name"])
@@ -206,7 +208,7 @@ def correct_generated_rates(db, records, entries):
 
 
 def _write_effect(db, identifier, values):
-    definition_fields.values(definition_fields.SKILL, values)
+    definition_import.values(definition_fields.SKILL, values)
     db.change(tables.SkillEffects, values, id=identifier)
 
 
@@ -286,7 +288,7 @@ def add_skills(db, records, entries):
             identifier = record["effect_id"]
             inactive = name == "斥候の達人LV1" and not any(effects[identifier].values())
             fitted = ("leaderBonus" in skill and effects[identifier] != effect
-                      and effects[identifier] == puzzle_rules.encode_generated_rates(prior_leader_fit(skill)))
+                      and effects[identifier] == skill_presets.encode_generated_rates(prior_leader_fit(skill)))
             if ((inactive or fitted) and record["description"] == text
                     and sum(item["effect_id"] == identifier for item in existing.values()) == 1):
                 _write_effect(db, identifier, effect)
@@ -295,7 +297,7 @@ def add_skills(db, records, entries):
                 raise ValueError(f"conflicting level definition: {name}")
         else:
             record = dict(id=next_id, effect_id=next_id, name=name, description=text)
-            definitions.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
+            definition_import.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
             existing[name] = record
             effects[next_id] = effect
             next_id += 1

@@ -1,6 +1,5 @@
 import json
 import tempfile
-import database.gacha
 import unittest
 
 import database.activities
@@ -14,7 +13,6 @@ class MobageBankTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.db = test_db(directory.name)
-        database.gacha.initialize_gacha(self.db)
         fixtures.create_saves(self.db, [("1", 41), ("2", 73)])
 
     def confirm(self, receipt, user="1"):

@@ -2,6 +2,8 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
+
+from tests import mail_fixtures
 import database
 import database.inventory
 import database.mail
@@ -21,19 +23,19 @@ class MailTests(unittest.TestCase):
 
     def insert_mail(self, user_id, uid, subject="subject", body="body",
                     received_at="2026-01-01", is_html=0, opened=0):
-        mail.deliver(self.db, user_id, uid, subject, body, received_at, bool(is_html))
+        mail_fixtures.deliver(self.db, user_id, uid, subject, body, received_at, bool(is_html))
         if opened:
             mail.open_mail(self.db, user_id, uid)
 
     def test_delivery_301_discards_oldest_unread_reward_and_keeps_other_inboxes(self):
-        mail.deliver(self.db, "b", "first", "b", "", "2025-12-31", False, money=7)
+        mail_fixtures.deliver(self.db, "b", "first", "b", "", "2025-12-31", False, money=7)
         with database.mail.mail_transaction(self.db, write=True) as tx:
             tx.deliver_mail("a", "first", "a", "", "2025-12-31", 0, 123, 0)
             for n in range(299):
                 tx.deliver_mail("a", str(n), "a", "", "2026-01-01", 0, 0, 0)
-        self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
-        mail.deliver(self.db, "a", "last", "last", "", "2026-01-02", False, money=5)
-        self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
+        self.assertEqual(mail_fixtures.count(self.db, "a")["notOpenNum"], 300)
+        mail_fixtures.deliver(self.db, "a", "last", "last", "", "2026-01-02", False, money=5)
+        self.assertEqual(mail_fixtures.count(self.db, "a")["notOpenNum"], 300)
         self.assertIn("メール一覧", mail.open_mail(self.db, "a", "first")["mail"]["body"])
         self.assertEqual(mail.open_all(self.db, "a")["money"], 5)
         self.assertEqual(mail.open_mail(self.db, "b", "first")["money"], 7)
@@ -52,12 +54,12 @@ class MailTests(unittest.TestCase):
         self.assertEqual([item["uid"] for item in mail.list_mail(self.db, "a", 2)["mailList"]],
                          ["02", "01", "00"])
         self.assertEqual(mail.list_mail(self.db, "a", 3)["mailList"], [])
-        self.assertEqual(mail.count(self.db, "b"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "b"), {"notOpenNum": 1})
 
     def test_empty_missing_and_invalid_requests(self):
         self.assertEqual(mail.list_mail(self.db, "a", 1),
                          {"mailList": [], "pageNo": 1, "pageNum": 1, "newMailNum": 0})
-        self.assertIsNone(mail.count(self.db, "missing"))
+        self.assertIsNone(mail_fixtures.count(self.db, "missing"))
         self.assertIsNone(mail.list_mail(self.db, "missing", 1))
         self.assertIsNone(mail.open_mail(self.db, "missing", "id"))
         self.assertIsNone(mail.open_all(self.db, "missing"))
@@ -80,9 +82,9 @@ class MailTests(unittest.TestCase):
         }
         self.assertEqual(mail.open_mail(self.db, "a", "same"), expected)
         self.assertEqual(mail.open_mail(self.db, "a", "same"), expected)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 0})
         self.assertTrue(mail.list_mail(self.db, "a", 1)["mailList"][0]["read"])
-        self.assertEqual(mail.count(self.db, "b"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "b"), {"notOpenNum": 1})
 
     def test_open_all_is_atomic_and_leaves_other_users_untouched(self):
         self.insert_mail("a", "one")
@@ -95,13 +97,13 @@ class MailTests(unittest.TestCase):
         with mock.patch.object(database.mail.MailTransaction, "mark_all_mail_opened", fail_second):
             with self.assertRaises(StorageConflict):
                 mail.open_all(self.db, "a")
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 2})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 2})
         expected = {"money": 0, "anitama": 0, "gachaPossible": False,
                     "getAdvPartStageNameList": [], "getAdvPartCharaNameList": []}
         self.assertEqual(mail.open_all(self.db, "a"), expected)
         self.assertEqual(mail.open_all(self.db, "a"), expected)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
-        self.assertEqual(mail.count(self.db, "b"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 0})
+        self.assertEqual(mail_fixtures.count(self.db, "b"), {"notOpenNum": 1})
 
     def test_concurrent_reads_do_not_lose_state(self):
         for i in range(10):
@@ -109,66 +111,66 @@ class MailTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=5) as executor:
             results = list(executor.map(lambda i: mail.open_mail(self.db, "a", str(i)), range(10)))
         self.assertEqual(len(results), 10)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 0})
 
     def test_delivery_retry_and_claim_once_in_shared_wallet(self):
         fixtures.insert_wallet(self.db, "a", 7, 11)
         args = (self.db, "a", "gift", "标题", "正文", "2026-01-01", False)
-        self.assertTrue(mail.deliver(*args, money=5, anitama=3))
-        self.assertTrue(mail.deliver(*args, money=5, anitama=3))
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
+        self.assertTrue(mail_fixtures.deliver(*args, money=5, anitama=3))
+        self.assertTrue(mail_fixtures.deliver(*args, money=5, anitama=3))
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 1})
         with self.assertRaises(ValueError):
-            mail.deliver(*args, money=6, anitama=3)
+            mail_fixtures.deliver(*args, money=6, anitama=3)
         result = mail.open_mail(self.db, "a", "gift")
         self.assertEqual((result["money"], result["anitama"]), (5, 3))
         self.assertEqual(mail.open_mail(self.db, "a", "gift")["money"], 0)
-        self.assertTrue(mail.deliver(*args, money=5, anitama=3))
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
+        self.assertTrue(mail_fixtures.deliver(*args, money=5, anitama=3))
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 0})
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 12, "anitama": 14})
 
     def test_delivery_rejects_bad_values_and_preserves_existing_mail(self):
         args = (self.db, "a", "gift", "subject", "body", "date", False)
-        self.assertIsNone(mail.deliver(self.db, "missing", "uid", "", "", "", False))
+        self.assertIsNone(mail_fixtures.deliver(self.db, "missing", "uid", "", "", "", False))
         for kwargs in ({"money": -1}, {"money": True}, {"anitama": mail.MAX_INT + 1},
                        {"attachment": {"item_id": 1}}):
             with self.subTest(kwargs=kwargs), self.assertRaises((ValueError, TypeError)):
-                mail.deliver(*args, **kwargs)
+                mail_fixtures.deliver(*args, **kwargs)
         with self.assertRaises(ValueError):
-            mail.deliver(self.db, "a", "gift", "", "", "", 1)
+            mail_fixtures.deliver(self.db, "a", "gift", "", "", "", 1)
         self.insert_mail("a", "existing")
         with self.assertRaises(ValueError):
-            mail.deliver(self.db, "a", "existing", "changed", "body", "2026-01-01", False)
+            mail_fixtures.deliver(self.db, "a", "existing", "changed", "body", "2026-01-01", False)
         self.assertEqual(mail.open_mail(self.db, "a", "existing")["money"], 0)
 
     def test_open_all_claims_once_and_isolates_users(self):
         for user, uid, money, anitama in (("a", "x", 5, 1), ("a", "y", 7, 2),
                                          ("b", "x", 9, 4)):
-            mail.deliver(self.db, user, uid, "", "", "", False, money=money, anitama=anitama)
+            mail_fixtures.deliver(self.db, user, uid, "", "", "", False, money=money, anitama=anitama)
         self.assertEqual((mail.open_mail(self.db, "a", "x")["money"]), 5)
         result = mail.open_all(self.db, "a")
         self.assertEqual((result["money"], result["anitama"]), (7, 2))
         self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
-        self.assertEqual(mail.count(self.db, "b"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "b"), {"notOpenNum": 1})
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 12, "anitama": 3})
         with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertIsNone(transaction.wallet_balance("b"))
 
     def test_overflow_and_update_failure_roll_back_claim(self):
-        mail.deliver(self.db, "a", "gift", "", "", "", False, money=1)
+        mail_fixtures.deliver(self.db, "a", "gift", "", "", "", False, money=1)
         fixtures.insert_wallet(self.db, "a", mail.MAX_INT, 0)
         self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 1})
         fixtures.update_wallet(self.db, "a", 0, 0)
         with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 mail.open_mail(self.db, "a", "gift")
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 0, "anitama": 0})
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 1})
         self.assertEqual(mail.open_mail(self.db, "a", "gift")["money"], 1)
 
     def test_concurrent_single_and_all_claim_exactly_once(self):
-        mail.deliver(self.db, "a", "gift", "", "", "", False, money=10, anitama=2)
+        mail_fixtures.deliver(self.db, "a", "gift", "", "", "", False, money=10, anitama=2)
         with ThreadPoolExecutor(max_workers=8) as executor:
             results = list(executor.map(
                 lambda i: (mail.open_mail(self.db, "a", "gift") if i % 2
@@ -182,12 +184,12 @@ class MailTests(unittest.TestCase):
         with mock.patch.object(database.mail.MailTransaction, "add_mail_reward",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
-                mail.deliver(*args, money=3)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
+                mail_fixtures.deliver(*args, money=3)
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 0})
         with ThreadPoolExecutor(max_workers=8) as executor:
-            results = list(executor.map(lambda _: mail.deliver(*args, money=3), range(12)))
+            results = list(executor.map(lambda _: mail_fixtures.deliver(*args, money=3), range(12)))
         self.assertEqual(results, [True] * 12)
-        self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
+        self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 1})
 
 
 if __name__ == "__main__":

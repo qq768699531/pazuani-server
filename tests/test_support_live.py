@@ -4,16 +4,15 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from tests import inventory_fixtures, player_fixtures
 import database.activities
 import database.core
-import database.player
-from game import character_definitions, character_inventory
+from game import character_definitions
 from tests.fixtures import publish_campaign
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class SupportLiveTests(SignedRequestCase):
-    placeholder_defaults = False
     start = dict(cam_mode=False, area_id=17)
     clear = dict(btlclr_json='{"area_id":17}', b_survival=0, b_sugoroku=0, sugoroku_id=0,
                  puzzle_mission_clear_num=0, medal_boost_rate=1.0)
@@ -22,7 +21,7 @@ class SupportLiveTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         row = dict(stage_id=12, stage_name="Stage", adv_part_id=0, area_id=17, area_name="First",
                    requires=[], area_consumption=1, money=3, exp=1, bg_id=3, bgm_id=1,
                    boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)])
@@ -106,7 +105,7 @@ class SupportLiveTests(SignedRequestCase):
 
     def test_registered_wanderer_has_separate_points_and_notice_category(self):
         self.catalog[1] = character_definitions.load(self.db)[1]
-        character_inventory.initialize_helpers(self.db, self.catalog)
+        inventory_fixtures.initialize_helpers(self.db, self.catalog)
         rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         wanderer, = [row for row in rows if row["wanderer"]]
         self.assertEqual(wanderer["point"], 5)

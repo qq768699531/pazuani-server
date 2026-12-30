@@ -2,8 +2,8 @@
 
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
-import database.player
 from game import character_inventory, server_clock
 from tests import test_challenge_live
 from tests.test_simulated_routes import SignedRequestCase
@@ -28,7 +28,7 @@ class HomeEventButtons(SignedRequestCase):
     def test_tutorial_and_unavailable_challenge_hide_tough_enemy(self):
         character_inventory.acquire_starter(self.db, "2", 0, 1, self.catalog)
         self.assertEqual(self.buttons("2"), [])
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.assertEqual([button["iNo"] for button in self.buttons("2")], [5, 3])
         self.catalog.pop(156)
         self.assertEqual([b["iNo"] for b in self.buttons("2")], [3])

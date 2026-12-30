@@ -2,6 +2,8 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+
+from tests import definition_fixtures, inventory_fixtures, player_fixtures
 from tests.fixtures import trace_sql
 from tests.mysql_instance import seed_db, test_db
 from email.message import Message
@@ -15,7 +17,6 @@ from game import character_synthesis
 from game.domain import synthesis
 import database
 import database.character
-import database.player
 import database.wallet
 from database import definitions as definition_database
 from client import service
@@ -26,13 +27,12 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class SynthesisLimitTests(SignedRequestCase):
-    placeholder_defaults = False
 
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_same_attribute_chain_cannot_pass_excess_experience_through_max_level_units(self):
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "8")
+        player_fixtures.mark_tutorial_complete(self.db, "8")
 
         def feed(target, material):
             body = dict(char_id=target[0], serial_no=target[1],
@@ -72,7 +72,7 @@ class SynthesisTests(unittest.TestCase):
         for user in ("one", "two"):
             for serial in range(3):
                 character = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
-                character_inventory.grant(self.path, user, character)
+                inventory_fixtures.grant(self.path, user, character)
 
     def change(self, serial, **changes):
         records = inventory_database.instances(self.path, "one")["instances"]
@@ -84,7 +84,7 @@ class SynthesisTests(unittest.TestCase):
     def set_materials(self, materials):
         rules = definition_database.read_rules(self.path, "character_synthesis_rules")
         rules["awakening_materials"] = materials
-        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
+        definition_fixtures.save_rules(self.path, "character_synthesis_rules", rules)
 
     def set_target_star_id(self, star_id):
         with database.character.character_inventory_transaction(self.path, write=True) as transaction:
@@ -142,7 +142,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)), 3)
 
     def test_formation_reads_updated_level_and_awakening(self):
-        character_inventory.save_formation(self.path, "one", 0, [{
+        inventory_fixtures.save_formation(self.path, "one", 0, [{
             "tblId": 0, "slotList": [{"id": 1, "sn": 0}, None, None, None, None],
         }])
         character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
@@ -184,7 +184,7 @@ class SynthesisTests(unittest.TestCase):
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
         self.set_materials([{"chara_id": 2, "rarity": 10}])
-        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
+        inventory_fixtures.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7), (1, 1)], "awake")
         self.assertEqual(result["new_param"]["grace_num"], 1)
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
@@ -196,7 +196,6 @@ class SynthesisTests(unittest.TestCase):
         from game import restaurant
         with database.core.connect(self.path) as db, db:
             db.add(database.tables.StarterSelections("one", 0))
-        gacha.initialize(self.path)
         from database import activities
         fixtures.open_pool(self.path, "friend", [1])
         with activities.transaction(self.path) as tx:
@@ -206,7 +205,7 @@ class SynthesisTests(unittest.TestCase):
         self.catalog[1]["param"].update(em_money=234, anitama=3)
 
         def draw(key):
-            return gacha.draw(self.path, "one", 1, key, catalog=self.catalog, random_pool=True)[0]
+            return gacha.draw(self.path, "one", 1, key, catalog=self.catalog)[0]
 
         self.assertTrue(database.character.update_character_settings(self.path, "one", 1, False, True))
         first = draw("awake")
@@ -304,8 +303,8 @@ class SynthesisTests(unittest.TestCase):
 
     def test_configured_material_star_limit_and_atomic_consumption(self):
         material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
-        character_inventory.grant(self.path, "one", material)
-        character_inventory.grant(self.path, "two", material)
+        inventory_fixtures.grant(self.path, "one", material)
+        inventory_fixtures.grant(self.path, "two", material)
         self.set_target_star_id(102)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
@@ -327,11 +326,11 @@ class SynthesisTests(unittest.TestCase):
     def test_special_material_requires_ownership_and_cannot_bypass_protection(self):
         self.set_materials([{"chara_id": 2, "rarity": 10}])
         material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
-        character_inventory.grant(self.path, "two", material)
+        inventory_fixtures.grant(self.path, "two", material)
         with self.assertRaises(LookupError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         material["favorites"] = 1
-        character_inventory.grant(self.path, "one", material)
+        inventory_fixtures.grant(self.path, "one", material)
         with self.assertRaises(character_inventory.FavoriteError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         row = next(row for row in inventory_database.instances(self.path, "one")["instances"]
@@ -350,7 +349,7 @@ class SynthesisTests(unittest.TestCase):
     def test_dedicated_material_matches_only_its_target(self):
         for char_id in (200001, 200002):
             material = character_definitions.stock_character(self.catalog, char_id, 7, db=seed_db())
-            character_inventory.grant(self.path, "one", material)
+            inventory_fixtures.grant(self.path, "one", material)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(200002, 7)], "awake")
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(200001, 7)], "awake")
@@ -375,9 +374,9 @@ class SynthesisTests(unittest.TestCase):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
-                                   character_inventory_enabled=True, character_catalog=self.catalog),
+                                   character_catalog=self.catalog),
             path=service.CHARACTER_PAGE_PATH,
-            signed_protocol_available=lambda: True, prepare_starter_inventory=lambda *_: True,
+            signed_protocol_available=lambda: True, require_starter_inventory=lambda *_: True,
             respond=mock.Mock(), original_response=mock.Mock())
         handler.request_body = b"x"
         handler.headers = Message()
@@ -393,10 +392,9 @@ class SynthesisTests(unittest.TestCase):
     @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_awakening_consumes_mixed_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
-        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
+        inventory_fixtures.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
         handler = SimpleNamespace(
-            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
-                                   character_inventory_enabled=True),
+            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000)),
             path=service.CHARACTER_AWAKE_SYNTHESIS_PATH,
             signed_protocol_available=lambda: True, respond=mock.Mock(), original_response=mock.Mock())
         handler.request_body = b"x"
@@ -427,8 +425,7 @@ class SynthesisTests(unittest.TestCase):
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_isolated_signed_handler_uses_synthesis_path_without_listener(self):
         handler = SimpleNamespace(
-            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
-                                   character_inventory_enabled=True),
+            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000)),
             path=service.CHARACTER_SYNTHESIS_PATH,
             signed_protocol_available=lambda: True, respond=mock.Mock(), original_response=mock.Mock())
         handler.request_body = b"x"

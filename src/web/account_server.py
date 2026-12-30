@@ -1,4 +1,4 @@
-"""Account HTTP server and database initialization."""
+"""Account HTTP server."""
 
 import ipaddress
 import json
@@ -9,8 +9,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-import database.player
-from game import account_deletion, character_inventory, gacha, recovery
+from game import account_deletion, recovery
 from web.account_handler import _logged_errors, AccountHandler, error_diagnostic
 
 
@@ -24,8 +23,7 @@ class AccountServer(ThreadingHTTPServer):
     drain_timeout = 10  # Matches AccountHandler socket timeout.
 
     def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
-                 character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
-                 character_inventory_enabled=False,
+                 character_catalog=None, story_gift_catalog=None,
                  recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
                  story_characters=None, *, configured_address=None):
         self.db = db
@@ -34,8 +32,6 @@ class AccountServer(ThreadingHTTPServer):
         self.character_catalog = character_catalog
         self.story_characters = story_characters
         self.tutorial_definitions = tutorial_definitions
-        self.character_placeholder_defaults = character_placeholder_defaults
-        self.character_inventory_enabled = character_inventory_enabled
         self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
@@ -48,10 +44,6 @@ class AccountServer(ThreadingHTTPServer):
                 raise ValueError("signed protocol listener does not match configuration")
             if configured_address is None and not signed_protocol_address(address):
                 raise ValueError("signed protocol mode requires an explicit IPv4 address and port")
-        if character_placeholder_defaults and not signed_protocol_enabled:
-            raise ValueError("character test defaults require restricted compatibility mode")
-        if character_inventory_enabled and not signed_protocol_enabled:
-            raise ValueError("character inventory test requires restricted compatibility mode")
         if recovery_rules is not None and (not signed_protocol_enabled or not isinstance(recovery_rules, recovery.Rules)):
             raise ValueError("recovery rules require restricted compatibility mode")
         if diagnostic_path:
@@ -64,10 +56,6 @@ class AccountServer(ThreadingHTTPServer):
             if (not path.is_file() or Path(__file__).resolve().parents[1] in path.parents
                     or ((repository / ".git").exists() and repository in path.parents)):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
-        self.new_draw_pools = False
-        if signed_protocol_enabled:
-            database.player.initialize_saves(db)
-            self.new_draw_pools = gacha.initialize(db)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, AccountHandler)
@@ -89,12 +77,6 @@ class AccountServer(ThreadingHTTPServer):
         finally:
             stop.set()
             worker.join()
-
-    def initialize_guide_pools(self):
-        gacha.seed_guide_pools(self.db, self.character_catalog, startup=True)
-
-    def initialize_helpers(self):
-        character_inventory.initialize_helpers(self.db, self.character_catalog)
 
     def process_request(self, request, client_address):
         # Register before spawning. A worker might not start until after close begins.

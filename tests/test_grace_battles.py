@@ -2,6 +2,7 @@
 import json
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
 import database.character
 from game import server_clock
@@ -61,7 +62,7 @@ class GraceRoadTests(SignedRequestCase):
         self.assertEqual(self.post("request_unlock_keybattle", val00=stage_id)["iResultNo"], 1)
         self.post("request_mypage_area", stage_id=stage_id, cam_mode=True, expected=400)
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 27, "金ダルマの鍵", 2, 182)
+            player_fixtures.grant_item(tx, "1", 27, "金ダルマの鍵", 2, 182)
         for _ in range(2):
             self.assertEqual(self.post("request_unlock_keybattle", val00=stage_id)["iResultNo"], 0)
         with database.activities.transaction(self.db) as tx:
@@ -82,7 +83,7 @@ class GraceRoadTests(SignedRequestCase):
 
     def test_expired_flower_preview_cannot_start_or_recover_a_battle(self):
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 27, "金ダルマの鍵", 1, 182)
+            player_fixtures.grant_item(tx, "1", 27, "金ダルマの鍵", 1, 182)
         self.assertEqual(self.post("request_unlock_keybattle", val00=651)["iResultNo"], 0)
         args = dict(area_id=65101, cam_mode=True)
         seq = self.post("request_battleSeq", **args, help_user_id=-1)

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+from tests import definition_fixtures
 from tests.mysql_instance import seed_db, test_db
 from game import numeric_rules
 from database import definitions
@@ -32,7 +33,7 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual(recovery["bp_cap"], 3)
         economy = numeric_rules.load_economy_rewards(seed_db())
         self.assertEqual((economy["initial_money"], economy["initial_anitama"]), (1000, 100))
-        boss = numeric_rules.load_boss_combat(seed_db())
+        boss = definition_fixtures.load_boss_combat(seed_db())
         self.assertEqual(boss["encounter_overrides"], {})
         home = numeric_rules.load_home_menu(seed_db())
 
@@ -73,7 +74,7 @@ class NumericRulesTests(unittest.TestCase):
             path = test_db(directory)
             for name in ("", " ", "bad\nname", "a" * 257, None):
                 with self.subTest(name=name):
-                    definitions.save_rules(path, "home_menu_rules", {**data, "initial_display_name": name})
+                    definition_fixtures.save_rules(path, "home_menu_rules", {**data, "initial_display_name": name})
                     self.assertRaises(ValueError, numeric_rules.load_home_menu, path)
 
     def test_commander_progression_is_uncapped_and_uses_its_own_formula(self):
@@ -201,7 +202,7 @@ class NumericRulesTests(unittest.TestCase):
              lambda data: data.update(initial_money=True)),
             ("economy_rules", numeric_rules.load_economy_rewards,
              lambda data: data["restaurant"].update(fullness_gains=[0.1] * 4)),
-            ("boss_combat_rules", numeric_rules.load_boss_combat,
+            ("boss_combat_rules", definition_fixtures.load_boss_combat,
              lambda data: data["scoring"].update(boost_rate_max=0.5)),
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -210,7 +211,7 @@ class NumericRulesTests(unittest.TestCase):
                 invalid = definitions.read_rules(seed_db(), domain)
                 mutate(invalid)
                 with self.subTest(case=index):
-                    definitions.save_rules(path, domain, invalid)
+                    definition_fixtures.save_rules(path, domain, invalid)
                     self.assertRaises(ValueError, loader, path)
 
     def test_invalid_rule_data_is_rejected(self):

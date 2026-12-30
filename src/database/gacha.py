@@ -1,8 +1,7 @@
 from contextlib import contextmanager
 from typing import NamedTuple
 
-from sqlalchemy import case, func, literal, select, update
-from sqlalchemy.dialects.mysql import insert
+from sqlalchemy import case, func, select, update
 
 from . import structured_values, tables
 from .activities import Activities
@@ -12,7 +11,7 @@ from .inventory import _add_character, _grace_capability, _starter_character, _r
 from .player import BLACK_SCROLL
 from .tables import (
     CharacterInstances as Card, DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Roster,
-    DrawSerials, GachaConfig,
+    DrawSerials,
 )
 
 # 固定客户端入口与三期初始特赏。后续特赏编号不复用。
@@ -96,17 +95,6 @@ def set_daily_free(connection, kind, count):
     connection.sync(tables.DailyDrawLimits(kind, count))
 
 
-def _friend_config():
-    config = GachaConfig
-    defaults = select(
-        literal("friend"), literal(0),
-        case((config.title == "ローカル無料テスト", "無料テスト"), else_=config.title),
-        case((config.description == "所持済み初期キャラのコピー", "対象の武将から抽選"), else_=config.description),
-    ).where(config.id == 1)
-    return insert(PoolConfig.__table__).prefix_with("IGNORE").from_select(
-        ["kind", "enabled", "title", "description"], defaults)
-
-
 def _close_empty():
     kind = case((PoolConfig.kind == "rare_10", "rare"), else_=PoolConfig.kind)
     members = select(DrawMembers.kind).where(DrawMembers.kind == kind).exists()
@@ -122,32 +110,6 @@ def _capacity(user, character):
             .where(DrawSerials.user_id == user, DrawSerials.char_id == character).scalar_subquery())
     latest = func.max(case((Card.char_id == character, Card.serial_no)))
     return select(func.count(), latest, last).select_from(Card).where(Card.user_id == user)
-
-
-def initialize_gacha(path):
-    """Return True only on the first creation of the fixed draw pools."""
-    with _write_transaction(path) as connection:
-        # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
-        for kind, label in MEDAL_POOLS.items():
-            if connection.add(tables.DrawRosters(kind, 0), ignore=True).rowcount:
-                connection.add(tables.DrawPoolConfig(None, kind, label + "ガチャ", "強化・覚醒用武将", None, None),
-                               ignore=True)
-        # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
-        if connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind='friend').fetchone():
-            connection.execute(_close_empty())
-            return False
-        connection.add_all((tables.DrawRosters(roster_kind(k), 0) for k in POOL_KINDS), ignore=True)
-        connection.execute(_friend_config())
-        configs = [
-            *((kind, title, "対象の武将から抽選") for kind, title in EXTRA_TABS.items()),
-            ("box", "BOXガチャ", "重複なし"),
-            ("stepup", "ステップアップガチャ", "召集令状１枚で１回、３回目は最高レア"),
-            ("boss", "指定首领", "指定目标召唤"),
-            ("paid", "普通订单", "单抽或十连"),
-        ]
-        connection.add_all((tables.DrawPoolConfig(None, *config, None, None) for config in configs), ignore=True)
-        connection.execute(_close_empty())
-        return True
 
 
 class DrawConfig(NamedTuple):
@@ -251,11 +213,6 @@ class GachaTransaction:
                 Card.user_id == user_id, Card.char_id == character_id, Card.serial_no < serial,
                 ~stored(Card)).order_by(Card.serial_no)):
             yield _read_character(self._connection, user_id, character_id, sn)
-
-    def first_owned_character(self, user_id, character_id):
-        row = self._connection.execute(select(Card.serial_no).where(
-            Card.user_id == user_id, Card.char_id == character_id).order_by(Card.serial_no).limit(1)).fetchone()
-        return None if row is None else (row[0], _read_character(self._connection, user_id, character_id, row[0]))
 
     def inventory_capacity(self, user_id, character_id):
         total, owned, previous = self._connection.execute(_capacity(user_id, character_id)).fetchone()

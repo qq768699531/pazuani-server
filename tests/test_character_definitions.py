@@ -4,6 +4,8 @@ import io
 import json
 import tempfile
 import unittest
+
+from tests import definition_fixtures, home_fixtures, inventory_fixtures, player_fixtures
 from tests.fixtures import replace_catalog
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
@@ -16,7 +18,6 @@ from unittest import mock
 from urllib.parse import urlencode
 
 from web import account_handler
-from game import character_collection
 from game import character_definitions as definitions
 from game import character_detail
 from game import character_inventory
@@ -25,9 +26,7 @@ from game import home_state
 import database
 import database.character
 import database.commander
-import database.gacha
 import database.inventory
-import database.mail
 import database.player
 from database import definitions as definition_database
 from game import gacha
@@ -38,7 +37,6 @@ from client import service
 from game import skill_definitions
 from . import fixtures
 from game import tutorial_catalog
-from client import tutorial_fixture
 from client import wire_protocol
 
 
@@ -55,10 +53,10 @@ def definition(character_id=41, model_id=17, collection_no=3):
     param["em_spat"] = {key: 0 for key in character_detail.SPECIAL_INTS}
     param["em_spat"].update({key: "" for key in character_detail.SPECIAL_STRINGS})
     for key in definitions.SKILLS:
-        param[key] = {field: 0 for field in definitions.SKILL_IDENTIFIERS}
+        param[key] = {field: 0 for field in definition_fixtures.SKILL_IDENTIFIERS}
         param[key].update({field: "" for field in character_detail.SKILL_STRINGS})
         param[key].update({field: 100 for field in character_detail.SKILL_INTS
-                           - definitions.SKILL_IDENTIFIERS})
+                           - definition_fixtures.SKILL_IDENTIFIERS})
         param[key].update({field: 100.0 for field in character_detail.SKILL_NUMBERS})
     return {"id": character_id, "name": "Test character", "model_id": model_id,
             "star_id": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0,
@@ -97,7 +95,7 @@ def records(rows):
 
 
 def parse_rows(rows):
-    return definitions.parse(*records(rows), indexes=definition_database.read_indexes(seed_db()))
+    return definitions.parse(*records(rows), indexes=definition_fixtures.read_indexes(seed_db()))
 
 
 def catalog():
@@ -160,7 +158,7 @@ class CharacterProjectionTests(unittest.TestCase):
         docs[1][1]["param"]["cost"] = 17
         for level in range(1, 8):
             docs[4][0]["star_level"] = level
-            catalog = definitions.parse(*docs, indexes=definition_database.read_indexes(seed_db()))
+            catalog = definitions.parse(*docs, indexes=definition_fixtures.read_indexes(seed_db()))
             unit = definitions.stock_character(catalog, 41, db=seed_db())
             self.assertEqual(unit["param"]["cost"], 100)
             self.assertEqual(unit["param"]["rarity_id"], 2)
@@ -169,7 +167,7 @@ class CharacterProjectionTests(unittest.TestCase):
         self.assertEqual(docs[1][0]["param"]["cost"], 100)
         docs[1][0]["param"]["cost"] = -1
         with self.assertRaisesRegex(ValueError, "team cost"):
-            definitions.parse(*docs, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse(*docs, indexes=definition_fixtures.read_indexes(seed_db()))
 
     def test_player_growth_reaches_bounds_without_changing_enemy_source(self):
         from ctypes import c_float
@@ -257,15 +255,15 @@ class CharacterProjectionTests(unittest.TestCase):
         documents = records([definition(1, 1, 1)])
         documents[1][0]["skill_ids"]["em_cnat"] = 999
         with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=999"):
-            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db()))
         documents = records([definition(1, 1, 1)])
         documents[2][1]["effect_id"] = 998
         with self.assertRaisesRegex(ValueError, "skill_id=1 effect_id=998"):
-            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db()))
         documents = records([definition(1, 1, 1)])
         documents[1][0]["skill_ids"]["em_spat"] = 1
         with self.assertRaisesRegex(ValueError, "kind mismatch: character_id=1 field=em_spat skill_id=1"):
-            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db()))
 
     def test_catalog_cannot_replace_an_invalid_inventory_instance(self):
         bad = copy.deepcopy(self.character)
@@ -283,7 +281,7 @@ class CharacterProjectionTests(unittest.TestCase):
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
     def test_direct_index_references_expand_complete_parameters(self):
         documents = list(records([definition(), definition(73, 28, 1)]))
-        library = skill_definitions.parse(documents[2], documents[3], definition_database.read_indexes(seed_db()))
+        library = skill_definitions.parse(documents[2], documents[3], definition_fixtures.read_indexes(seed_db()))
         selected = (("em_spat", 0), ("em_cnat", 126), ("em_cnat2", 0),
                     ("em_cnat3", None), ("em_cnat4", 40))
         for field, index in selected:
@@ -296,7 +294,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             param[prefix + "inst"] = "Example description"
             documents[1][0]["skill_ids"][field] = {"type_index": index, "param": param}
 
-        catalog = definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
+        catalog = definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db()))
         self.assertEqual(len(documents[2]), 10)
         for field, index in selected:
             type_field = "em_geo" if field == "em_spat" else "em_cnattypeid"
@@ -313,7 +311,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
     def test_load_reports_referenced_known_placeholders_without_claiming_other_entries(self):
         documents = list(records([definition(), definition(73, 28, 1)]))
         documents[2][0].update(name="Default special", description="Default special attack.")
-        indexes = definition_database.read_indexes(seed_db())
+        indexes = definition_fixtures.read_indexes(seed_db())
         with (mock.patch.object(definition_database, "read_catalog", return_value=(documents, indexes, ({}, {}))),
               self.assertLogs(level="WARNING") as logs):
             catalog = definitions.load("catalog")
@@ -366,7 +364,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = test_db(directory)
             replace_catalog(output, records([hero, definition(73, 28, 1)]),
-                            definition_database.read_indexes(seed_db()))
+                            definition_fixtures.read_indexes(seed_db()))
             catalog = definitions.load(output)
             self.assertEqual(catalog[41]["costume_model_id"], 57)
             self.assertIsNone(catalog[73]["costume_model_id"])
@@ -411,10 +409,10 @@ class CharacterDefinitionTests(unittest.TestCase):
             two[index].extend(extra[index])
         two[1][1]["skill_ids"] = copy.deepcopy(one[1][0]["skill_ids"])
         with mock.patch.object(character_detail, "_parameters", wraps=character_detail._parameters) as validate:
-            definitions.parse(*one, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse(*one, indexes=definition_fixtures.read_indexes(seed_db()))
             one_count = validate.call_count
             validate.reset_mock()
-            catalog = definitions.parse(*two, indexes=definition_database.read_indexes(seed_db()))
+            catalog = definitions.parse(*two, indexes=definition_fixtures.read_indexes(seed_db()))
             self.assertEqual(validate.call_count, one_count)
         original = copy.deepcopy(catalog[73])
         catalog[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
@@ -425,11 +423,11 @@ class CharacterDefinitionTests(unittest.TestCase):
         documents[2][5]["name"] = "Second special"
         with tempfile.TemporaryDirectory() as directory:
             output = test_db(directory)
-            replace_catalog(output, documents, definition_database.read_indexes(seed_db()))
+            replace_catalog(output, documents, definition_fixtures.read_indexes(seed_db()))
             with self.assertNoLogs(level="INFO"):
                 first = definitions.load(output)
             special = documents[1][1]["skill_ids"]["em_spat"]
-            definition_database.assign_specials(output, [(41, special)])
+            definition_fixtures.assign_specials(output, [(41, special)])
             second = definitions.load(output)
             self.assertEqual(second[41]["param"]["em_spat"], second[73]["param"]["em_spat"])
             self.assertNotEqual(first[41]["param"]["em_spat"], first[73]["param"]["em_spat"])
@@ -441,7 +439,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         shared["em_cnat2"] = shared["em_cnat"]
         documents[1][1]["skill_ids"]["em_cnat2"] = shared["em_cnat"]
         before = copy.deepcopy(documents)
-        first = definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
+        first = definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db()))
         expected = copy.deepcopy(first)
         self.assertEqual(documents, before)
         first[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
@@ -450,7 +448,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(first[41]["param"]["em_cnat2"], expected[41]["param"]["em_cnat2"])
         self.assertEqual(first[73], expected[73])
         self.assertEqual(documents, before)
-        self.assertEqual(definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db())), expected)
+        self.assertEqual(definitions.parse(*documents, indexes=definition_fixtures.read_indexes(seed_db())), expected)
 
     def test_complete_parameters_preserve_types_and_editable_values(self):
         row = definition()
@@ -512,7 +510,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             definitions.stock_character(catalog(), 1, db=seed_db())
         with self.assertRaises(ValueError):
-            definitions.parse([], [], [], [], [], [], {}, indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse([], [], [], [], [], [], {}, indexes=definition_fixtures.read_indexes(seed_db()))
 
     def test_database_requires_verified_associations(self):
         documents = records([definition(), definition(73, 28, 1)])
@@ -522,7 +520,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         documents[3][6]["param"]["em_cnat_red"] = 170.0
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
-            indexes = definition_database.read_indexes(seed_db())
+            indexes = definition_fixtures.read_indexes(seed_db())
             replace_catalog(path, documents, indexes)
             actual = definitions.load(path)
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnatname"], "First skill")
@@ -540,7 +538,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         owned = definitions.stock_character(characters, 41, db=seed_db())
         stock = [owned]
         before = copy.deepcopy(stock)
-        entries = character_collection.from_stock(stock, characters, acquired={73, 89})
+        entries = inventory_fixtures.from_stock(stock, characters, acquired={73, 89})
         self.assertEqual([item["collection_no"] for item in entries], [1, 2, 3])
         self.assertEqual([item["param"]["em_id"] for item in entries], [73, 89, 41])
         self.assertEqual([item["param"]["model_id"] for item in entries], [28, 52, 17])
@@ -555,9 +553,9 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(view, {"name": characters[73]["param"]["em_name"], "description": "紹介"})
         self.assertEqual(stock, before)
         with self.assertRaises(LookupError):
-            character_collection.from_stock(stock)
+            inventory_fixtures.from_stock(stock)
         with self.assertRaises(LookupError):
-            character_collection.from_stock(stock, {73: characters[73]})
+            inventory_fixtures.from_stock(stock, {73: characters[73]})
 
 
 class TutorialAcquisitionTests(unittest.TestCase):
@@ -565,7 +563,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.db = test_db(self.temp.name)
-        database.player.initialize_saves(self.db)
         self.characters = catalog()
         fixtures.publish_rarities(self.db, self.characters)
         self.tutorials = tutorial_catalog.parse(tutorial_rows(), self.characters)
@@ -594,7 +591,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             page = home_state.mypage(self.db, "user", commander, resources, now=100, catalog=self.characters)
             self.assertEqual(connect.call_count, 1)
         self.assertEqual(page["numStockChara"], 1)
-        self.assertEqual(page["user_status"]["tutorial_step"], database.player.tutorial_progress(self.db, "user"))
+        self.assertEqual(page["user_status"]["tutorial_step"], player_fixtures.tutorial_progress(self.db, "user"))
         self.assertEqual(page["new_mail_num"], database.player.unopened_mail_count(self.db, "user"))
 
     def test_mypage_recovery_commit_point_and_retry(self):
@@ -698,14 +695,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
         response.assert_not_called()
         self.assertEqual(json.dumps(incomplete), encoded)
 
-    def test_draw_rejects_incomplete_starter(self):
+    def test_draw_rejects_incomplete_definition(self):
         self.create("user", 0)
-        gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [41])
-        starter = character_inventory.stock(self.db, "user")[0]
-        del starter["param"]["em_spat"]
-        with mock.patch.object(database.gacha.GachaTransaction, "first_owned_character",
-                               return_value=(0, starter)), self.assertRaises(character_inventory.FormationUnavailable):
+        del self.characters[41]["param"]["em_spat"]
+        with self.assertRaises(ValueError):
             gacha.draw(self.db, "user", 1, catalog=self.characters)
         self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
@@ -737,7 +731,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with self.assertRaises(character_inventory.InventoryConflict):
             self.create("user", 1)
         self.assertEqual(database.player.tutorial_character(self.db, "user"), 89)
-        self.assertTrue(database.player.delete_save(self.db, "user"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "user"))
         self.assertIsNone(database.player.starter_selection(self.db, "user"))
         self.create("user", 1)
         self.assertEqual(database.player.tutorial_character(self.db, "user"), 73)
@@ -781,7 +775,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         economy = numeric_rules.load_economy_rewards(seed_db())
         self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Player")
         settings = {**numeric_rules.load_home_menu(seed_db())["initial_settings"], "bgno": 7}
-        home_state.save_settings(self.db, "user", "Chosen name", settings)
+        home_fixtures.save_settings(self.db, "user", "Chosen name", settings)
         self.create("user", 0)
         menu = home_state.menu(self.db, "user", economy)
         self.assertEqual((menu["name"], menu["bgno"], menu["btn"], menu["dscr"]),
@@ -794,7 +788,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         commander_rules = numeric_rules.load_commander_progression(seed_db())
         home_state.consume_tutorial_bp(self.db, "user", commander_rules, resource_rules, now=100)
         self.create("user", 0)
-        self.assertEqual(home_state.project(
+        self.assertEqual(home_fixtures.project(
             self.db, "user", commander_rules, resource_rules, now=100)["user_status"]["bp"], 2)
 
     def test_new_save_uses_editable_initial_display_name(self):
@@ -878,7 +872,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             transaction.update_home_settings("user", None, *old[1:])
         with ThreadPoolExecutor(max_workers=2) as executor:
             home = executor.submit(home_state.menu, self.db, "user", economy)
-            custom = executor.submit(home_state.save_settings, self.db, "user", "Custom name", settings)
+            custom = executor.submit(home_fixtures.save_settings, self.db, "user", "Custom name", settings)
             self.assertIn(home.result()["name"], ("Player", "Custom name"))
             custom.result()
         self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
@@ -891,15 +885,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
             service.save_request(self.db, service.SAVE_CREATE_PATH, {
                 "user_id": "user", "character_id": 0, "inviteCode": ""}, self.characters)
         self.assertFalse(database.player.save_exists(self.db, "user"))
-        database.player.create_save(self.db, "legacy", 41)
+        player_fixtures.create_save(self.db, "legacy", 41)
         with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("legacy"))
-        self.assertFalse(service.prepare_starter_inventory(
-            self.db, "legacy", 41, self.characters, True))
+        self.assertFalse(character_inventory.starter_inventory_initialized(self.db, "legacy"))
         self.assertEqual(character_inventory.count(self.db, "legacy"), 0)
         with self.assertRaises(LookupError):
-            service.character_list({"chara_id_list": "[1]"}, self.characters, True)
-        self.assertIsNone(service.character_list({"chara_id_list": "[1]"}, None, True))
+            service.character_list({"chara_id_list": "[1]"}, self.characters)
+        self.assertIsNone(service.character_list({"chara_id_list": "[1]"}, None))
         self.create("user", 0)
         payload = self.payload("user")
         payload["adv_part_id"] = 9
@@ -925,18 +918,18 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with database.inventory.inventory_transaction(self.db, write=True) as transaction:
             with self.assertRaises(LookupError):
                 transaction.save_commander_experience("missing", 1)
-        self.assertTrue(database.player.delete_save(self.db, "user"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "user"))
         with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("user"))
             self.assertEqual(transaction.commander_experience("other"), 0)
 
     def test_commander_award_and_recovery_cap_share_one_transaction(self):
         self.create("user", 0)
-        database.player.mark_tutorial_complete(self.db, "user")
+        player_fixtures.mark_tutorial_complete(self.db, "user")
         commander_rules = numeric_rules.load_commander_progression(seed_db())
         resource_rules = numeric_rules.load_recovery_rules(seed_db())
         old = commander_state.recovery_rules(1, resource_rules)
-        recovery.update(self.db, "user", old, resource="stamina", amount=10, now=100)
+        home_fixtures.update_recovery(self.db, "user", old, resource="stamina", amount=10, now=100)
         with self.assertRaises(RuntimeError):
             with database.commander.commander_transaction(self.db) as transaction:
                 updated = commander_state.award_in_transaction(
@@ -945,13 +938,13 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 raise RuntimeError("reward failed")
         with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertEqual(transaction.commander_experience("user"), 0)
-        self.assertEqual(recovery.update(self.db, "user", old, now=250)["stamina"], 10)
+        self.assertEqual(home_fixtures.update_recovery(self.db, "user", old, now=250)["stamina"], 10)
         with database.commander.commander_transaction(self.db) as transaction:
             updated = commander_state.award_in_transaction(
                 transaction, "user", 365, commander_rules, resource_rules, now=250)
             self.assertEqual((updated.level, updated.experience), (4, 365))
         new = commander_state.recovery_rules(4, resource_rules)
-        state = recovery.update(self.db, "user", new, now=250)
+        state = home_fixtures.update_recovery(self.db, "user", new, now=250)
         self.assertEqual((state["stamina"], state["stamina_max"], state["stamina_next"], state["bp_max"]),
                          (10, 25, 30, 3))
 
@@ -982,9 +975,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
             handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
             handler.server = SimpleNamespace(db=self.db, original_config=config,
-                                             character_inventory_enabled=True,
                                              character_catalog=self.characters,
-                                             character_placeholder_defaults=False,
                                              recovery_rules=None,
                                              tutorial_definitions=tutorials)
             handler.signed_protocol_available = mock.Mock(return_value=True)
@@ -998,7 +989,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         bill = {**payload, "sale_id": 0, "quantity": 1, "sub_id": -1}
         request(bill_path, bill, self.tutorials).respond.assert_called_once_with(
             409, {"error": "save unavailable"})
-        database.player.create_save(self.db, "buyer", 1)
+        player_fixtures.create_save(self.db, "buyer", 1)
         bill["user_id"] = "buyer"
         for invalid in ({**payload, "user_id": "buyer"}, {**bill, "quantity": 0}, {**bill, "sale_id": True},
                         {**bill, "sub_id": 2 ** 31}, {**bill, "user_id": ""}):
@@ -1023,10 +1014,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
         created = request(service.SAVE_CREATE_PATH,
                           {**payload, "character_id": 2, "inviteCode": ""}, self.tutorials)
         created.send_response.assert_called_once_with(200)
-        database.player.create_save(self.db, "sender", 1)
+        player_fixtures.create_save(self.db, "sender", 1)
         for expected_count in (0, 1):
             if expected_count:
-                database.player.add_pending_friend_request(self.db, "sender", "user")
+                player_fixtures.add_pending_friend_request(self.db, "sender", "user")
             handler = request(friend_path, identity, self.tutorials)
             handler.send_response.assert_called_once_with(200)
             decoded = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
@@ -1094,29 +1085,25 @@ class TutorialAcquisitionTests(unittest.TestCase):
         plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()
         self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["name"], "Player")
         settings = numeric_rules.load_home_menu(seed_db())["initial_settings"]
-        home_state.save_settings(self.db, "user", "Stored player", settings)
-        with (mock.patch.object(tutorial_fixture, "build_home_menu",
-                                side_effect=AssertionError("home fixture must not run"), create=True),
-              mock.patch.object(tutorial_fixture, "build_tutorial_home",
-                                side_effect=AssertionError("mypage fixture must not run"), create=True)):
-            handler = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
-            handler.send_response.assert_called_once_with(200)
-            plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
-            menu = json.loads(plaintext.split("\n", 2)[2])
-            self.assertEqual((menu["name"], len(menu["pp"]), menu["btn"]), ("Stored player", 5, []))
-            spent = request(service.USE_BP_PATH, payload, self.tutorials)
-            spent.send_response.assert_called_once_with(200)
-            handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
-            handler.send_response.assert_called_once_with(200)
-            plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
-            self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 5)
+        home_fixtures.save_settings(self.db, "user", "Stored player", settings)
+        handler = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
+        handler.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+        menu = json.loads(plaintext.split("\n", 2)[2])
+        self.assertEqual((menu["name"], len(menu["pp"]), menu["btn"]), ("Stored player", 5, []))
+        spent = request(service.USE_BP_PATH, payload, self.tutorials)
+        spent.send_response.assert_called_once_with(200)
+        handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
+        handler.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+        self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 5)
         update_name = request(service.UPDATE_DISPLAY_NAME_PATH, payload, self.tutorials)
         update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
         self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 5)
-        mission = {key: 0 for key in database.player._MISSION_COUNTERS}
+        mission = {key: 0 for key in player_fixtures.MISSION_COUNTERS}
         mission["defeat_enemy_array"] = []
-        self.assertTrue(database.player.record_tutorial_mission_battle(self.db, "user", mission))
+        self.assertTrue(player_fixtures.record_tutorial_mission_battle(self.db, "user", mission))
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.player.played_story_events(self.db, "user"), [(6, 0)])

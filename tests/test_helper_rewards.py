@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-import database.player
+from tests import inventory_fixtures, player_fixtures
 from game import character_definitions, character_inventory, grace
 from tests import test_campaign_protocol
 from tests.test_cat_battles import OPEN
@@ -13,20 +13,19 @@ from tests.test_simulated_routes import SignedRequestCase
 class HelperRewardTests(SignedRequestCase):
     def setUp(self):
         test_campaign_protocol.CampaignProtocolTests.setUp(self)
-        database.player.initialize_saves(self.db)
         character_inventory.acquire_starter(self.db, "2", 1, 5, self.catalog)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
 
     def grant(self, user, key):
         unit = character_definitions.stock_character(self.catalog, key, db=self.db)
-        character_inventory.grant(self.db, user, unit)
+        inventory_fixtures.grant(self.db, user, unit)
 
     def lend_grace_leader(self):
         unit = character_definitions.stock_character(self.catalog, 1, db=self.db)
         unit.update(grace_num=2, grace=[grace.ability(1, 10, kind=k) for k in ("training", "xp")])
-        character_inventory.grant(self.db, "2", unit)
+        inventory_fixtures.grant(self.db, "2", unit)
         self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0)
 
     def test_raid_uses_the_borrowed_leaders_experience_skill_but_preserves_points(self):

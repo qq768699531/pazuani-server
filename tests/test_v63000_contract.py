@@ -3,13 +3,12 @@
 import json
 from unittest import mock
 
+from tests import home_fixtures, inventory_fixtures
 from game import character_definitions
-from game import character_inventory
 from game import commander_state
 import admin.player
 import database.commander
 from game import numeric_rules
-from game import recovery
 from tests import fixtures, test_simulated_routes
 
 
@@ -68,7 +67,7 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
             self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 21)
             rules = commander_state.recovery_rules(1, numeric_rules.load_recovery_rules(self.db))
             clock.return_value += 600
-            recovery.update(self.db, "1", rules, resource="stamina", amount=2)
+            home_fixtures.update_recovery(self.db, "1", rules, resource="stamina", amount=2)
             clock.return_value += 179
             status = self.post("request_mypage")["user_status"]
             self.assertEqual((status["stamina"], status["stm_need_sec"]), (19, 1))
@@ -111,7 +110,7 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
     def add_twins(self):
         for serial in (7, 8):
             unit = character_definitions.stock_character(self.catalog, 89, serial, db=self.db)
-            character_inventory.grant(self.db, "1", unit)
+            inventory_fixtures.grant(self.db, "1", unit)
 
     def twins(self):
         return {row["serial_no"]: row for row in self.post("request_stock")["stock_array"]

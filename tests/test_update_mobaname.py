@@ -1,3 +1,5 @@
+from tests import definition_fixtures, home_fixtures, player_fixtures
+from tests import fixtures
 import base64
 import io
 import json
@@ -13,7 +15,6 @@ from unittest import mock
 from game import server_clock
 from game import account_deletion
 from client import sessions
-from game import home_state
 from client import mobage_account
 from client import mobage_sdk
 from web import account_handler
@@ -21,7 +22,6 @@ from web import account_server
 from game import character_inventory
 import database
 import database.commander
-import database.definitions as definition_database
 import database.player
 from game import numeric_rules
 from client import service
@@ -44,7 +44,7 @@ class UpdateMobanameTests(unittest.TestCase):
 
     def set_initial_name(self, name):
         settings = dict(numeric_rules.load_home_menu(self.paths)["initial_settings"])
-        definition_database.save_rules(self.paths, "home_menu_rules", {
+        definition_fixtures.save_rules(self.paths, "home_menu_rules", {
             "initial_display_name": name,
             "initial_settings": settings,
         })
@@ -57,7 +57,6 @@ class UpdateMobanameTests(unittest.TestCase):
                 original_config=self.config, signed_protocol_enabled=True,
                 character_catalog=self.characters,
                 tutorial_definitions=self.tutorials,
-                character_inventory_enabled=True,
             )
         server.server_address = ("127.0.0.1", 53164)
         server.game_endpoint = endpoint(53164)
@@ -157,7 +156,7 @@ class UpdateMobanameTests(unittest.TestCase):
                          (unit["char_id"], unit["serial_no"], 1, False))
 
     def test_published_startup_to_tutorial_battle(self):
-        self.server.initialize_guide_pools()
+        fixtures.seed_guide_pools(self.server.db, self.server.character_catalog, startup=True)
         payload = self.update_payload("100000042")
         def post(path, **fields):
             return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
@@ -260,11 +259,9 @@ class UpdateMobanameTests(unittest.TestCase):
         self.success_body(self.signed_request(self.server, service.SAVE_CREATE_PATH, {
             **payload, "character_id": 0, "inviteCode": "",
         }))
-        for enabled, catalog in ((False, self.characters), (True, None)):
-            self.server.character_inventory_enabled = enabled
-            self.server.character_catalog = catalog
-            handler = self.signed_request(self.server, service.EQUIP_DATA_PATH, payload)
-            self.error_body(handler, 503)
+        self.server.character_catalog = None
+        handler = self.signed_request(self.server, service.EQUIP_DATA_PATH, payload)
+        self.error_body(handler, 503)
 
     def test_published_save_initialization_rejects_invalid_request_and_unready_save(self):
         def reject(payload, status, **options):
@@ -277,19 +274,19 @@ class UpdateMobanameTests(unittest.TestCase):
         reject(payload, 400, invalid_signature=True)
         reject(payload, 409)
         self.assertFalse(database.player.save_exists(self.paths, "100000042"))
-        database.player.create_save(self.paths, "100000042", 1)
+        player_fixtures.create_save(self.paths, "100000042", 1)
         reject(payload, 409)
         self.assertFalse(character_inventory.starter_inventory_initialized(self.paths, "100000042"))
-        self.assertTrue(database.player.mark_tutorial_complete(self.paths, "100000042"))
+        self.assertTrue(player_fixtures.mark_tutorial_complete(self.paths, "100000042"))
         reject(payload, 409)
         self.assertTrue(database.player.is_tutorial_complete(self.paths, "100000042"))
 
     def test_published_existing_player_and_expiry_sweep(self):
         user = "100000042"
-        database.player.create_save(self.paths, user, 1)
+        player_fixtures.create_save(self.paths, user, 1)
         settings = numeric_rules.load_home_menu(self.paths)["initial_settings"]
-        home_state.save_settings(self.paths, user, "Player", settings)
-        self.assertTrue(database.player.mark_tutorial_complete(self.paths, user))
+        home_fixtures.save_settings(self.paths, user, "Player", settings)
+        self.assertTrue(player_fixtures.mark_tutorial_complete(self.paths, user))
         profile = mobage_account.login(self.paths, "phone", "Player", user)
         payload = self.update_payload(user)
         def post(path, **fields):
@@ -316,8 +313,8 @@ class UpdateMobanameTests(unittest.TestCase):
 
     def test_published_delete_and_withdraw(self):
         user = "100000042"
-        database.player.create_save(self.paths, user, 1)
-        database.player.create_save(self.paths, "100000043", 2)
+        player_fixtures.create_save(self.paths, user, 1)
+        player_fixtures.create_save(self.paths, "100000043", 2)
         profile = mobage_account.login(self.paths, "sdk", "Player", user)
         auth = mobage_sdk.dispatch(self.paths, dict(action="AuthorizeToken", device_id="sdk",
                                                      session_id=profile["session_id"]))

@@ -1,4 +1,5 @@
 """Apply the reviewed commemorative edition names, attributes, stars and missing shiny skills last. Provisional only."""
+from tools import definition_import
 import argparse
 from pathlib import Path
 import re
@@ -54,7 +55,7 @@ def fill_shiny_skills(db, pairs, templates):
                     effect = params[source]
                 record = dict(id=next_id, name=name, effect_id=next_id,
                               description=skill_research.lookup(name)[1])
-                definitions.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
+                definition_import.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
                 params[next_id] = effect
                 ids[name] = next_id
                 next_id += 1

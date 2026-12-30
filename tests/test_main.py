@@ -6,6 +6,8 @@ import socket
 import tempfile
 import unittest
 from ctypes import c_float
+
+from tests import definition_fixtures, inventory_fixtures, player_fixtures
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
@@ -22,7 +24,6 @@ from .isolated_server import endpoint
 
 from web import account_handler
 from web import account_server
-from client import tutorial_fixture
 from game import character_inventory
 from game import character_definitions
 import database
@@ -32,7 +33,6 @@ import database.core
 import database.player
 import database.restaurant
 from host import launcher as server_main
-from database import definitions as definition_database
 from client import service
 from client import wire_protocol
 
@@ -274,7 +274,7 @@ class MainServerTests(unittest.TestCase):
                 with database.restaurant.restaurant_transaction(server.db, write=True) as transaction:
                     transaction.update_restaurant_fullness(user["user_id"], 0.75)
                 self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
-                character_inventory.grant(
+                inventory_fixtures.grant(
                     server.db, user["user_id"],
                     character_definitions.stock_character(server.character_catalog, 1, serial_no=1, db=seed_db()))
                 self.assertEqual(request(get_path, {**query, "serial_no": 1}),
@@ -308,7 +308,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertTrue(request(get_path, query)["auto_awake"])
                 missing = self.signed_request(server, get_path, {**query, "user_id": "missing"})
                 missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
-                database.player.create_save(server.db, "no-selection", 1)
+                player_fixtures.create_save(server.db, "no-selection", 1)
                 with database.character.character_inventory_transaction(server.db, write=True) as transaction:
                     transaction.begin_starter_save("no-instance", 0, 1)
                     transaction.initialize_commander_experience("no-instance", 0)
@@ -321,7 +321,7 @@ class MainServerTests(unittest.TestCase):
                     ):
                         broken = self.signed_request(server, path, payload)
                         broken.respond.assert_called_once_with(409, {"error": "starter character unavailable"})
-                database.player.delete_save(server.db, user["user_id"])
+                player_fixtures.delete_save(server.db, user["user_id"])
                 created = self.signed_request(server, service.SAVE_CREATE_PATH, {
                     **user, "character_id": 0, "inviteCode": ""})
                 created.respond.assert_not_called()
@@ -554,7 +554,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     if selection == 0:
                         progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
-                            **payload, "progress": service.TUTORIAL_CLEAR})
+                            **payload, "progress": database.core.TUTORIAL_CLEAR})
                         self.assertEqual(progress.respond.call_args.args[0], 400)
                         self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     result = self.signed_request(server, "/~app03/v63000/request_battle_clr.php", {
@@ -647,7 +647,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertEqual(read_home()["name"], "Existing name")
                 with database.commander.commander_transaction(server.db) as transaction:
                     self.assertEqual(transaction.home_settings("000"), ("Existing name", *old[1:]))
-                database.player.create_save(server.db, "home-no-settings", 1)
+                player_fixtures.create_save(server.db, "home-no-settings", 1)
                 no_settings = {**home_payload, "user_id": "home-no-settings"}
                 for path in (service.HOME_PARAM_PATH, service.UPDATE_DISPLAY_NAME_PATH):
                     with self.assertLogs(level="WARNING") as logs:
@@ -709,7 +709,7 @@ class MainServerTests(unittest.TestCase):
                     "user_id": "missing", "session_id": "test", "device_id": "test",
                     "adv_part_id": 1, "event_type": 1})
                 missing_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
-                database.player.create_save(server.db, "legacy", 1)
+                player_fixtures.create_save(server.db, "legacy", 1)
                 self.assertIsNone(database.player.starter_selection(server.db, "legacy"))
                 with self.assertLogs(level="WARNING") as logs:
                     legacy = self.signed_request(server, service.ADV_PART_PATH, {
@@ -749,8 +749,6 @@ class MainServerTests(unittest.TestCase):
 
             with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
-                  mock.patch.object(tutorial_fixture, "build_tutorial_story",
-                                    side_effect=AssertionError("story fixture must not run")),
                   mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True,
                                     side_effect=exercise) as serve,
                   mock.patch.object(account_server.AccountServer, "server_close")):
@@ -812,18 +810,12 @@ class MainServerTests(unittest.TestCase):
 
 
     def test_startup_logs_only_addresses_after_listener_ready_without_services(self):
-        initializers = (
-            (account_server.database.player, "initialize_saves"),
-            (account_server.gacha, "initialize"),
-        )
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             runtime = Path(directory)
             (runtime / "resource" / "UI").mkdir(parents=True)
             (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            seed_calls = [stack.enter_context(mock.patch.object(module, name))
-                          for module, name in initializers]
             stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
                                                  return_value=None))
             serve = stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
@@ -846,9 +838,6 @@ class MainServerTests(unittest.TestCase):
             characters.assert_called_once()
             tutorials.assert_called_once()
             gifts.assert_called_once()
-            for initialize in seed_calls:
-                initialize.assert_called_once_with(
-                    test_db(runtime))
             serve.assert_called_once()
 
     def test_failed_definition_load_does_not_log_addresses(self):
@@ -878,7 +867,7 @@ class MainServerTests(unittest.TestCase):
             db = test_db(runtime)
             db.mysql.verify()
             import database
-            database.player.create_save(db, "signed-user", 42)
+            player_fixtures.create_save(db, "signed-user", 42)
             self.assertTrue(database.player.save_exists(db, "signed-user"))
             self.assertFalse((runtime / "original-cipher.key").exists())
             self.assertFalse((runtime / "original-signature.key").exists())
@@ -979,10 +968,10 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             run_isolated(directory)
             db = test_db(directory)
-            database.player.create_save(db, "restart", 1)
+            player_fixtures.create_save(db, "restart", 1)
             story = character_definitions.load_story_character(db)[32000]
             story["name"] = "Edited story character"
-            definition_database.save_story_character(db, story)
+            definition_fixtures.save_story_character(db, story)
             run_isolated(directory)
             self.assertTrue(database.player.save_exists(db, "restart"))
             self.assertEqual(character_definitions.load_story_character(db)[32000], story)

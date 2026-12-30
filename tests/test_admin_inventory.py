@@ -4,6 +4,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+from tests import inventory_fixtures, player_fixtures
 from tests.fixtures import trace_sql
 from database.core import StorageConflict, connect
 from tests.mysql_instance import seed_db, test_db
@@ -23,15 +24,14 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = test_db(directory.name)
-        database.player.initialize_saves(self.path)
         self.catalog = character_definitions.load(self.path)
         for user, character in (("one", 1), ("two", 3)):
-            database.player.create_save(self.path, user, character)
-            character_inventory.initialize_starter_inventory(
+            player_fixtures.create_save(self.path, user, character)
+            inventory_fixtures.initialize_starter_inventory(
                 self.path, user, character_definitions.stock_character(self.catalog, character, db=seed_db()))
         second = character_definitions.stock_character(self.catalog, 2, db=seed_db())
         second["opaque_state"] = {"keep": [1, 2, 3]}
-        character_inventory.grant(self.path, "one", second)
+        inventory_fixtures.grant(self.path, "one", second)
 
     def records(self, user="one"):
         return admin.instances(self.path, user)["instances"]
@@ -61,7 +61,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         before = read(admin.instances, 3)["instances"]
         read(admin.formation, 5)
         for serial in range(1, 50):
-            character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial, db=seed_db()))
+            inventory_fixtures.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial, db=seed_db()))
         with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
             tx.move_character("one", 2, 0, store=True)
         page = read(admin.instances, 3)
@@ -112,7 +112,6 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         result = admin.update_instances(self.path, "one", [self.change(result, exp=0)])["instances"][0]
         self.assertEqual(result["values"]["lv"], 1)
         self.path.mysql.verify()
-        database.player.initialize_saves(self.path)
         self.assertEqual(self.records()[0], result)
         self.assertEqual(character_definitions.load(self.path), self.catalog)
         self.assertEqual(character_inventory.stock(self.path, "two", self.catalog), other)
@@ -153,14 +152,14 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(sorted(result), ["conflict", "saved"])
 
     def test_formation_roundtrip_five_slots_ownership_and_failed_batch_rollback(self):
-        character_inventory.save_formation(self.path, "one", 0, [{"tblId": 2, "slotList": [None] * 5}])
+        inventory_fixtures.save_formation(self.path, "one", 0, [{"tblId": 2, "slotList": [None] * 5}])
         previous = admin.formation(self.path, "one")
         slots = [None, None, None, None, {"id": 2, "sn": 0}]
         result = admin.update_formation(self.path, "one", {
             "tables": [{"tblId": 2, "slotList": slots}], "equip_tbl_id": 2}, previous["revision"])
         self.path.mysql.verify()
         self.assertEqual(admin.formation(self.path, "one")["values"], result["values"])
-        self.assertEqual(character_inventory.home_party(self.path, "one", self.catalog)[4]["iImageNo"], 2)
+        self.assertEqual(inventory_fixtures.home_party(self.path, "one", self.catalog)[4]["iImageNo"], 2)
         self.assertEqual(character_inventory.equip_data(self.path, "one")["equipData"]["equip_tbl_id"], 2)
         invalid_slots = ([], [None] * 5, [{"id": 3, "sn": 0}] + [None] * 4,
                          [{"id": 2, "sn": 0}] * 2 + [None] * 3)
@@ -184,8 +183,8 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         database.player.record_story_played(self.path, "one", 10, 20)
         events = database.player.played_story_events(self.path, "one")
         state = tutorials.update_tutorial(self.path, "one", {"progress": 5, "topics": 3}, before["revision"])
-        self.assertEqual(database.player.tutorial_progress(self.path, "one"), 5)
-        self.assertEqual(database.player.tutorial_topics(self.path, "one"), 3)
+        self.assertEqual(player_fixtures.tutorial_progress(self.path, "one"), 5)
+        self.assertEqual(player_fixtures.tutorial_topics(self.path, "one"), 3)
         for changes, confirmed in (({"progress": 4}, False), ({"topics": 1}, False),
                                    ({"progress": 9, "topics": 7}, False)):
             with self.assertRaises(ValueError):
@@ -196,7 +195,6 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tutorials.update_tutorial(self.path, "one", {"progress": 0}, state["revision"])
         self.path.mysql.verify()
-        database.player.initialize_saves(self.path)
         self.assertEqual(tutorials.tutorial(self.path, "one"), state)
         self.assertEqual(database.player.played_story_events(self.path, "one"), events)
         self.assertEqual(tutorials.tutorial(self.path, "two"), before)

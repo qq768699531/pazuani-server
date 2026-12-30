@@ -2,7 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from unittest import mock
 
-from database import activities, login_rewards, mail, player
+from tests import player_fixtures
+from database import activities, login_rewards, mail
 from game import wallet
 from .test_simulated_routes import SignedRequestCase
 
@@ -10,7 +11,7 @@ from .test_simulated_routes import SignedRequestCase
 class LoginRewardTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.clock = self.enterContext(mock.patch("game.server_clock.unix_seconds"))
         self.time(1)
 
@@ -51,7 +52,7 @@ class LoginRewardTests(SignedRequestCase):
         self.assertEqual(self.login(user="2")["usedSheetNo"], -1)
         with activities.transaction(self.db) as tx:
             self.assertEqual(tx.value("2", "login.last", -1), -1)
-        player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         self.assertEqual(self.login(user="2")["countLoginTotal"], 1)
         preview = self.login(1)
         self.assertEqual((preview["countLogin"], preview["nextDaySec"]), (0, 86400 - 60))

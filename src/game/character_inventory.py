@@ -88,41 +88,13 @@ def encode_character(character):
     return data
 
 
-def grant(db, user_id, character):
-    """仅供服务内部授予已经准备好的实例，不提供客户端授予接口。"""
-    data = encode_character(character)
-    with database.character.character_inventory_transaction(db, write=True) as transaction:
-        if not transaction.save_exists(user_id):
-            return None
-        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.commit()
-        return True
-
-
 def acquire_starter(db, user_id, selection, character_id, catalog):
     """Create the save and acquire only its selected starter in one transaction."""
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
-    return _create_save(db, user_id, selection, character_id, catalog)
-
-
-def initialize_helpers(db, catalog):
-    """五系助战各有独立存档，不占用真实玩家的好友名额。"""
-    for character_id, name in ((1, "火丸"), (5, "雪丸"), (9, "風丸"), (13, "光丸"), (17, "影丸")):
-        row = catalog.get(character_id)
-        if not row or row.get("resource_only") or "awake_param" not in row:
-            continue
-        _create_save(db, f"helper-{character_id:02d}", None, character_id, catalog, name)
-
-
-def _create_save(db, user_id, selection, character_id, catalog, helper_name=None):
     with database.character.character_inventory_transaction(db, write=True) as transaction:
         state = transaction.starter_state(user_id)
-        if helper_name and (state is not None or transaction.account_display_name(user_id)):
-            return False
         if state is None and not transaction.begin_starter_save(user_id, selection, character_id):
-            if helper_name:
-                return False
             state = transaction.starter_state(user_id, current=True)
             if state is None:
                 raise InventoryConflict("starter save was not created")
@@ -130,47 +102,32 @@ def _create_save(db, user_id, selection, character_id, catalog, helper_name=None
             if state != (character_id, selection, 1):
                 raise InventoryConflict("starter selection conflicts with existing save")
             return True
-        definitions = transaction.initial_definitions()
-        character = character_definitions.stock_character(catalog, character_id, db=definitions)
-        commander_rules = numeric_rules.load_commander_progression(definitions)
-        initial_wallet = numeric_rules.load_economy_rewards(definitions)
-        resource_rules = numeric_rules.load_recovery_rules(definitions)
-        home_rules = numeric_rules.load_home_menu(definitions)
-        data = encode_character(character)
-        transaction.initialize_commander_experience(user_id, commander_rules["initial_total_experience"])
-        transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
-        rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
-        recovery.initialize_in_transaction(transaction, user_id, rules,
-                                           resource_rules["initial_stamina"], resource_rules["initial_bp"])
-        display_name = helper_name or transaction.account_display_name(user_id)
-        if display_name is None:
-            display_name = home_rules["initial_display_name"]
-        else:
-            numeric_rules.validate_display_name(display_name)
-        transaction.create_home_settings(
-            user_id, display_name, dict(home_rules["initial_settings"]), [], [])
-        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
+        _initialize_player(transaction, user_id, character_id, catalog, transaction.account_display_name(user_id))
         transaction.commit()
         return True
 
 
-def initialize_starter_inventory(db, user_id, character):
-    """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
+def _initialize_player(transaction, user_id, character_id, catalog, display_name):
+    definitions = transaction.initial_definitions()
+    character = character_definitions.stock_character(catalog, character_id, db=definitions)
+    commander_rules = numeric_rules.load_commander_progression(definitions)
+    initial_wallet = numeric_rules.load_economy_rewards(definitions)
+    resource_rules = numeric_rules.load_recovery_rules(definitions)
+    home_rules = numeric_rules.load_home_menu(definitions)
     data = encode_character(character)
-    with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as transaction:
-        row = transaction.starter_character(user_id)
-        if row is None:
-            return None
-        if transaction.starter_inventory_initialized(user_id):
-            return True
-        if row[0] != character["char_id"]:
-            raise ValueError("starter character does not match save")
-        if transaction.has_inventory_or_formation(user_id):
-            raise InventoryConflict("character inventory already initialized")
-        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
-        return True
+    transaction.initialize_commander_experience(user_id, commander_rules["initial_total_experience"])
+    transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
+    rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
+    recovery.initialize_in_transaction(transaction, user_id, rules,
+                                       resource_rules["initial_stamina"], resource_rules["initial_bp"])
+    if display_name is None:
+        display_name = home_rules["initial_display_name"]
+    else:
+        numeric_rules.validate_display_name(display_name)
+    transaction.create_home_settings(
+        user_id, display_name, dict(home_rules["initial_settings"]), [], [])
+    transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
+    transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
 
 
 def stock(db, user_id, catalog=None, *, path="stock", stored=False):
@@ -240,14 +197,6 @@ def project_grace_capability(character, maximum):
     if maximum:
         projected["isGraceSynthesis"] = True
     return projected
-
-
-def save_formation(db, user_id, equip_tbl_id, tables):
-    with database.character.character_inventory_transaction(db, write=True) as transaction:
-        result = save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables)
-        if result:
-            transaction.commit()
-        return result
 
 
 def save_player_formation(db, user_id, equip_tbl_id, tables, catalog):
@@ -469,10 +418,6 @@ def equip_data_in_transaction(transaction, user_id, catalog):
         table["charaList"].extend(
             _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
     return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
-
-
-def home_party(db, user_id, catalog=None):
-    return home_party_from_equipment(equip_data(db, user_id, catalog))
 
 
 def display_model(character):

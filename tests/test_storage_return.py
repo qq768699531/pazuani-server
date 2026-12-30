@@ -2,17 +2,17 @@
 
 import json
 
-import database.player
-from game import character_definitions, character_inventory
+from tests import inventory_fixtures, player_fixtures
+from game import character_definitions
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class StorageReturnTests(SignedRequestCase):
     def test_incomplete_second_identity_does_not_return_either_character(self):
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         rows = []
         for char in (73, 89):
-            character_inventory.grant(self.db, "1", character_definitions.stock_character(
+            inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
                 self.catalog, char, db=self.db))
             rows.append(dict(chara_id=char, serial_no=0))
         self.post("request_send_chara_storage_room", chara_list=json.dumps(rows))

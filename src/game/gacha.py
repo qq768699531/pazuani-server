@@ -1,6 +1,4 @@
 """多类型抽取实现，规则和概率均不代表原版服务。"""
-# 卡池名单按时期和形态核对。混合不同期别及等权是项目约定，不能由画师发帖推出原服权重。
-# [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 import random
 from dataclasses import dataclass
@@ -10,7 +8,7 @@ import database.gacha
 from database import definitions
 import database.gift_store
 from game import (
-    character_definitions, character_inventory, character_synthesis, draw_settings, grace,
+    character_definitions, character_inventory, character_synthesis, grace,
     numeric_rules, puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
 )
 from game.domain import synthesis
@@ -35,6 +33,7 @@ BILL_TABS = {
 }
 TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
 STEP_KEYS = (25, 26, 27)
+CAMPAIGN_BOSSES = (142, 149, 156, 163)
 
 
 def published_pool(kind):
@@ -54,135 +53,10 @@ def steps(configs):
     return dict(sorted(groups))
 
 
-# 待核实候选，按武将 ID 匹配，星级用于排除未导入资料的占位定义。
-# 待核实素材名单。普通五色强化猫可在两个活动池中分别获得。
-_COLOR_CATS = {1381: 5, 1382: 5, 1383: 5, 426: 5, 1384: 5}
-GUIDE_POOLS = {
-    "medal": {
-        **_COLOR_CATS,
-        1385: 3, 1386: 3, 1387: 3, 1388: 3, 1389: 3,  # 五色ちびねこ
-        425: 4,  # 銀ねこ
-        788: 4, 789: 5,  # 銅・銀たぬき
-    },
-    "tough_medal": {
-        **_COLOR_CATS,
-        3091: 6, 3092: 6, 3093: 6, 424: 6, 3094: 6,  # 五色上級ねこ
-        789: 5, 790: 6, 791: 7,  # 銀・金・黒たぬき
-    },
-    "rare": {
-        146: 4,  # 山県昌景
-        153: 4,  # 柿崎景家
-        160: 4,  # 鬼庭綱元
-        168: 4,  # 丹羽長秀
-        176: 4,  # 加藤清正
-        185: 4,  # 服部半蔵
-        144: 5,  # 飯富虎昌
-        151: 5,  # 宇佐美定満
-        159: 5,  # 片倉景綱
-        166: 5,  # 柴田勝家
-        171: 5,  # 羽柴秀吉
-        183: 5,  # 井伊直政
-        172: 6,  # 関白・豊臣秀吉
-        182: 6,  # 本多忠勝
-    },
-    "friend": {
-        1: 3,  # 慶次郎
-        5: 3,  # 弁丸
-        9: 3,  # 五右衛門
-        13: 3,  # 茶々
-        17: 3,  # 風魔忍者
-    },
-    "black": {
-        4: 6,  # 炎槍・前田慶次
-        8: 6,  # 名将・真田幸村
-        12: 6,  # 大盗賊・石川五右衛門
-        16: 6,  # 救世済民・顕如
-        20: 6,  # 五代目風魔小太郎
-        871: 6,  # 濃姫
-    },
-    "gold": {
-        1038: 6,  # 大友宗麟＋
-        142: 5,  # 武田信玄
-        149: 5,  # 上杉謙信
-        156: 5,  # 伊達政宗
-        163: 5,  # 織田信長
-        179: 5,  # 徳川家康
-    },
-    "silver": {
-        152: 5,  # 直江兼続
-        175: 5,  # 石田三成
-        474: 5,  # 明智光秀
-        828: 5,  # 浅井長政
-        831: 5,  # お市
-        1002: 5,  # 毛利元就
-    },
-    "wonder": {
-        1664: 6,  # 朱雀
-        1666: 6,  # 青龍
-        1668: 6,  # 白虎
-        1670: 6,  # 麒麟
-        1672: 6,  # 玄武
-        200015: 7,  # ジョカ・炎
-        200016: 7,  # ジョカ・氷
-        200017: 7,  # ジョカ・嵐
-        200018: 7,  # ジョカ・聖
-        200019: 7,  # ジョカ・魔
-        200029: 7,  # 八岐大蛇・炎
-        200030: 7,  # 八岐大蛇・氷
-        200031: 7,  # 八岐大蛇・嵐
-        200032: 7,  # 八岐大蛇・聖
-        200033: 7,  # 八岐大蛇・魔
-    },
-}
-
-
-SENGOKU_ROSTER = {7993: 5, 8220: 5, 8221: 6, 8900: 7, 9190: 6, 9220: 6, 9221: 7}
-STEPUP_ROSTER = {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 9547: 7}
-CAMPAIGN_BOSSES = {142: 5, 149: 5, 156: 5, 163: 5}
-_INITIAL_TABS = {
-    "friend": ("フレンドガチャ", "１日１回無料"),
-    "black": ("黒ガチャ", "黒の巻物"),
-    "gold": ("金ガチャ", "金の巻物"),
-    "silver": ("銀ガチャ", "銀の巻物"),
-    "wonder": ("不可思議ガチャ", "不可思議な神符"),
-    "tough_medal": ("強敵幻玉ガチャ", "強敵幻玉で強化・覚醒用武将を獲得"),
-    "rare": ("レアガチャ", "召集令状または無料で１回"),
-    "rare_10": ("10連レアガチャ", "10回＋１回、★５武将１体確定"),
-    "sengoku": ("戦国ガチャ", "戦国絵巻または無料で３連"),
-    "sengoku10": ("１０連戦国ガチャ", "10回＋１回"),
-    "stepup": ("ステップアップガチャ", "３回目は最高レア。毎回ダルマの鍵１個付き"),
-    "boss": ("総大将ガチャ", "初回無料"),
-}
-
-
-def seed_guide_pools(db, catalog, *, startup=False):
-    """首次建库发布已核对的常驻名单。单独导入候选不改变开关。"""
-    available = set(pool_ids(catalog))
-    complete = {}
-    rosters = dict(GUIDE_POOLS)
-    if startup:
-        # Only the verified forms are part of the starter pools. The larger
-        # historical guide rosters remain available for separate review.
-        rosters.update(black={i: 6 for i in (4, 8, 12, 16, 20)},
-                       gold={**CAMPAIGN_BOSSES, 179: 5}, silver={i: 5 for i in (152, 175, 474)},
-                       boss=CAMPAIGN_BOSSES, sengoku=SENGOKU_ROSTER, sengoku10=SENGOKU_ROSTER,
-                       stepup=STEPUP_ROSTER)
-    for kind, roster in rosters.items():
-        if all(key in available and catalog[key].get("star_level") == stars
-               for key, stars in roster.items()):
-            complete[kind] = roster
-    if complete:
-        draw_settings.seed_rosters(db, complete, open_tabs=_INITIAL_TABS if startup else None)
-
-
 class MissingTicket(LookupError):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
-
-
-def initialize(db):
-    return database.gacha.initialize_gacha(db)
 
 
 def visible_configs(tx, catalog, now):
@@ -492,9 +366,8 @@ def _charge_draw(tx, user, kind, count, now):
         raise MissingTicket(kind, "invalid draw material")
 
 
-def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
+def draw(db, user_id, count, request_id=None, *, catalog,
          mode="friend", target=None, group=1, area=None, level=None):
-    """Draw from visible definitions when enabled, retaining starter-only fixture support."""
     validate_draw(user_id, count, request_id)
     if mode == "campaign":
         kind, count = CAMPAIGN[group]
@@ -507,7 +380,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         request_id = f"{prefix}:{request_id}"
 
     with database.gacha.gacha_transaction(db) as transaction:
-        return _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, target, kind,
+        return _draw(transaction, user_id, count, request_id, catalog, mode, target, kind,
                      area=area, level=level)
 
 
@@ -534,7 +407,7 @@ def _stepup_result(transaction, user, kind, request, catalog, receipt=None):
     if not tx.save_exists(user):
         raise LookupError("missing save")
     before = tx.value(user, kind)
-    units = _draw(transaction, user, 1, request, catalog, True, "stepup", None, kind,
+    units = _draw(transaction, user, 1, request, catalog, "stepup", None, kind,
                   receipt=receipt)
     slot = "stepup.bonus." + request if request else None
     if tx.value(user, kind) == before:
@@ -579,16 +452,16 @@ def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
                 raise LookupError("invalid draw order")
             kind = BILL_TABS[sale][0]
             units = _draw(transaction, user, count, "bill:" + receipt, catalog,
-                          True, kind, None, kind, receipt=receipt)
+                          kind, None, kind, receipt=receipt)
             return DrawResult(units)
         if count != 1 or sale <= 0:
             raise LookupError("invalid boss order")
-        units = _draw(transaction, user, count, "bill:" + receipt, catalog, True, "boss", target,
+        units = _draw(transaction, user, count, "bill:" + receipt, catalog, "boss", target,
                       "boss", sale=sale, receipt=receipt)
         return DrawResult(units, target=target)
 
 
-def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, target, kind, *,
+def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, *,
           sale=None, receipt=None, area=None, level=None):
     if request_id is not None:
         previous = transaction.previous_draw(user_id, request_id)
@@ -609,7 +482,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
             raise BossUnavailable("Missing capture level")
         if capture and boss_free(transaction.progress, user_id, target):
             price = 0
-        if not random_pool or count != 1 or bool(price) != (sale is not None):
+        if count != 1 or bool(price) != (sale is not None):
             raise BossUnavailable("Boss payment route mismatch")
         if sale is not None and sale != price:
             raise BossUnavailable("Boss price changed")
@@ -621,26 +494,12 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
     char_id = save[0]
     if not character_inventory.is_inventory_number(char_id):
         raise ValueError("invalid starter character id")
-    if not random_pool:
-        if char_id not in transaction.progress.draw_weights(kind):
-            raise LookupError("starter outside draw pool")
-        source = transaction.first_owned_character(user_id, char_id)
-        if source is None:
-            raise LookupError("starter character not owned")
-        original = character_inventory._project_character(
-            source[1], char_id, source[0], catalog, None, None, None, "gacha.starter")
-        character_inventory.encode_character(original)
-        if original["char_id"] != char_id or original["serial_no"] != source[0]:
-            raise ValueError("inconsistent character instance")
-
-    if not random_pool and kind in database.gacha.SHARED_PANEL_KINDS:
-        raise LookupError("campaign requires a pool")
-    if random_pool and mode != "boss":
+    if mode != "boss":
         if kind == "box":
             pool, opened = box_pool(transaction.progress, catalog, user_id)
         else:
             pool, configured = configured_pool(transaction.progress, catalog, kind)
-    if random_pool and not pool:
+    if not pool:
         raise LookupError("empty character pool")
     progress = transaction.progress
     if mode != "boss" and stock_blocked(progress, user_id):
@@ -669,29 +528,16 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
                 bonus_pool = guaranteed_pool(catalog, kind, pool)
             picks.extend(random.choices(bonus_pool, weights=[configured[key] for key in bonus_pool], k=1))
     else:
-        picks = random.choices(pool, k=count) if pool else [char_id] * count
+        picks = random.choices(pool, k=count)
 
     results = []
     for char_id in picks:
-        if catalog:
-            captured_level = capture["level"] if capture and target == char_id else None
-            unit = grant_unit(transaction, user_id, catalog, char_id, level=captured_level)
-            # MyPageCommonDarumaResult.Obj.SetChara consumes this flag for each new card.
-            if mode != "boss":
-                apply_stock_settings(transaction, user_id, unit, catalog)
-            results.append(unit)
-            continue
-        total, last_serial = transaction.inventory_capacity(user_id, char_id)
-        serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
-                                     1, MAX_INVENTORY)[0]
-        character = {
-            "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
-            "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
-            "new_flag": True,
-        }
-        data = character_inventory.encode_character(character)
-        transaction.add_character(user_id, char_id, serial_no, data)
-        results.append(data)
+        captured_level = capture["level"] if capture and target == char_id else None
+        unit = grant_unit(transaction, user_id, catalog, char_id, level=captured_level)
+        # MyPageCommonDarumaResult.Obj.SetChara consumes this flag for each new card.
+        if mode != "boss":
+            apply_stock_settings(transaction, user_id, unit, catalog)
+        results.append(unit)
     if mode == "boss" and sale is None and request_id:
         transaction.progress.put(user_id, request_id, target)
     if capture:

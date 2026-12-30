@@ -1,4 +1,5 @@
 """Reconcile reviewed panel layouts with the earlier poster and evolution imports."""
+from tools import definition_import
 import re
 
 from tools.research_db import apply_fields, character_fields
@@ -12,7 +13,7 @@ def no_special(db):
     """an explicit なし in the special field. No puzzle shape."""
     records, _ = definitions.read_connection(db)
     key = 1 + max(r["id"] for group in records[2:4] for r in group)
-    definitions.insert_skill_with_effect(
+    definition_import.insert_skill_with_effect(
         db, dict(id=key, kind="special", name="なし", description="", effect_id=key),
         dict(id=key, param=dict.fromkeys(definition_fields.SPECIAL, 0)))
     return key

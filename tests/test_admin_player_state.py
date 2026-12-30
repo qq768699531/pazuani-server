@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests import home_fixtures, inventory_fixtures, mail_fixtures, player_fixtures
 from tests.fixtures import trace_sql
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
@@ -12,7 +13,6 @@ import database.commander
 import database.player
 import database.restaurant
 from game import gacha
-from game import home_state
 from game import mail
 from game import numeric_rules
 from game import preferences
@@ -28,15 +28,13 @@ class PlayerStateTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = test_db(directory.name)
-        database.player.initialize_saves(self.path)
-        gacha.initialize(self.path)
-        database.player.create_save(self.path, "one", 1)
-        database.player.create_save(self.path, "two", 2)
+        player_fixtures.create_save(self.path, "one", 1)
+        player_fixtures.create_save(self.path, "two", 2)
         self.catalog = character_definitions.load(self.path)
 
     def test_existing_home_preferences_and_restaurant_roundtrip_and_conflicts(self):
         preferences.set_picture(self.path, "one", 0)
-        home_state.save_settings(self.path, "one", "Original",
+        home_fixtures.save_settings(self.path, "one", "Original",
                                  dict(numeric_rules.load_home_menu(seed_db())["initial_settings"]))
         with database.restaurant.restaurant_transaction(self.path, write=True) as transaction:
             transaction.update_restaurant_fullness("one", 0.2)
@@ -95,7 +93,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertEqual(len(reads), 3, reads)
 
     def test_mail_without_reward_roundtrips_detail_version(self):
-        mail.deliver(self.path, "one", "text", "Greetings", "Body", "2026-01-01T00:00:00Z", True)
+        mail_fixtures.deliver(self.path, "one", "text", "Greetings", "Body", "2026-01-01T00:00:00Z", True)
         with database.core.connect(self.path) as conn, conn:
             conn.execute("DELETE FROM mail_rewards WHERE user_id=%s AND uid=%s", ("one", "text"))
         row = admin_database.player_detail(self.path, "one")["mail"][0]
@@ -110,7 +108,7 @@ class PlayerStateTests(unittest.TestCase):
 
     def test_admin_can_mark_plain_mail_read_but_cannot_hide_currency(self):
         for uid, rewards in (("plain", {}), ("coin", dict(money=2)), ("orb", dict(anitama=1))):
-            mail.deliver(self.path, "one", uid, "Title", "Body", "2026-01-01T00:00:00Z", False, **rewards)
+            mail_fixtures.deliver(self.path, "one", uid, "Title", "Body", "2026-01-01T00:00:00Z", False, **rewards)
         rows = {m["uid"]: m for m in admin_database.player_detail(self.path, "one")["mail"]}
         for uid in ("coin", "orb"):
             with self.assertRaisesRegex(ValueError, "unclaimed"):
@@ -123,7 +121,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertEqual(mail.open_all(self.path, "one")["anitama"], 1)
 
     def test_mail_edit_preserves_claims_and_rejects_stale_content(self):
-        mail.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)
+        mail_fixtures.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)
         row = admin_database.player_detail(self.path, "one")["mail"][0]
         changed = state.update_mail(self.path, "one", "mail", {"subject": "Changed", "money": 9}, row["revision"])
         with self.assertRaisesRegex(ValueError, "changed since"):
@@ -155,7 +153,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertEqual(values[:4], (1, 100, 1, 200))
 
     def test_gacha_config_reaches_actual_parameters_draw_and_retry(self):
-        character_inventory.initialize_starter_inventory(
+        inventory_fixtures.initialize_starter_inventory(
             self.path, "one", character_definitions.stock_character(self.catalog, 1, db=seed_db()))
         fixtures.open_pool(self.path, "friend", [1])
         original = pool_forms.gacha_config(self.path)
@@ -169,7 +167,6 @@ class PlayerStateTests(unittest.TestCase):
                                             original["revision"])
         with self.assertRaisesRegex(ValueError, "changed since"):
             pool_forms.update_gacha_config(self.path, {"title": "stale"}, original["revision"])
-        gacha.initialize(self.path)
         self.assertEqual(pool_forms.gacha_config(self.path)["revision"], current["revision"])
         self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
         with patch("game.server_clock.unix_seconds", return_value=99), self.assertRaises(LookupError):

@@ -33,7 +33,6 @@ class OperationKeys(unittest.TestCase):
                         c.execute(f"INSERT INTO {table} VALUES (NULL,{values[1:]}")
                     c.execute(f"DELETE FROM {table}")
                 conn.commit()
-            chara_boost.initialize(db)
             boost = dict(chara_id=1, start_date=1, end_date=5, atk_rate=2,
                          **{key: True for key in chara_boost.STAGES})
             version = chara_boost.read(db)[1]

@@ -4,6 +4,9 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+
+from tests import inventory_fixtures, player_fixtures
+from tools import initial_data
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 from email.message import Message
@@ -19,8 +22,7 @@ import database.activities
 import database.character
 import database.core
 import database.gacha
-import database.player
-from game import gacha
+from game import character_definitions, gacha
 from client import service
 from client import wire_protocol
 from . import fixtures
@@ -31,12 +33,12 @@ class GachaTests(unittest.TestCase):
         expected = {"sengoku": {7993: 5, 8220: 5, 8221: 6, 8900: 7, 9190: 6, 9220: 6, 9221: 7},
                     "stepup": {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 9547: 7}}
         catalog = {key: {"star_level": stars, "model_id": key, "param": {"rarity_id": stars},
-                         "awake_param": {}} for roster in (*gacha.GUIDE_POOLS.values(), *expected.values())
+                         "awake_param": {}} for roster in (*initial_data.GUIDE_POOLS.values(), *expected.values())
                    for key, stars in roster.items()}
-        gacha.seed_guide_pools(self.db, catalog, startup=True)
+        fixtures.seed_guide_pools(self.db, catalog, startup=True)
         configs = database.gacha.configs(self.db)
         for kind, roster in {**expected, "sengoku10": expected["sengoku"],
-                             **{k: gacha.GUIDE_POOLS[k] for k in ("rare", "wonder", "tough_medal")}}.items():
+                             **{k: initial_data.GUIDE_POOLS[k] for k in ("rare", "wonder", "tough_medal")}}.items():
             self.assertTrue(configs[kind].enabled, kind)
             entries = database.gacha.pools_for(self.db, kind)["entries"]
             self.assertEqual({row["id"]: row["weight"] for row in entries}, dict.fromkeys(roster, 1))
@@ -48,14 +50,14 @@ class GachaTests(unittest.TestCase):
 
     def test_guide_rosters_require_complete_definitions_and_preserve_edits(self):
         catalog = {key: {"star_level": stars, "model_id": key, "param": {}, "awake_param": {}}
-                   for roster in gacha.GUIDE_POOLS.values() for key, stars in roster.items()}
+                   for roster in initial_data.GUIDE_POOLS.values() for key, stars in roster.items()}
         original = database.gacha.pools_for(self.db, "friend")
         catalog[1038]["resource_only"] = True
-        gacha.seed_guide_pools(self.db, catalog)
+        fixtures.seed_guide_pools(self.db, catalog)
         self.assertEqual(database.gacha.pools_for(self.db, "gold")["entries"], [])
         del catalog[1038]["resource_only"]
-        gacha.seed_guide_pools(self.db, catalog)
-        gacha.seed_guide_pools(self.db, catalog)
+        fixtures.seed_guide_pools(self.db, catalog)
+        fixtures.seed_guide_pools(self.db, catalog)
         self.assertEqual(database.gacha.pools_for(self.db, "friend"), original)
         for kind, count in (("black", 6), ("silver", 6), ("gold", 6), ("wonder", 15), ("rare", 14), ("rare_10", 14),
                             ("medal", 13), ("tough_medal", 13)):
@@ -78,21 +80,26 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db = test_db(directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7), ("empty", 8)])
-        gacha.initialize(self.db)
+        from .test_character_definitions import definition, parse_rows
+        self.catalog = parse_rows([definition(7, 42)])
+        fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "friend", [7])
         with database.activities.transaction(self.db) as tx:
             for user in ("a", "b"):
                 tx.put(user, "friend", 20000)
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
-            "param": {"rarity_id": 5, "em_id": 7, "em_name": "既有角色", "model_id": 42,
+            "param": {"rarity_id": self.catalog[7]["param"]["rarity_id"], "em_id": 7, "em_name": "既有角色", "model_id": 42,
                       "em_spat": {}, "em_cnat": {}, "em_cnat2": {},
                       "detail": {"known": [1, 2]}},
             "awake_param": {"level": 9}, "grace": [3], "skill": [4],
             "favorite": True, "equipment": [5], "unknown_instance_state": 6,
         }
-        inventory.initialize_starter_inventory(self.db, "a", self.starter)
-        inventory.grant(self.db, "b", self.starter)
+        inventory_fixtures.initialize_starter_inventory(self.db, "a", self.starter)
+        inventory_fixtures.grant(self.db, "b", self.starter)
+
+    def draw(self, *args):
+        return gacha.draw(self.db, *args, catalog=self.catalog)
 
     def test_native_pool_version_and_shared_roster(self):
         def read(kind):
@@ -157,21 +164,15 @@ class GachaTests(unittest.TestCase):
     def test_empty_pools_close_and_cannot_be_enabled(self):
         with tempfile.TemporaryDirectory() as root:
             path = test_db(root)
-            gacha.initialize(path)
             for kind in database.gacha.POOL_KINDS:
                 if kind == "rare_10":
                     continue  # Same roster and revision as rare.
                 with self.subTest(kind=kind):
                     self._check_empty_pool(path, kind)
-            with database.core.connect(path) as db, db:
-                db.execute("UPDATE draw_pool_config SET enabled=1")
-            gacha.initialize(path)
-            self.assertFalse(any(c.enabled for c in database.gacha.configs(path).values()))
 
     def test_deleted_pools_stay_deleted_and_step_ids_are_never_reused(self):
         for kind in database.gacha.POOL_KINDS:
             database.gacha.delete_pool(self.db, kind)
-        gacha.initialize(self.db)
         self.assertEqual(database.gacha.configs(self.db), {})
         self.assertFalse(gacha.parameters(self.db)["gachaPossible"])
         self.assertEqual(database.gacha.create_pool(self.db, "春")["kind"], "stepup4")
@@ -190,16 +191,14 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
-        gacha.initialize(path)
-        inventory.initialize_starter_inventory(path, "a", self.starter)
         catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
         fixtures.publish_rarities(path, catalog)
+        inventory_fixtures.initialize_starter_inventory(path, "a", self.starter)
         roster = [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]
         saved = database.gacha.save_pools(path, "friend", roster, 0, {7, 9})
         from admin import pools as pool_forms
         current = pool_forms.gacha_config(path)
         pool_forms.update_gacha_config(path, dict(enabled=True), current["revision"])
-        gacha.initialize(path)
         with database.activities.transaction(path) as tx:
             tx.put("a", "friend", 1000)
         self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
@@ -211,39 +210,40 @@ class GachaTests(unittest.TestCase):
                 database.gacha.save_pools(path, "friend", entries, 1, {7, 9})
         self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
         with patch.object(gacha.random, "choices", return_value=[9]) as choose:
-            result = gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True)
+            result = gacha.draw(path, "a", 1, "retry", catalog=catalog)
             choose.assert_called_once_with([7, 9], weights=[1, 3], k=1)
         roster.pop(0)
         database.gacha.save_pools(path, "friend", roster, 1, {7, 9})
-        self.assertEqual(gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True), result)
+        self.assertEqual(gacha.draw(path, "a", 1, "retry", catalog=catalog), result)
         self.assertEqual({x["char_id"] for x in gacha.draw(
-            path, "a", 10, "new", catalog=catalog, random_pool=True)}, {7})
+            path, "a", 10, "new", catalog=catalog)}, {7})
         with self.assertRaises(LookupError):
-            gacha.draw(path, "a", 1, "empty", catalog={9: catalog[9]}, random_pool=True)
+            gacha.draw(path, "a", 1, "empty", catalog={9: catalog[9]})
 
 
     def test_draw_persists_clean_instances_and_preserves_formation_and_other_user(self):
         formation = inventory.equip_data(self.db, "a")
         other = inventory.stock(self.db, "b")
-        result = gacha.draw(self.db, "a", 10)
+        result = self.draw("a", 10)
         self.assertEqual([x["serial_no"] for x in result], list(range(1, 11)))
+        expected = character_definitions.stock_character(self.catalog, 7, db=self.db)["param"]
+        expected["em_grace_max"] = 2
         for character in result:
-            self.assertEqual(character, {
-                "char_id": 7, "serial_no": character["serial_no"], "lv": 1, "exp": 0,
-                "param": self.starter["param"], "awake_param": {}, "grace": [], "skill": [],
-                "new_flag": True,
-            })
-        self.assertEqual(inventory.stock(self.db, "a"), [self.starter] + result)
+            self.assertEqual((character["char_id"], character["lv"], character["exp"]), (7, 1, 0))
+            self.assertEqual(character["param"], expected)
+            self.assertTrue(character["new_flag"])
+        stored = inventory.stock(self.db, "a")
+        self.assertEqual(stored[0], self.starter)
+        self.assertEqual([unit["serial_no"] for unit in stored[1:]], list(range(1, 11)))
         self.assertEqual(inventory.stock(self.db, "b"), other)
         self.assertEqual(inventory.equip_data(self.db, "a"), formation)
-        result[0]["param"]["detail"]["known"].append(99)
-        self.assertEqual(result[1]["param"], self.starter["param"])
-        self.assertEqual(inventory.stock(self.db, "a")[1]["param"],
-                         self.starter["param"])
+        result[0]["param"]["em_spat"]["em_geo"] = 99
+        self.assertEqual(result[1]["param"], expected)
+        self.assertNotEqual(inventory.stock(self.db, "a")[1]["param"]["em_spat"]["em_geo"], 99)
 
     def test_concurrent_draws_allocate_unique_serials(self):
         with ThreadPoolExecutor(max_workers=8) as executor:
-            results = list(executor.map(lambda _: gacha.draw(self.db, "a", 10), range(12)))
+            results = list(executor.map(lambda _: self.draw("a", 10), range(12)))
         serials = [character["serial_no"] for batch in results for character in batch]
         self.assertEqual(sorted(serials), list(range(1, 121)))
         self.assertEqual(inventory.count(self.db, "a"), 121)
@@ -252,13 +252,13 @@ class GachaTests(unittest.TestCase):
     def test_request_id_retries_are_atomic_and_user_scoped(self):
         with ThreadPoolExecutor(max_workers=8) as executor:
             results = list(executor.map(
-                lambda _: gacha.draw(self.db, "a", 10, "request-1"), range(12)))
+                lambda _: self.draw("a", 10, "request-1"), range(12)))
         self.assertTrue(all(result == results[0] for result in results))
         self.assertEqual(inventory.count(self.db, "a"), 11)
-        self.assertEqual(gacha.draw(self.db, "a", 10, "request-1"), results[0])
+        self.assertEqual(self.draw("a", 10, "request-1"), results[0])
         with self.assertRaises(gacha.RequestConflict):
-            gacha.draw(self.db, "a", 1, "request-1")
-        self.assertEqual(gacha.draw(self.db, "b", 1, "request-1")[0]["serial_no"], 1)
+            self.draw("a", 1, "request-1")
+        self.assertEqual(self.draw("b", 1, "request-1")[0]["serial_no"], 1)
         self.assertEqual(inventory.count(self.db, "a"), 11)
 
     def test_instance_extensions_roundtrip_with_order_and_scalar_types(self):
@@ -268,7 +268,7 @@ class GachaTests(unittest.TestCase):
         extra["grace"] = [{"id": 8, "nested": [None, True, 2 ** 70, -0.0, {}, []]}]
         extra["skill"] = [{"id": 9}, {}, ["x", False]]
         extra[""] = {"x/y": {"~": "武将"}, "empty": [], "zero": -0.0}
-        self.assertTrue(inventory.grant(self.db, "a", extra))
+        self.assertTrue(inventory_fixtures.grant(self.db, "a", extra))
         actual = inventory.stock(self.db, "a")[1]
         self.assertEqual(actual["uid"], 42)
         extra["uid"] = extra["param"]["model_id"]
@@ -279,7 +279,7 @@ class GachaTests(unittest.TestCase):
             self.assertNotIn("data", columns)
             self.assertGreater(db.execute("SELECT COUNT(*) FROM character_instance_nodes").fetchone()[0], 0)
         with self.assertRaises(ValueError):
-            inventory.grant(self.db, "a", {**extra, "serial_no": 4, "bad": float("nan")})
+            inventory_fixtures.grant(self.db, "a", {**extra, "serial_no": 4, "bad": float("nan")})
         self.assertEqual(inventory.count(self.db, "a"), 2)
 
     def test_instance_update_rolls_back_nodes_and_fixed_fields(self):
@@ -291,27 +291,27 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(inventory.stock(self.db, "a"), [self.starter])
 
     def test_draw_snapshot_is_independent_of_later_inventory_and_is_removed_with_owner(self):
-        drawn = gacha.draw(self.db, "a", 1, "saved")
-        other_drawn = gacha.draw(self.db, "b", 1, "saved")
+        drawn = self.draw("a", 1, "saved")
+        other_drawn = self.draw("b", 1, "saved")
         with database.character.character_inventory_transaction(self.db, write=True) as transaction:
             transaction.synthesis_delete_character("a", 7, 1)
             transaction.commit()
-        self.assertEqual(gacha.draw(self.db, "a", 1, "saved"), drawn)
-        self.assertTrue(database.player.delete_save(self.db, "a"))
+        self.assertEqual(self.draw("a", 1, "saved"), drawn)
+        self.assertTrue(player_fixtures.delete_save(self.db, "a"))
         with database.core.connect(self.db) as db:
             columns = {row[0] for row in db.execute("SHOW COLUMNS FROM gacha_draws")}
             self.assertNotIn("result", columns)
             self.assertGreater(db.execute("SELECT count(*) FROM gacha_result_nodes").fetchone()[0], 0)
             self.assertEqual(db.execute(
                 "SELECT count(*) FROM character_instance_nodes WHERE user_id = 'a'").fetchone()[0], 0)
-        self.assertEqual(gacha.draw(self.db, "b", 1, "saved"), other_drawn)
-        self.assertEqual(inventory.stock(self.db, "b"), [self.starter] + other_drawn)
+        self.assertEqual(self.draw("b", 1, "saved"), other_drawn)
+        self.assertEqual([row["serial_no"] for row in inventory.stock(self.db, "b")], [0, 1])
 
     def test_unidentified_draws_are_recorded_but_not_deduplicated(self):
         record = database.gacha.GachaTransaction.record_draw
         with patch.object(database.gacha.GachaTransaction, "record_draw", autospec=True, side_effect=record) as recorded:
-            first = gacha.draw(self.db, "a", 1)
-            second = gacha.draw(self.db, "a", 1)
+            first = self.draw("a", 1)
+            second = self.draw("a", 1)
         self.assertNotEqual(first, second)
         self.assertEqual([call.args[2] for call in recorded.call_args_list], [None, None])
 
@@ -320,17 +320,16 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
-        gacha.initialize(path)
-        inventory.initialize_starter_inventory(path, "a", self.starter)
+        fixtures.publish_rarities(path, self.catalog)
+        inventory_fixtures.initialize_starter_inventory(path, "a", self.starter)
         fixtures.open_pool(path, "friend", [7, 9])
-        database.player.mark_tutorial_complete(path, "a")
+        player_fixtures.mark_tutorial_complete(path, "a")
         config = (b"cipher", b"signature", 63000)
         handler = SimpleNamespace(
             server=SimpleNamespace(db=path, original_config=config,
-                                   character_inventory_enabled=True, character_placeholder_defaults=False,
                                    character_catalog=None),
             path=service.FRIEND_GACHA_PATH, signed_protocol_available=lambda: True,
-            prepare_starter_inventory=lambda *_: True, respond=Mock(), original_response=Mock())
+            require_starter_inventory=lambda *_: True, respond=Mock(), original_response=Mock())
         payload = {"user_id": "a", "session_id": "local", "device_id": "device",
                    "gacha_id": 1, "use_item": 0, "num": 1, "app_time": -1,
                    "local_request_id": "draw-1"}
@@ -353,48 +352,48 @@ class GachaTests(unittest.TestCase):
     def test_bad_arguments_missing_save_and_missing_starter_fail(self):
         for count in (0, 2, -1, 11, True, 1.0, "1", None, 2 ** 31):
             with self.subTest(count=count), self.assertRaises(ValueError):
-                gacha.draw(self.db, "a", count)
+                self.draw("a", count)
         for user_id in (None, "", 1, "x" * 257):
             with self.subTest(user_id=user_id), self.assertRaises(ValueError):
-                gacha.draw(self.db, user_id, 1)
+                self.draw(user_id, 1)
         for request_id in ("", "bad id", "x" * 129, 1, True):
             with self.subTest(request_id=request_id), self.assertRaises(ValueError):
-                gacha.draw(self.db, "a", 1, request_id)
+                self.draw("a", 1, request_id)
         with self.assertRaises(LookupError):
-            gacha.draw(self.db, "missing", 1)
+            self.draw("missing", 1)
         with self.assertRaises(LookupError):
-            gacha.draw(self.db, "empty", 1)
+            gacha.draw(self.db, "empty", 1, catalog={})
         self.assertEqual(inventory.count(self.db, "a"), 1)
 
     def test_serial_limit_capacity_and_gaps(self):
         high = copy.deepcopy(self.starter)
         high["serial_no"] = inventory.MAX_INT - 1
-        inventory.grant(self.db, "a", high)
-        result = gacha.draw(self.db, "a", 1)
+        inventory_fixtures.grant(self.db, "a", high)
+        result = self.draw("a", 1)
         self.assertEqual(result[0]["serial_no"], inventory.MAX_INT)
         before = inventory.stock(self.db, "a")
         with self.assertRaises(OverflowError):
-            gacha.draw(self.db, "a", 1)
+            self.draw("a", 1)
         self.assertEqual(inventory.stock(self.db, "a"), before)
         with patch.object(gacha, "MAX_INVENTORY", 2):
             with self.assertRaises(OverflowError):
-                gacha.draw(self.db, "b", 10)
-            self.assertEqual(gacha.draw(self.db, "b", 1)[0]["serial_no"], 1)
+                self.draw("b", 10)
+            self.assertEqual(self.draw("b", 1)[0]["serial_no"], 1)
             with self.assertRaises(OverflowError):
-                gacha.draw(self.db, "b", 1)
+                self.draw("b", 1)
 
     def test_ten_draw_serial_boundary_is_atomic(self):
         high = copy.deepcopy(self.starter)
         high["serial_no"] = inventory.MAX_INT - 10
-        inventory.grant(self.db, "a", high)
-        result = gacha.draw(self.db, "a", 10)
+        inventory_fixtures.grant(self.db, "a", high)
+        result = self.draw("a", 10)
         self.assertEqual([x["serial_no"] for x in result],
                          list(range(inventory.MAX_INT - 9, inventory.MAX_INT + 1)))
         high["serial_no"] = inventory.MAX_INT - 9
-        inventory.grant(self.db, "b", high)
+        inventory_fixtures.grant(self.db, "b", high)
         before = inventory.stock(self.db, "b")
         with self.assertRaises(OverflowError):
-            gacha.draw(self.db, "b", 10)
+            self.draw("b", 10)
         self.assertEqual(inventory.stock(self.db, "b"), before)
 
     def test_insert_failure_rolls_back_whole_batch(self):
@@ -409,7 +408,7 @@ class GachaTests(unittest.TestCase):
 
         with patch.object(database.gacha.GachaTransaction, "add_character", fail_fifth):
             with self.assertRaises(StorageConflict):
-                gacha.draw(self.db, "a", 10)
+                self.draw("a", 10)
         self.assertEqual(inventory.stock(self.db, "a"), before)
         self.assertEqual(inventory.equip_data(self.db, "a"), formation)
         self.assertEqual(inventory.stock(self.db, "b"), [self.starter])
@@ -418,7 +417,7 @@ class GachaTests(unittest.TestCase):
         with patch.object(database.gacha.GachaTransaction, "record_draw",
                           side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
-                gacha.draw(self.db, "a", 10, "request-1")
+                self.draw("a", 10, "request-1")
         self.assertEqual(inventory.count(self.db, "a"), 1)
 
         with database.activities.transaction(self.db) as tx:
@@ -426,23 +425,20 @@ class GachaTests(unittest.TestCase):
 
     def test_daily_free_single_and_friend_cost(self):
         with patch("game.server_clock.unix_seconds", return_value=86400):
-            first = gacha.draw(self.db, "a", 1, "once")
-            self.assertEqual(gacha.draw(self.db, "a", 1, "once"), first)
-            gacha.draw(self.db, "a", 1, "paid")
-            gacha.draw(self.db, "a", 10, "ten")
+            first = self.draw("a", 1, "once")
+            self.assertEqual(self.draw("a", 1, "once"), first)
+            self.draw("a", 1, "paid")
+            self.draw("a", 10, "ten")
         with patch("game.server_clock.unix_seconds", return_value=172800):
-            gacha.draw(self.db, "a", 1, "next")
+            self.draw("a", 1, "next")
         with database.activities.transaction(self.db) as tx:
             self.assertEqual(tx.value("a", "friend"), 18900)
             self.assertEqual(tx.value("b", "friend"), 20000)
 
-    def test_invalid_starter_data_does_not_create_results(self):
-        invalid = copy.deepcopy(self.starter)
-        invalid["serial_no"] = 1
-        with patch.object(database.gacha.GachaTransaction, "first_owned_character",
-                          return_value=(0, invalid)):
-            with self.assertRaises(ValueError):
-                gacha.draw(self.db, "a", 10)
+    def test_invalid_catalog_data_does_not_create_results(self):
+        self.catalog[7]["param"]["em_id"] = 8
+        with self.assertRaises(ValueError):
+            self.draw("a", 10)
         self.assertEqual(inventory.count(self.db, "a"), 1)
 
 

@@ -229,14 +229,6 @@ class InventoryTransaction:
             raise ValueError("invalid tutorial topics")
         return self._connection.execute(queries.add_topics(user_id, seen)).rowcount > 0
 
-    def home_migration(self, user_id):
-        row = self._connection.fetch(
-                  tables.HomeStateMigrations, tables.HomeStateMigrations.snapshot_hash, user_id=user_id).fetchone()
-        return None if row is None else row[0]
-
-    def record_home_migration(self, user_id, snapshot_hash):
-        self._connection.add(tables.HomeStateMigrations(user_id, snapshot_hash))
-
     def record_tutorial_resource_use(self, user_id, bp_after):
         _require_save(self._connection, user_id)
         self._connection.add(tables.TutorialResourceUses(user_id, bp_after, None, None))
@@ -290,9 +282,6 @@ class InventoryTransaction:
 
     def update_wallet_balance(self, user_id, money, anitama):
         self._connection.change(tables.PlayerWallets, dict(money=money, anitama=anitama), user_id=user_id)
-
-    def remove_wallet(self, user_id):
-        self._connection.remove(tables.PlayerWallets, user_id=user_id)
 
     def story_gift_claims(self, user_id, adv_part_id, event_type):
         return self._connection.fetch(

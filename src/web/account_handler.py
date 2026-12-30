@@ -251,22 +251,8 @@ class AccountHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def prepare_starter_inventory(self, user_id, character_id):
-        try:
-            ready = service.prepare_starter_inventory(
-                self.server.db, user_id, character_id, self.server.character_catalog,
-                self.server.character_placeholder_defaults)
-        except character_inventory.InventoryConflict:
-            self.respond(409, {"error": "character inventory conflict"})
-            return False
-        except LookupError:
-            self.respond(404, {"error": "character data unavailable"})
-            return False
-        if ready is None:
-            self.error_reason = "starter_inventory_save_missing"
-            self.respond(409, {"error": "save unavailable"})
-            return False
-        if not ready:
+    def require_starter_inventory(self, user_id):
+        if not character_inventory.starter_inventory_initialized(self.server.db, user_id):
             self.error_reason = "starter_inventory_not_initialized"
             self.respond(503, {"error": "character catalog not configured"})
             return False

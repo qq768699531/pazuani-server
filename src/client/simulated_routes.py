@@ -35,8 +35,6 @@ BOSS_ACTIONS = frozenset({
 
 
 def _boss_request(server, user, action, payload):
-    if not getattr(server, "character_inventory_enabled", False):
-        raise gacha.BossUnavailable("Boss inventory unavailable")
     catalog = server.character_catalog
     db = server.db
     if action == "boss_get_gacha_param":
@@ -67,7 +65,7 @@ def _direct_draw(db, user, action, payload, catalog):
     request_id = payload.get("local_request_id")
     if "local_request_id" in payload and not isinstance(request_id, str):
         raise ValueError("invalid draw key")
-    units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
+    units = gacha.draw(db, user, 1, request_id, catalog=catalog,
                        mode=action.removesuffix("_gacha"), target=target, group=group,
                        area=payload.get("area_id"), level=payload.get("chara_lv"))
     return draw_protocol.response(gacha.DrawResult(units, target=target))
@@ -91,7 +89,7 @@ def dispatch(handler, payload):
         if action in BOSS_ACTIONS:
             return _boss_request(server, user, action, payload)
         catalog = getattr(server, "character_catalog", None)
-        enabled = bool(getattr(server, "character_inventory_enabled", False) and catalog)
+        enabled = bool(catalog)
         if action.startswith("bigboss_") or (action == "use_item" and type(payload.get("item_id")) is int
                                              and payload["item_id"] == database.player.BIG_BOSS_TICKET):
             return raids.handle(db, user, action, payload, catalog)
@@ -101,8 +99,7 @@ def dispatch(handler, payload):
             payload = action_fields.board(action, payload)
             return event_battles.handle(db, user, action, payload, catalog,
                                         assets=getattr(server, "resource_catalog", None))
-        if action in ("evo_chara", "evo_chara_id", "evo_compo") and not (
-                getattr(server, "character_inventory_enabled", False) and catalog):
+        if action in ("evo_chara", "evo_chara_id", "evo_compo") and not enabled:
             return _unavailable(handler, action)
         if action in play_actions.ACTIONS:
             if action in ("CharaParameter", "exchange_anitama_execute",
@@ -130,8 +127,6 @@ def dispatch(handler, payload):
         if action in FRIENDS:
             return friends.handle(db, user, action, payload, catalog,
                                   assets=getattr(server, "resource_catalog", None))
-        if not server.character_inventory_enabled:
-            return _unavailable(handler, action)
         if action == "mypage_chara_storage_room_chara":
             stock = character_inventory.stock(db, user, catalog, stored=True)
             if stock is None:

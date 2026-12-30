@@ -1,7 +1,8 @@
 """Signed MyPageResponse reflects the same activities as the individual panels."""
+
+from tests import player_fixtures
 import database.activities
-import database.player
-from game import character_inventory, gacha, server_clock
+from game import character_inventory, server_clock
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -15,7 +16,7 @@ class ActivityHomeTests(SignedRequestCase):
         page = self.post("request_mypage", "2")
         self.assertEqual([page[key] for key in (*keys, "quest_id")], [0] * 5)
         self.assertEqual(page["campaign"]["bigBoss"], 0)
-        database.player.mark_tutorial_complete(self.db, "2")
+        player_fixtures.mark_tutorial_complete(self.db, "2")
         page = self.post("request_mypage", "2")
         self.assertEqual([page[key] for key in keys], [1] * 4)
         self.assertEqual(page["campaign"]["bigBoss"], self.post("request_bigboss_top", "2")["num"])
@@ -29,7 +30,6 @@ class ActivityHomeTests(SignedRequestCase):
         self.assertEqual(page["gachaPossible"], self.post("request_gacha_param2")["gachaPossible"])
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 321)
-        gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [1])
         page = self.post("request_mypage")
         self.assertTrue(page["gachaPossible"])

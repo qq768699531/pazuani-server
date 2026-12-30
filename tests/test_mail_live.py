@@ -3,11 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+from tests import mail_fixtures, player_fixtures
 import database.activities
 import database.core
 import database.mail
-import database.player
-from game import mail, wallet
+from database.tables import ItemMaster
+from game import wallet
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -43,7 +44,7 @@ class MailLiveTests(SignedRequestCase):
 
     def test_batch_keeps_only_unaffordable_letters_unread(self):
         fixtures.update_wallet(self.db, "1", wallet.MAX_INT - 5, 4)
-        mail.deliver(self.db, "1", "last", "題", "本文", "2026-12-03", False, money=1)
+        mail_fixtures.deliver(self.db, "1", "last", "題", "本文", "2026-12-03", False, money=1)
         self.assertEqual(self.post("request_mail_all_open")["money"], 5)
         self.assertEqual(self.post("request_update_money"), {"money": wallet.MAX_INT, "anitama": 6})
         self.assertEqual(self.post("request_mail_open", uid="one")["money"], 0)
@@ -57,7 +58,7 @@ class MailLiveTests(SignedRequestCase):
 
     def test_one_remaining_key_slot_goes_to_first_fitting_letter_without_splitting(self):
         with database.activities.transaction(self.db) as tx:
-            tx.grant_item("1", 27, "fixture", wallet.MAX_INT - 1, 182)
+            player_fixtures.grant_item(tx, "1", 27, "fixture", wallet.MAX_INT - 1, 182)
         with database.mail.mail_transaction(self.db, write=True) as tx:
             for uid, coins, amount in (("a", 10, 2), ("b", 20, 1), ("c", 30, 1)):
                 tx.deliver_mail("1", uid, "鍵", "本文", "2026-12-04", 0, coins, 0,
@@ -77,7 +78,8 @@ class MailLiveTests(SignedRequestCase):
             tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
             tx.deliver_mail("1", "unit", "武将", "本文", "2026-12-05", 0, 20, 0)
             conn = tx.definition_connection()
-            conn.execute("DELETE FROM item_master WHERE item_id=27")
+            key = conn.get(ItemMaster, item_id=27)
+            conn.remove(ItemMaster, item_id=27)
             database.activities.Activities(conn).put("1", "mail.character.unit", 73)
         unit = self.catalog.pop(73)
         for uid in ("key", "unit"):
@@ -90,7 +92,8 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
         self.assertEqual(self.post("request_user_item")["user_items"], [])
         self.catalog[73] = unit
-        database.player.initialize_saves(self.db)
+        with database.core._write_transaction(self.db) as conn:
+            conn.add(key)
         self.assertEqual(self.post("request_mail_all_open")["money"], 30)
         self.assertEqual(self.post("request_mail_all_open")["money"], 0)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
@@ -99,7 +102,7 @@ class MailLiveTests(SignedRequestCase):
         self.assertCountEqual([c["char_id"] for c in self.post("request_stock")["stock_array"]], [41, 73])
 
     def test_mismatched_inventory_type_keeps_attachment_unclaimed(self):
-        database.player.put_item(self.db, "1", 27, 2, 26, "鍵", "鍵", 27, 182)
+        player_fixtures.put_item(self.db, "1", 27, 2, 26, "鍵", "鍵", 27, 182)
         with database.mail.mail_transaction(self.db, write=True) as tx:
             tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
         preview = self.post("request_mail_open", uid="key")
@@ -121,7 +124,7 @@ class MailLiveTests(SignedRequestCase):
 
     def test_all_mail_and_single_open_share_receipts_across_pages(self):
         for index in range(20):
-            mail.deliver(self.db, "1", str(index), "題", "本文", "2026-12-03", False, money=1)
+            mail_fixtures.deliver(self.db, "1", str(index), "題", "本文", "2026-12-03", False, money=1)
         self.assertEqual(self.post("request_mail_list", page=2)["mailList"][0]["uid"], "one")
         self.assertEqual(self.post("request_mail_open", uid="0")["money"], 1)
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -140,9 +143,9 @@ class MailLiveTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
         fixtures.update_wallet(self.db, "1", 17, 4)
-        mail.deliver(self.db, "1", "one", "題", "<b>本文</b>", "2026-12-01", True,
+        mail_fixtures.deliver(self.db, "1", "one", "題", "<b>本文</b>", "2026-12-01", True,
                      money=5, anitama=2)
-        mail.deliver(self.db, "2", "other", "題", "本文", "2026-12-02", False, money=9)
+        mail_fixtures.deliver(self.db, "2", "other", "題", "本文", "2026-12-02", False, money=9)
 
     def test_single_open_returns_only_the_credited_delta_and_replays_only_the_body(self):
         row, = self.post("request_mail_list", page=1)["mailList"]

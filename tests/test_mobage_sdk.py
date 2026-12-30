@@ -8,7 +8,6 @@ from .isolated_server import endpoint
 from http.server import ThreadingHTTPServer
 
 from web import account_handler
-from game import gacha
 from client import mobage_account
 from client import mobage_billing
 from client import mobage_extras
@@ -22,7 +21,6 @@ class MobageSDKTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
         fixtures.create_saves(self.db, [("100000000", 41)])
-        gacha.initialize(self.db)
         server = ThreadingHTTPServer(("127.0.0.1", 0), account_handler.AccountHandler)
         server.db = self.db
         server.signed_protocol_enabled = True

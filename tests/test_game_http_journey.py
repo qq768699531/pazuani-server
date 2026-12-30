@@ -1,4 +1,5 @@
 """Exercise SDK and v63000 together through the production HTTP handler."""
+from tests import fixtures
 import base64
 from http.client import HTTPConnection
 import json
@@ -28,15 +29,14 @@ class GameJourneyTests(unittest.TestCase):
         address = ("127.0.0.1", 0)
         server = account_server.AccountServer(
             address, db, self.config, signed_protocol_enabled=True, configured_address=address,
-            character_catalog=characters, character_inventory_enabled=True,
+            character_catalog=characters,
             tutorial_definitions=tutorial_catalog.load(db, characters))
         self.addCleanup(server.server_close)
         self.address = server.server_address
         server.game_endpoint = endpoint(self.address[1])
         server.trusted_proxies = ("127.0.0.1",)
         server.resource_catalog = ResourceCatalog()
-        if server.new_draw_pools:
-            server.initialize_guide_pools()
+        fixtures.seed_guide_pools(db, characters, startup=True)
         server.RequestHandlerClass = launcher.ServerHandler
         thread = threading.Thread(target=server.serve_forever, args=(0.02,))
         thread.start()

@@ -4,9 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 
+from tests import player_fixtures
 import database.activities
 import database.inventory
-import database.player
 from game import missions, raids
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -14,9 +14,8 @@ from tests.test_simulated_routes import SignedRequestCase
 class CooperativeRaid(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        self.placeholder_defaults = False
         for user in ("1", "2"):
-            database.player.mark_tutorial_complete(self.db, user)
+            player_fixtures.mark_tutorial_complete(self.db, user)
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         self.summon_raid()
@@ -32,7 +31,7 @@ class CooperativeRaid(SignedRequestCase):
         self.post("request_bigboss_result", "2", damage=490)
         self.start("2")
         self.start("1")
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         final = self.post("request_bigboss_result", damage=30)
         self.assertEqual((final["bossParam"]["hp"], final["damagePoint"], final["findPoint"]), (0, 1, 10))
         self.assertEqual(self.post("request_bigboss_result", damage=30), final)
@@ -44,7 +43,7 @@ class CooperativeRaid(SignedRequestCase):
 
     def test_removed_fighter_does_not_block_summoning_after_escape(self):
         self.start("2")
-        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertTrue(player_fixtures.delete_save(self.db, "2"))
         with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
             self.summon_raid()
             current = self.post("request_bigboss_list", page_no=1)["bossList"][0]

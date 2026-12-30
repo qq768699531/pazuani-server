@@ -6,15 +6,34 @@ from sqlalchemy import DDL, MetaData, select
 
 from database import core, tables
 from database.access import compile_query
-from database.mysql_store import Pool
+from database.mysql_store import Pool, Session
 from database.paths import MySQLDatabase
 from tools.mysql_definitions import seed_data
+
+
+class ResearchSession(Session):
+    """仅离线导入、资料核对和隔离测试需要直接执行脚本语句。"""
+
+    def execute(self, statement, args=()):
+        if isinstance(statement, str):
+            return self._query(statement, args)
+        return super().execute(statement)
+
+    def executemany(self, statement, rows):
+        return self._query(statement, rows, many=True)
+
+
+class ResearchPool(Pool):
+    @contextmanager
+    def connection(self):
+        with self.lease() as db:
+            yield ResearchSession(db)
 
 
 @contextmanager
 def configured(runtime):
     runtime = Path(runtime).resolve()
-    with closing(Pool.from_runtime(runtime)) as pool:
+    with closing(ResearchPool.from_runtime(runtime)) as pool:
         pool.verify()
         yield MySQLDatabase(pool, runtime, runtime)
 

@@ -4,10 +4,12 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from tests import definition_fixtures
+from tools import definition_import
 import database.core
 import database.player
 from tests.mysql_instance import instance, test_db
-from database import definitions
+from database import definitions, tables
 from client import mobage_account
 
 
@@ -35,7 +37,7 @@ class MySQLIntegrationTests(unittest.TestCase):
             paths = test_db(root)
             pool = paths.mysql
             from game import story_progress
-            self.assertTrue(definitions.read(paths)[0])
+            self.assertTrue(definition_fixtures.read(paths)[0])
             self.assertTrue(story_progress.parts(paths, None))
             self.assertGreater(len(story_progress.characters(paths)), 1)
             from database import story_store
@@ -49,11 +51,10 @@ class MySQLIntegrationTests(unittest.TestCase):
             rules = definitions.read_rules(paths, domain)
             with self.assertRaises(RuntimeError):
                 with database.core._write_transaction(paths) as db:
-                    definitions.write_rules(db, domain, {"mixed": [1, 0.5, "text"]})
+                    definition_import.write_rules(db, domain, {"mixed": [1, 0.5, "text"]})
                     self.assertEqual(definitions.read_rules(db, domain), {"mixed": [1, 0.5, "text"]})
                     raise RuntimeError("abort")
             self.assertEqual(definitions.read_rules(paths, domain), rules)
-            database.player.initialize_saves(paths)
             prefix = uuid.uuid4().hex
             def login(index):
                 return mobage_account.login(paths, prefix + str(index), "Test")["user_id"]
@@ -74,4 +75,4 @@ class MySQLIntegrationTests(unittest.TestCase):
                 self.assertTrue(database.player.save_exists(paths, ids[0]))
             with self.assertRaises(database.core.StorageConflict):
                 with database.core._write_transaction(paths) as db:
-                    db.execute("INSERT INTO mobage_accounts(user_id) VALUES (%s)", (int(ids[0]),))
+                    db.add(tables.MobageAccounts(int(ids[0])))

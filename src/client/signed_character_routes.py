@@ -68,33 +68,24 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled:
-            if self.path != service.CHARACTER_COUNT_PATH:
-                self.respond(503, {"error": "character inventory test not enabled"})
-                return RESPONDED
-            data = {"num": 1}
+        if not self.require_starter_inventory(user_id):
+            return RESPONDED
+        if self.path == service.CHARACTER_COUNT_PATH:
+            key = "num"
+            value = character_inventory.count(self.server.db, user_id)
         else:
-            if not self.prepare_starter_inventory(user_id, character_id):
-                return RESPONDED
-            if self.path == service.CHARACTER_COUNT_PATH:
-                key = "num"
-                value = character_inventory.count(self.server.db, user_id)
-            else:
-                key = "stock_array" if self.path == service.CHARACTER_STOCK_PATH else "stockCharaList"
-                value = character_inventory.stock(self.server.db, user_id, self.server.character_catalog, path=key)
-            if value is None:
-                self.error_reason = "character_inventory_read_returned_none"
-                self.respond(409, {"error": "save unavailable"})
-                return RESPONDED
-            data = {key: value}
-            if self.path == service.CHARACTER_PAGE_PATH:
-                _add_synthesis_data(self, user_id, data)
+            key = "stock_array" if self.path == service.CHARACTER_STOCK_PATH else "stockCharaList"
+            value = character_inventory.stock(self.server.db, user_id, self.server.character_catalog, path=key)
+        if value is None:
+            self.error_reason = "character_inventory_read_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        data = {key: value}
+        if self.path == service.CHARACTER_PAGE_PATH:
+            _add_synthesis_data(self, user_id, data)
     elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
                        service.CHARACTER_GRACE_SYNTHESIS_PATH):
         user_id = service.parse_user_id(payload)
-        if not self.server.character_inventory_enabled:
-            self.respond(503, {"error": "character inventory not enabled"})
-            return RESPONDED
         target, materials = character_synthesis_protocol.decode(payload)
         mode = {service.CHARACTER_SYNTHESIS_PATH: "level",
                 service.CHARACTER_AWAKE_SYNTHESIS_PATH: "awake",
@@ -114,10 +105,7 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled:
-            self.respond(503, {"error": "character inventory unavailable"})
-            return RESPONDED
-        if not self.prepare_starter_inventory(user_id, character_id):
+        if not self.require_starter_inventory(user_id):
             return RESPONDED
         try:
             data = character_detail.public_detail(
@@ -132,9 +120,6 @@ def dispatch(self, payload):
         if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
-            return RESPONDED
-        if not self.server.character_inventory_enabled:
-            self.respond(503, {"error": "character inventory test not enabled"})
             return RESPONDED
         if update:
             if not database.character.update_character_settings(self.server.db, *args):
@@ -163,9 +148,6 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled:
-            self.respond(503, {"error": "character inventory test not enabled"})
-            return RESPONDED
         state = database.character.collection_state(self.server.db, user_id)
         if state is None:
             self.error_reason = "character_stock_returned_none"
@@ -180,7 +162,7 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled or not getattr(self.server, "character_catalog", None):
+        if not getattr(self.server, "character_catalog", None):
             self.respond(503, {"error": "gacha definitions unavailable"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
@@ -189,7 +171,7 @@ def dispatch(self, payload):
             # tab become drawable simply because it shares the friend endpoint.
             if not gacha.published_pool(mode):
                 return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "gacha_tab_disabled", "Feature disabled")
-        if not self.prepare_starter_inventory(user_id, character_id):
+        if not self.require_starter_inventory(user_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
             data = _draw_parameters(self, user_id)
@@ -198,7 +180,7 @@ def dispatch(self, payload):
                 catalog = self.server.character_catalog
                 characters = gacha.draw(
                     self.server.db, user_id, count, payload.get("local_request_id"), mode=mode,
-                    catalog=catalog, random_pool=True)
+                    catalog=catalog)
             except gacha.MissingTicket as error:
                 return draw_material_error(self, error.kind)
             except gacha.RequestConflict:
@@ -218,10 +200,10 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled or not self.server.character_catalog:
+        if not self.server.character_catalog:
             self.respond(503, {"error": "formation definitions unavailable"})
             return RESPONDED
-        if not self.prepare_starter_inventory(user_id, character_id):
+        if not self.require_starter_inventory(user_id):
             return RESPONDED
         selected, tables = character_formation_protocol.decode(payload)
         try:
@@ -257,7 +239,6 @@ def dispatch(self, payload):
             catalog = ChainMap(actors, catalog)
         try:
             data = service.character_list(payload, catalog,
-                                          self.server.character_placeholder_defaults,
                                           getattr(self.server, "story_characters", None),
                                           starter_id=starter_id)
         except KeyError as error:

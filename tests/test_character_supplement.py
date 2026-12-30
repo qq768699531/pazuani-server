@@ -4,7 +4,6 @@ import unittest
 from tests.mysql_instance import test_db
 from tools.character_data.character_sources import research_data
 from game import character_definitions
-import database.player
 from database import core
 from tools import restore_characters
 from tools import character_posts, complete_characters as groups, restore_posters
@@ -21,7 +20,6 @@ class GroupTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         folder = temporary.name
         paths = test_db(folder)
-        database.player.initialize_saves(paths)
         restore_characters.restore(paths, commit=True)
         restore_characters.restore(paths, artwork=True, commit=True)
         restore_posters.restore(paths, True)

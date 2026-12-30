@@ -1,6 +1,7 @@
 import json
 import unittest
 
+from tests import player_fixtures
 import database.player
 from tests.fixtures import publish_story
 from game import story_progress
@@ -27,7 +28,7 @@ class StoryLookupTests(unittest.TestCase):
         from tools import story_data
         self.assertEqual(story_data.read(self.path), ({}, {}))
         self.write([self.row], [])
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         request = "request_adv_part_data"
         self.post(request, adv_part_id=21, area_id=11, http=404)
         database.player.record_story_played(self.db, "1", 1, 2)
@@ -43,7 +44,7 @@ class StoryLookupTests(unittest.TestCase):
         self.response.update(start_event_id=0, end_event_id=0)
         self.row["requires"] = []
         self.write([self.row], [])
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_adv_part_data", adv_part_id=21, area_id=11, http=404)
         self.post("request_adv_part_data", adv_part_id=83, area_id=-1, http=404)
 
@@ -52,7 +53,7 @@ class StoryLookupTests(unittest.TestCase):
         self.row["area_info"]["area_id"] = self.response["area_id"] = 1
         self.row["requires"] = []
         self.write([self.row], [])
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         self.assertEqual(self.post("request_adv_part_data", adv_part_id=0, area_id=1), self.response)
 
     def test_story_actor_indices_are_round_tripped_without_changing_inventory(self):
@@ -68,7 +69,7 @@ class StoryLookupTests(unittest.TestCase):
 
     def test_acquired_character_requires_explicit_stage_link_and_access(self):
         route = "request_adv_part_chara_get"
-        database.player.mark_tutorial_complete(self.db, "1")
+        player_fixtures.mark_tutorial_complete(self.db, "1")
         empty = dict(isAdvPartGet=False, stageNameList=[], charaNameList=[])
         request = dict(chara_id_list="[73,41,41]")
         self.assertEqual(self.post(route, **request), empty)
