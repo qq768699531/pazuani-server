@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from tests import mail_fixtures
-from database import core
+from database import core, gift_store
 from database.inventory import InventoryTransaction
 from database.mail import MailTransaction
 from database.core import StorageConflict
@@ -142,6 +142,18 @@ class MailTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mail_fixtures.deliver(self.db, "a", "existing", "changed", "body", "2026-01-01", False)
         self.assertEqual(mail.open_mail(self.db, "a", "existing")["money"], 0)
+
+    def test_bulk_claim_combines_items_and_leaves_overflow_unread(self):
+        with core.transaction(self.db, MailTransaction) as tx:
+            for uid, amount in (("a", 2), ("b", 3), ("c", 2**31 - 1)):
+                deliver_mail(tx, "a", uid, uid, "", "2026-01-01", 0, 1, 0, item_id=3, item_num=amount)
+        with mock.patch.object(gift_store, "put_item", wraps=gift_store.put_item) as writes:
+            self.assertEqual(mail.open_all(self.db, "a")["money"], 2)
+            self.assertEqual(writes.call_count, 1)
+        with core.read(self.db) as tx:
+            self.assertEqual(gift_store.item_balance(tx, "a", 3), (5, 3))
+        self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
+        self.assertIn("未受領", mail.open_mail(self.db, "a", "c")["mail"]["body"])
 
     def test_open_all_claims_once_and_isolates_users(self):
         for user, uid, money, anitama in (("a", "x", 5, 1), ("a", "y", 7, 2),

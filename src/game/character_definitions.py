@@ -9,7 +9,8 @@ from database import definitions as definition_database
 from game.character_collection import has_description, is_artwork_only
 from game import skill_definitions
 from game import puzzle_rules
-from game.domain.numeric_rules import is_client_int
+from game.domain.numeric_rules import MIN_CLIENT_INT, index_definitions, is_client_int
+from game.skill_definitions import SKILLS
 
 
 # `rarity_id` is the original client protocol field name for the character's
@@ -27,7 +28,6 @@ PARAM_INTS = frozenset((
 PARAM_LONGS = frozenset(("em_hpmini", "em_hpmax", "em_hpnow"))
 PARAM_DOUBLES = frozenset(("em_hprate", "em_atrate", "em_rerate", "em_defrate"))
 PARAM_STRINGS = frozenset(("em_name", "em_race_name"))
-SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
 
 
 def values(path):
@@ -39,15 +39,11 @@ def values(path):
     return data
 
 
-def _signed_integer(value):
-    return type(value) is int and -(2 ** 31) <= value < 2 ** 31
-
-
 def _parameters(source):
     required = PARAM_IDENTIFIERS | PARAM_STRINGS | {"has_description", "em_spat", *SKILLS}
     numeric = PARAM_INTS | PARAM_LONGS | PARAM_DOUBLES
     if (not isinstance(source, dict) or set(source) != required | numeric
-            or any(not _signed_integer(source[key]) for key in PARAM_IDENTIFIERS)
+            or any(not is_client_int(source[key], MIN_CLIENT_INT) for key in PARAM_IDENTIFIERS)
             or source["em_maxlv"] < 1
             or any(not isinstance(source[key], str) for key in PARAM_STRINGS)
             or not source["em_name"].strip() or type(source["has_description"]) is not bool):
@@ -70,23 +66,12 @@ def _parameters(source):
     return param
 
 
-def _index(rows, key, kind):
-    if not isinstance(rows, list) or not rows:
-        raise ValueError(f"{kind} definitions must be a nonempty list")
-    result = {}
-    for row in rows:
-        if (not isinstance(row, dict) or not is_client_int(row.get(key)) or row[key] in result):
-            raise ValueError(f"invalid {kind} definition")
-        result[row[key]] = row
-    return result
-
-
-def _resolve_character_skills(character_parameters, row, param, skills, type_indexes):
+def _resolve_character_skills(character_parameters, row, param, skills, indexes):
     for field, skill_id in character_parameters["skill_ids"].items():
         kind = "special" if field == "em_spat" else "skill"
         if isinstance(skill_id, dict):
             try:
-                param[field] = skill_definitions.typed_parameter(skill_id, kind, type_indexes)
+                param[field] = skill_definitions.typed_parameter(skill_id, kind, indexes)
             except ValueError as error:
                 raise ValueError(f"invalid character skill association: character_id={row['id']} "
                                  f"field={field}: {error}") from error
@@ -101,13 +86,18 @@ def _resolve_character_skills(character_parameters, row, param, skills, type_ind
         param[field] = skill["param"]
 
 
-def parse(rows, parameters, skills, effects, stars, collections, awakening, indexes):
-    skills = skill_definitions.parse(skills, effects, indexes)
-    type_indexes = skill_definitions.type_indexes(indexes)
-    characters = _index(rows, "id", "character")
-    parameters = _index(parameters, "id", "character parameters")
-    stars = _index(stars, "star_id", "star")
-    collections = _index(collections, "id", "collection")
+def parse(*records, indexes):
+    skills = skill_definitions.parse(records[2], records[3], indexes)
+    return build_catalog(records, indexes, skills)
+
+
+def build_catalog(records, indexes, skills):
+    # 编辑武将时只变更引用。同一事务内可复用已校验的技能库，编辑技能本身时须重新解析。
+    rows, parameters, _, _, stars, collections, awakening = records
+    characters = index_definitions(rows, "id", "character")
+    parameters = index_definitions(parameters, "id", "character parameters")
+    stars = index_definitions(stars, "star_id", "star")
+    collections = index_definitions(collections, "id", "collection")
     if set(characters) != set(parameters) or set(characters) != set(collections):
         raise ValueError("incomplete character definition associations")
     catalog, numbers = {}, set()
@@ -134,13 +124,10 @@ def parse(rows, parameters, skills, effects, stars, collections, awakening, inde
         param = dict(character_parameters["param"], costume_change_id=0)
         if set(param) & {"em_spat", *SKILLS}:
             raise ValueError("skill definitions must be separate")
-        _resolve_character_skills(character_parameters, row, param, skills, type_indexes)
+        _resolve_character_skills(character_parameters, row, param, skills, indexes)
         if "special_override" in character_parameters:
             override = character_parameters["special_override"]
-            if (not isinstance(override, dict) or not override
-                    or not set(override) <= {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
-                    or any(not _signed_integer(value) for value in override.values())
-                    or ("em_geo" in override and override["em_geo"] - 1 not in type_indexes["special"])):
+            if not skill_definitions.valid_special_override(override, indexes):
                 raise ValueError(f"invalid special override: character_id={row['id']}")
             param["em_spat"] = {**param["em_spat"], **override}
         puzzle_rules.project_awakening(param, awakening)
@@ -227,6 +214,14 @@ def load(path):
 
 def stock_character(catalog, character_id, serial_no=0, *, db):
     return new_instance(catalog, character_id, serial_no, values(db))
+
+
+def project_stats(unit, source):
+    # 库存、编队和合成响应都按当前定义显示图鉴号、编队成本、成长率与技能。
+    param = unit["param"]
+    param.update(book_no=source["book_no"], cost=source["cost"])
+    param.update(character_growth.player_rates(source))
+    puzzle_rules.project_skills(unit, source)
 
 
 def project_awake_model(awake, definition):

@@ -430,11 +430,7 @@ def _stepup_result(tx, user, kind, request, catalog, receipt=None):
             raise LookupError("missing step-up reward")
     else:
         key = STEP_KEYS[before % len(STEP_KEYS)]
-        items = database.gift_store.items(tx)
-        reward = dict(kind="item", id=key, amount=1)
-        if key not in items or items[key][0] != key or not gifts.fits(tx, user, [reward], items, {}):
-            raise LookupError("step-up reward unavailable")
-        award = gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
+        award = gifts.grant_item(tx, user, key, 1)
         bonus = dict(type=0, id=key, name=award["use_item_name"], iconId=award["use_item_icon"],
                      num=award["use_item_num"])
         if slot:

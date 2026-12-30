@@ -408,7 +408,7 @@ class GraceEffectTests(unittest.TestCase):
                 self.assertIsNone(grace.reward_skill(raw, 10))
 
     def test_rank_and_attribute_variants_keep_distinct_ids_and_complete_skill_parameters(self):
-        from game import character_detail, grace
+        from game import grace, skill_definitions
         variants = {}
         for rank in range(1, 13):
             for icon in range(1, 6):
@@ -422,7 +422,6 @@ class GraceEffectTests(unittest.TestCase):
                     unit = dict(skill=[], grace=[item])
                     grace.project_skills(unit)
                     skill, = unit["skill"]
-                    character_detail._parameters(skill, character_detail.SKILL_STRINGS,
-                                                 character_detail.SKILL_INTS, character_detail.SKILL_NUMBERS)
+                    skill_definitions.validate_skill(skill, "skill")
         # Seven five-color variants, sixteen effects independent of attack color.
         self.assertEqual(len(variants), (7 * 5 + 16) * 12)

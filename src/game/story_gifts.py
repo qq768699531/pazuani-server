@@ -7,9 +7,9 @@ from database import core
 from database import definitions as definition_database
 from database.activities import Activities
 from game import server_clock, shop_limits
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
-MAX_INT = 2 ** 31 - 1
 INTEGER_FIELDS = (
     "adv_part_id", "event_type", "id", "evolveitem_id", "evolveitem_num",
     "evolveitem_icon", "ctgry_id", "price", "anitama",

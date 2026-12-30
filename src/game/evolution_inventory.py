@@ -2,7 +2,9 @@
 
 from database import core
 from database.inventory import InventoryTransaction
-MAX_INT = 2 ** 31 - 1
+from game import wallet
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
+
 FIELDS = (
     "evo_item_id", "evo_item_num", "entry_date", "ctgry_id", "icon_id",
     "price", "anitama", "evolveitem_name", "evolveitem_message", "got_flag",
@@ -33,12 +35,9 @@ def sell(db, user_id, item_id, num):
         if item is None or item[0] < num:
             raise LookupError("insufficient evolution items")
         transaction.ensure_wallet(user_id, money=0, anitama=0)
-        wallet = transaction.wallet_balance(user_id)
+        balance = transaction.wallet_balance(user_id)
         sell_money, sell_anitama = item[1] * num, item[2] * num
-        new_money, new_anitama = wallet[0] + sell_money, wallet[1] + sell_anitama
-        if new_money > MAX_INT or new_anitama > MAX_INT:
-            raise OverflowError("item wallet limit exceeded")
         transaction.deduct_evolution_items(user_id, item_id, num)
-        transaction.update_wallet_balance(user_id, new_money, new_anitama)
-        return {"sell_money": sell_money, "new_money": new_money,
-                "sell_anitama": sell_anitama, "new_anitama": new_anitama}
+        updated = wallet.apply_change(transaction, user_id, balance, sell_money, sell_anitama)
+        return {"sell_money": sell_money, "new_money": updated["money"],
+                "sell_anitama": sell_anitama, "new_anitama": updated["anitama"]}

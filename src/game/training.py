@@ -28,9 +28,7 @@ def start_tutorial_battle(db, user_id, catalog):
     candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
     if not candidates:
         raise LookupError("tutorial enemy definition unavailable")
-    selection = player.starter_selection(db, user_id)
-    if selection is None:
-        raise LookupError("tutorial selection unavailable")
+    selection = tutorial_catalog.saved_selection(db, user_id)
     data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
     with core.transaction(db, Activities) as tx:
         state = tx.tutorial_state(user_id)
@@ -69,9 +67,7 @@ def story(db, user, part, area, catalog, tutorials):
             raise story_progress.StoryLocked("ordinary battle unassigned")
         return battle
     if data is None:
-        selection = player.starter_selection(db, user)
-        if selection is None:
-            raise LookupError("persisted tutorial starter selection unavailable")
+        selection = tutorial_catalog.saved_selection(db, user)
         data = tutorial_catalog.story(tutorials, selection, part, area)
     if not any(data[field] > 0 for field in story_progress.EVENTS):
         raise story_progress.StoryLocked("no assigned event")
@@ -86,7 +82,7 @@ def stage_menu(db, user, campaign, story, catalog):
         logging.warning("No unlocked story stages. Check schedule and prerequisites.")
     if not campaign or story:
         return stages, None, None
-    survival = challenge_battles.survival_info() if challenge_battles.available(catalog) else None
+    survival = server_clock.weekly_banner() if challenge_battles.available(catalog) else None
     return stages, survival, grace_battles.info(stages)
 
 
@@ -210,32 +206,14 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             _helper(tx, user, payload, run)
             tx.store(user, "battle.mission", None)
             return run["sequence"]
-        ordinary = False
-        if area == grace_battles.FLOWER_AREA:
-            row = grace_battles.flower_battle(tx, user, catalog)
-        elif road:
-            row = grace_battles.rows(catalog)[area]
-        elif area in cat_battles.AREAS:
-            row = cat_battles.rows(catalog)[area]
-        elif area in weekday_battles.AREAS:
-            row = normal_battles.weekday_rows(tx, area // 100, catalog)[area]
-        elif area in normal_battles.KEY_AREAS:
-            row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
-        else:
-            ordinary = True
-            row = normal_battles.schedule(db, user, catalog, reader=tx).get(area)
-        if row is None:
-            raise LookupError("unknown ordinary battle area")
-        if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
-            raise LookupError("locked area")
+        row, ordinary = normal_battles.battle_area(db, tx, user, catalog, area, roll_hunt=True)
         # MyPageBattle previews the area before selecting an ally. Only the
         # battle sequence carries help_user_id. Freeze that leader's skills now.
-        ally_skills = ()
+        support = None
         if action == "battleSeq":
             helper = _helper(tx, user, payload, None)
             support = friends.support_offer(tx, user, helper)
-            ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
-        rates = puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills)
+        rates = friends.battle_rates(tx, user, catalog, support)
         row, rates = normal_battles.apply_bonus(row, rates)
         row = battle_drops.apply_rates(row, rates)
         preview = normal_battles.preview(row)

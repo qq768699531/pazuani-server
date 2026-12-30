@@ -2,7 +2,8 @@
 
 import copy
 
-from game import character_detail
+from game import character_detail, skill_definitions
+from game.domain.numeric_rules import is_client_int
 
 
 _SKILL_KEYS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
@@ -11,8 +12,7 @@ _DETAIL_KEYS = ("em_spat", *_SKILL_KEYS, "has_description")
 
 def _owned_parameter(payload, stock):
     if (not isinstance(payload, dict)
-            or not character_detail._integer(payload.get("em_id"))
-            or payload["em_id"] < 0):
+            or not is_client_int(payload.get("em_id"))):
         raise ValueError("invalid character identifier")
     if not isinstance(stock, list):
         raise ValueError("invalid character inventory")
@@ -21,18 +21,18 @@ def _owned_parameter(payload, stock):
         if not isinstance(character, dict) or not isinstance(character.get("param"), dict):
             raise ValueError("invalid character inventory")
         param = character["param"]
-        if not character_detail._integer(param.get("em_id")) or param["em_id"] < 0:
+        if not is_client_int(param.get("em_id")):
             raise ValueError("invalid character inventory")
         if param["em_id"] == payload["em_id"]:
             matches.append(param)
     if not matches:
         raise LookupError("character detail unavailable")
     first = matches[0]
-    if (not character_detail._integer(first.get("model_id")) or first["model_id"] < 0
+    if (not is_client_int(first.get("model_id"))
             or not isinstance(first.get("em_name"), str) or not first["em_name"].strip()):
         raise ValueError("invalid character identity")
     identity_keys = ("model_id", "em_name", *_DETAIL_KEYS)
-    if any(not character_detail._integer(other.get("model_id"))
+    if any(not is_client_int(other.get("model_id"))
            or any(other.get(key) != first.get(key) for key in identity_keys)
            for other in matches[1:]):
         raise ValueError("conflicting character details")
@@ -55,14 +55,14 @@ def status(payload, catalog, stock):
     param = _owned_parameter(payload, stock)
     em_id = payload["em_id"]
     if _known(catalog, em_id, "status"):
-        return character_detail.status(em_id, catalog)
+        return character_detail.status(catalog[em_id]["status"])
 
-    special = {key: 0 for key in character_detail.SPECIAL_INTS}
+    special = {key: 0 for key in skill_definitions.SPECIAL_INTS}
     special.update({
         "em_spatname": "不明（测试占位）",
         "em_spatinst": "必殺技の詳細は未確認です。",
     })
-    skill = {key: 0 for key in character_detail.SKILL_INTS | character_detail.SKILL_NUMBERS}
+    skill = {key: 0 for key in skill_definitions.SKILL_INTS | skill_definitions.SKILL_NUMBERS}
     skill.update({
         "em_cnatname": "不明（测试占位）",
         "em_cnatinst": "技能の詳細は未確認です。",
@@ -75,7 +75,7 @@ def status(payload, catalog, stock):
     }
     for key in _SKILL_KEYS:
         result[key] = copy.deepcopy(param[key] if param.get(key) is not None else skill)
-    return character_detail.status(em_id, {em_id: {"status": result}})
+    return character_detail.status(result)
 
 
 def description(payload, catalog, stock):
@@ -83,8 +83,8 @@ def description(payload, catalog, stock):
     param = _owned_parameter(payload, stock)
     em_id = payload["em_id"]
     if _known(catalog, em_id, "description"):
-        return character_detail.description(em_id, catalog)
-    return character_detail.description(em_id, {em_id: {"description": {
+        return character_detail.description(catalog[em_id]["description"])
+    return character_detail.description({
         "name": param["em_name"],
         "description": "测试占位：此武将的详细信息尚未确认。",
-    }}})
+    })

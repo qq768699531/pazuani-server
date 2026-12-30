@@ -163,8 +163,12 @@ class AdminDatabaseTests(unittest.TestCase):
                 self.assertEqual([row["id"] for row in records[i]], [1])
             self.assertTrue(indexes["skill"])
         page = admin_database.list_characters(self.path, "", 1)
+        from unittest.mock import patch
+        from game import skill_definitions
         for row in page["characters"][:2]:
-            detail = admin_database.character_detail(self.path, row["id"])
+            with patch.object(skill_definitions, "parse", wraps=skill_definitions.parse) as parse:
+                detail = admin_database.character_detail(self.path, row["id"])
+                parse.assert_called_once()
             self.assertEqual(row["revision"], detail["revision"])
         with self.assertRaises(LookupError):
             admin_database.character_detail(self.path, 2147483647)

@@ -6,7 +6,6 @@ from enum import auto, Enum
 
 from database import core
 from database.activities import Activities
-import database.gift_store
 from game import (
     battles, character_inventory, counters, draw_pools, friends, gacha, gifts, puzzle_rules, server_clock,
     wallet,
@@ -43,16 +42,8 @@ def available(catalog):
     return bool(gacha.pool_ids(catalog))
 
 
-def give_item(tx, user, item, amount):
-    items = database.gift_store.items(tx)
-    reward = dict(kind="item", id=item, amount=amount)
-    if item not in items or items[item][0] != item or not gifts.fits(tx, user, [reward], items, {}):
-        raise LookupError("battle item unavailable")
-    gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
-
-
 def give_medals(tx, user, kind, amount):
-    give_item(tx, user, draw_pools.UNIT_COSTS[kind].item, amount)
+    gifts.grant_item(tx, user, draw_pools.UNIT_COSTS[kind].item, amount)
 
 
 def _new(tx, user, catalog, level, now):

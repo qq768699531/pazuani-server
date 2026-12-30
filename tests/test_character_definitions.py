@@ -52,14 +52,14 @@ def definition(character_id=41, model_id=17, collection_no=3):
     param["em_grace_max"] = 0
     for key in definitions.PARAM_DOUBLES:
         param[key] = 100.0
-    param["em_spat"] = {key: 0 for key in character_detail.SPECIAL_INTS}
-    param["em_spat"].update({key: "" for key in character_detail.SPECIAL_STRINGS})
+    param["em_spat"] = {key: 0 for key in skill_definitions.SPECIAL_INTS}
+    param["em_spat"].update({key: "" for key in skill_definitions.SPECIAL_STRINGS})
     for key in definitions.SKILLS:
         param[key] = {field: 0 for field in definition_fixtures.SKILL_IDENTIFIERS}
-        param[key].update({field: "" for field in character_detail.SKILL_STRINGS})
-        param[key].update({field: 100 for field in character_detail.SKILL_INTS
+        param[key].update({field: "" for field in skill_definitions.SKILL_STRINGS})
+        param[key].update({field: 100 for field in skill_definitions.SKILL_INTS
                            - definition_fixtures.SKILL_IDENTIFIERS})
-        param[key].update({field: 100.0 for field in character_detail.SKILL_NUMBERS})
+        param[key].update({field: 100.0 for field in skill_definitions.SKILL_NUMBERS})
     return {"id": character_id, "name": "Test character", "model_id": model_id,
             "star_id": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0,
             "costume_model_id": None}
@@ -303,7 +303,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         stock = definitions.stock_character(catalog, 41, db=seed_db())
         character_inventory.encode_character(stock)
         status = {field: catalog[41]["param"][field] for field in character_detail.STATUS_FIELDS}
-        self.assertEqual(character_detail.status(41, {41: {"status": status}}), status)
+        self.assertEqual(character_detail.status(status), status)
         stock["param"]["em_cnat"]["em_cnat_red"] = 999
         self.assertNotEqual(catalog[41]["param"]["em_cnat"]["em_cnat_red"], 999)
         self.assertEqual(catalog[73]["param"]["em_cnat"]["em_cnattypeid"], 0)
@@ -351,7 +351,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 character = definitions.stock_character(catalog, character_id, db=seed_db())
                 character_inventory.encode_character(character)
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
-                character_detail.status(character_id, {character_id: {"status": status}})
+                character_detail.status(status)
                 for field in ("em_spat", *definitions.SKILLS):
                     self.assertTrue(character["param"][field])
         for unknown in (0, 2 ** 31 - 1):
@@ -408,7 +408,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         for index in (0, 1, 5):
             two[index].extend(extra[index])
         two[1][1]["skill_ids"] = copy.deepcopy(one[1][0]["skill_ids"])
-        with mock.patch.object(character_detail, "_parameters", wraps=character_detail._parameters) as validate:
+        with mock.patch.object(skill_definitions, "validate_skill", wraps=skill_definitions.validate_skill) as validate:
             definitions.parse(*one, indexes=definition_fixtures.read_indexes(seed_db()))
             one_count = validate.call_count
             validate.reset_mock()

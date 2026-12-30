@@ -1,16 +1,40 @@
 """Domain-specific validators and calculators for editable provisional game rules."""
 
+import struct
 from collections.abc import Mapping
 from types import MappingProxyType
 
 from .experience import ExperienceCurve
 
 
+MIN_CLIENT_INT = -(2 ** 31)
 MAX_CLIENT_INT = 2 ** 31 - 1
+
+
+def single_precision(value):
+    # Unity 使用 System.Single，每个中间结果都要按客户端计算顺序舍入。
+    return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
 def is_client_int(value, minimum=0):
     return type(value) is int and minimum <= value <= MAX_CLIENT_INT
+
+
+def index_definitions(rows, key, kind):
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"{kind} definitions must be a nonempty list")
+    result = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not is_client_int(row.get(key)) or row[key] in result):
+            raise ValueError(f"invalid {kind} definition")
+        result[row[key]] = row
+    return result
+
+
+def validate_search(search, page):
+    if (not isinstance(search, str) or len(search) > 100
+            or type(page) is not int or not 1 <= page <= 2 ** 31):
+        raise ValueError("invalid search or page")
 
 
 def _keys(value, expected, label):

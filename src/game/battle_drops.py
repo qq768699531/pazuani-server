@@ -180,9 +180,9 @@ def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=N
             # MyPageResult renders the consumed unit with its auto-processing flag.
             units.append(unit)
         elif reward["kind"] == "item":
-            gifts.grant(tx, user, reward, batch, definitions, {}, server_clock.unix_seconds(), None, "")
+            gifts.grant_item(tx, user, key, reward["amount"], definitions[key])
         else:
-            gifts.grant(tx, user, reward, batch, {}, materials, server_clock.unix_seconds(), None, "")
+            gifts.grant(tx, user, reward, batch, definitions, materials, server_clock.unix_seconds())
             category, icon, price, _, name, description = materials[key]
             items.append(dict(ctgry_id=category, icon_id=icon, price=price, evolveitem_name=name,
                               evolveitem_message=description, got_flag=True))

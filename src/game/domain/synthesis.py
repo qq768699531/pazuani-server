@@ -2,10 +2,9 @@
 
 import copy
 import math
-import struct
 
 from . import numeric_rules, training_cats
-from .numeric_rules import MAX_CLIENT_INT as MAX_INT
+from .numeric_rules import MAX_CLIENT_INT as MAX_INT, single_precision
 
 
 SALE_RATE = 0.5  # Project estimate, applied by MaterialList.CalcCompositionMoney.
@@ -40,17 +39,13 @@ def _awake_level(character):
     return value
 
 
-def _single(value):
-    return struct.unpack("f", struct.pack("f", value))[0]
-
-
 def _material_exp(material, target, rules):
     cat = training_cats.base_experience(material["char_id"], material["param"])
     base = rules["material_base_experience"] if cat is None else cat
     value = base + int(
-        _single(_single(material["exp"]) * _single(rules["material_experience_rate"])))
+        single_precision(single_precision(material["exp"]) * single_precision(rules["material_experience_rate"])))
     if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
-        value = int(_single(_single(value) * 1.5))
+        value = int(single_precision(single_precision(value) * 1.5))
     if value > MAX_INT:
         raise OverflowError("material experience exceeds client range")
     return value
@@ -117,7 +112,7 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
                 * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1)))
         if campaign_active:
             # 6.3.0 ARM64 0x75113C–0x7511A4 applies one sale to the whole batch.
-            cost = math.ceil(_single(_single(cost) * _single(SALE_RATE)))
+            cost = math.ceil(single_precision(single_precision(cost) * single_precision(SALE_RATE)))
     else:
         current = _awake_level(target)
         material_levels = [_awake_level(material) for material in materials]

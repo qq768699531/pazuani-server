@@ -6,7 +6,7 @@ from database import core
 from database import definitions as definition_database
 from database.activities import Activities
 from game import (
-    character_definitions, character_evolution, character_growth, character_inventory, grace, numeric_rules,
+    character_definitions, character_evolution, character_inventory, grace, numeric_rules,
     puzzle_rules, server_clock,
 )
 from game.domain import synthesis, training_cats
@@ -60,10 +60,9 @@ def _read_character(transaction, user_id, identity):
     # ordinary synthesis for foxes, including copies that do not carry orbs.
     if identity[0] in grace.FOX_IDS:
         raise LookupError("fox cannot participate in ordinary synthesis")
-    encoded = character_inventory.stock_instance(transaction, user_id, *identity)
-    if encoded is None:
+    data = character_inventory.stock_instance(transaction, user_id, *identity)
+    if data is None:
         raise LookupError("synthesis character not owned")
-    data = encoded
     character_inventory.encode_character(data)
     if (data["char_id"], data["serial_no"]) != identity:
         raise ValueError("synthesis character identity mismatch")
@@ -164,11 +163,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         encoded = character_inventory.encode_character(updated)
         response_character = character_inventory.project_grace_capability(updated, capability)
         if catalog is not None:
-            source = catalog[target["char_id"]]["param"]
-            response_character["param"]["book_no"] = source["book_no"]
-            response_character["param"]["cost"] = source["cost"]
-            response_character["param"].update(character_growth.player_rates(source))
-            puzzle_rules.project_skills(response_character, source)
+            character_definitions.project_stats(response_character, catalog[target["char_id"]]["param"])
         else:
             puzzle_rules.project_awakening(response_character["param"], definition_database.awakening_rules(definitions))
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])

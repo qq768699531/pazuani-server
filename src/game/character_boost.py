@@ -2,11 +2,10 @@
 # GameDirector.isCharaBoost 按玩法匹配，0x7A2F74 转单精度，0x7A52A4 按 char_id 乘攻击。
 # 改基础属性会让客户端重复计算。
 
-import struct
-
 from database import chara_boost as store
 from database.chara_boost import RevisionConflict
 from game import server_clock
+from game.domain.numeric_rules import single_precision
 
 
 STAGES = ("normal_stage", "bigboss_stage", "survival_stage", "tough_enemy_stage")
@@ -35,7 +34,7 @@ def validate(rows, catalog):
         rate = row["atk_rate"]
         # GameDirector converts the protocol double to single precision before multiplication.
         if (type(rate) not in (float, int) or not 1 < rate <= 3.4028234663852886e38
-                or struct.unpack("f", struct.pack("f", rate))[0] <= 1):
+                or single_precision(rate) <= 1):
             raise ValueError(f"{where}攻击倍率必须是客户端可表示的大于 1 的数值")
         if any(type(row[k]) is not bool for k in STAGES) or not any(row[k] for k in STAGES):
             raise ValueError(f"{where}至少选择一种适用玩法")

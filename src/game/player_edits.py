@@ -9,6 +9,7 @@ from database.core import revision
 from database.restaurant import RestaurantTransaction
 from game import commander_state, friends, home_state, numeric_rules, preferences, restaurant, wallet
 from game.automatic_rewards import CHARACTER_ATTACHMENT
+from game.domain.numeric_rules import validate_search
 from game.domain.recovery import Rules
 from game.player import require_player, validate_user_id
 
@@ -175,9 +176,7 @@ def update_mail(path, user_id, uid, changes, expected):
 
 def list_players(path, search, page, page_size=PAGE_SIZE, *,
                  sort="user_id", desc=False, character_id=None, character_id_min=None, character_id_max=None):
-    if (not isinstance(search, str) or len(search) > 100
-            or type(page) is not int or not 1 <= page <= 2 ** 31):
-        raise ValueError("invalid search or page")
+    validate_search(search, page)
     with core.read(path) as db:
         total, rows = queries.players(db, search, character_id, character_id_min, character_id_max,
                                       sort, desc, page, page_size)

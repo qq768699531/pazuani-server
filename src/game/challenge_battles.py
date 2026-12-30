@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from database import core
 from database.activities import Activities
 import database.gift_store
-from game import battles, counters, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
+from game import battles, counters, friends, gacha, gifts, normal_battles, puzzle_rules, raids, server_clock, wallet
 from game.domain.formation import FORMATION_SLOTS
 
 
@@ -52,10 +52,6 @@ def available(catalog):
     return {TARGET, *SURVIVAL.values()}.issubset(gacha.pool_ids(catalog))
 
 
-def survival_info():
-    return server_clock.weekly_banner(server_clock.week_end())
-
-
 def _match(data, **expected):
     for key, value in expected.items():
         if type(data.get(key)) is not type(value) or data[key] != value:
@@ -73,8 +69,7 @@ def _helper(tx, user, data):
 def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course, *, support,
               skill_rates=None, hp_now=None):
     if skill_rates is None:
-        ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
-        skill_rates = puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills)
+        skill_rates = friends.battle_rates(tx, user, catalog, support)
     seq, area = battles.build(catalog, char, name, level, hp, cost, rate, hp_now=hp_now)
     seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
     area.update(area_id=area_id, area_ryo=0)
@@ -312,7 +307,7 @@ def _survival(tx, user, action, data, catalog):
     for grant in grants:
         item = grant["em_id"]
         if item != 9:
-            raids.give_item(tx, user, item, grant["em_num"])
+            gifts.grant_item(tx, user, item, grant["em_num"])
         # MyPageResult.updateItem adds one to m_area_reward to display the area number.
         run["earned"].append(dict(m_item_type=grant["em_item_type"], m_item_id=item,
                                   m_num=grant["em_num"], m_name=grant["em_name"],

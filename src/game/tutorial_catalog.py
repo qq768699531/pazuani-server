@@ -5,6 +5,7 @@
 import copy
 
 from database import definitions as definition_database
+from game import player
 
 STORY_FIELDS = frozenset((
     "top_event_id", "start_event_id", "end_event_id", "home_event_id", "area_id", "advPartId",
@@ -17,6 +18,13 @@ class StoryUnavailable(LookupError):
         self.selection = selection
         self.adv_part_id = adv_part_id
         self.area_id = area_id
+
+
+def saved_selection(db, user):
+    selection = player.starter_selection(db, user)
+    if selection is None:
+        raise LookupError("persisted tutorial starter selection unavailable")
+    return selection
 
 
 def story_rows(path):

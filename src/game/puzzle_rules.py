@@ -3,10 +3,11 @@
 # 其他颜色的增量与保留比例不能按同一单位填写。
 # [资料来源](../../docs/SOURCES.md#剧情与技能)
 
-from game.domain.formation import FORMATION_SLOTS
 import copy
 
 from game import grace
+from game.domain.formation import FORMATION_SLOTS
+from game.skill_definitions import SKILLS
 
 
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.
@@ -388,7 +389,7 @@ def active_skills(param, level):
 def project_skills(character, source):
     """Refresh a response copy only. Battle triggers are evaluated by GameDirector."""
     param = character["param"]
-    for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
+    for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_spat", *SKILLS):
         if field in source:
             param[field] = copy.deepcopy(source[field])
     character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))

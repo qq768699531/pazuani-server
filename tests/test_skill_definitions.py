@@ -5,7 +5,6 @@ import unittest
 from tests import definition_fixtures
 from tests.fixtures import replace_catalog
 from tests.mysql_instance import seed_db, test_db
-from game import character_detail
 from database import definitions as definition_database
 from game import skill_definitions
 
@@ -28,10 +27,8 @@ class SkillDefinitionTests(unittest.TestCase):
             catalog = definition_fixtures.load_skills(path)
         special = catalog[self.special_id]["param"]
         skill = catalog[self.skill_id]["param"]
-        character_detail._parameters(special, character_detail.SPECIAL_STRINGS,
-                                     character_detail.SPECIAL_INTS)
-        character_detail._parameters(skill, character_detail.SKILL_STRINGS,
-                                     character_detail.SKILL_INTS, character_detail.SKILL_NUMBERS)
+        skill_definitions.validate_skill(special, "special")
+        skill_definitions.validate_skill(skill, "skill")
         skill["em_cnat_red"] = 200.0
         self.assertEqual((self.skills, self.effects), before)
         self.skills.append({**self.skills[1], "id": 99, "name": "Independent skill"})
@@ -78,7 +75,7 @@ class SkillDefinitionTests(unittest.TestCase):
                 if effect["kind"] == "skill":
                     self.assertIn(raw, skill_network | {10000})
                 elif effect["id"] in no_shape:
-                    self.assertEqual(effect["param"], dict.fromkeys(character_detail.SPECIAL_INTS, 0))
+                    self.assertEqual(effect["param"], dict.fromkeys(skill_definitions.SPECIAL_INTS, 0))
                 else:
                     self.assertIn(raw, special_network)
         self.assertEqual({row["effect_id"] for row in skills}, {row["id"] for row in effects})

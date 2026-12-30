@@ -2,13 +2,11 @@
 
 import struct
 
+from game.domain.numeric_rules import single_precision
+
 
 PAIRS = (("hp", "maxHp", "em_hp", "生命"), ("attack", "maxAttack", "em_at", "攻击"),
          ("recovery", "maxRecovery", "em_re", "回复"))
-
-
-def _single(number):
-    return struct.unpack("<f", struct.pack("<f", number))[0]
 
 
 def player_rates(source):
@@ -23,10 +21,10 @@ def player_rates(source):
         if source[key] != 1.0:  # Explicit configuration overrides the template.
             rates[key] = source[key]
             continue
-        rate = _single(delta / steps)
+        rate = single_precision(delta / steps)
         # The client truncates a single-precision product. Step up one float
         # only if the rounded rate would miss the configured maximum.
-        if _single(rate * steps) < delta:
+        if single_precision(rate * steps) < delta:
             bits, = struct.unpack("<I", struct.pack("<f", rate))
             rate, = struct.unpack("<f", struct.pack("<I", bits + 1))
         rates[key] = rate

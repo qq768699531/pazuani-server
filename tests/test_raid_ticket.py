@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from client.network_response import NETWORK_RESPONSE_ID
 from database import core
-from game import raids
+from game import gifts, raids
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -58,7 +58,7 @@ class RaidTicketTests(SignedRequestCase):
     def test_concurrent_use_does_not_replace_an_active_boss_or_debit_twice(self):
         self.clear()
         with core.transaction(self.db, Activities) as tx:
-            raids.give_item(tx, "1", 10, 1)
+            gifts.grant_item(tx, "1", 10, 1)
 
         def summon(_):
             self.post("request_use_item", item_id=10, num=1, expected=0)

@@ -86,7 +86,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
             wallet.change(tx, "1", anitama=offer["em_price"])
             materials = gifts.material_map(gift_store.materials(tx.connection))
             reward = dict(kind="material", id=offer["em_item_id"], amount=shop_limits.INITIAL_EVO_ITEM_MAX)
-            gifts.grant(tx, "1", reward, None, {}, materials, 123, None, None)
+            gifts.grant(tx, "1", reward, None, {}, materials, 123)
         before = wallet.balance(self.db, "1"), evolution_inventory.stock(self.db, "1")
         self.post("request_exchange_anitama_execute", em_id=offer["em_id"],
                   expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_FAILED)

@@ -10,7 +10,7 @@ from database import core
 from database import gift_store as store
 from database.activities import Activities
 from game import automatic_rewards, character_collection, character_inventory, counters, server_clock, shop_limits
-from game.domain.numeric_rules import is_client_int
+from game.domain.numeric_rules import MAX_CLIENT_INT, is_client_int
 
 
 # A first claim can lock the same empty inventory and progress ranges for
@@ -155,6 +155,13 @@ def validate(rows, catalog, items, materials):
                 raise ValueError("请指定有效的奖励类型与资源")
 
 
+def _item_count(tx, user, key, props):
+    held = store.item_balance(tx, user, key)
+    if held and held[1] != props[0]:
+        raise ValueError("conflicting item type")
+    return held[0] if held else 0
+
+
 def fits(tx, user, rewards, items, materials):
     counts = {}
     units = sum(r["amount"] for r in rewards if r["kind"] == "character")
@@ -172,18 +179,16 @@ def fits(tx, user, rewards, items, materials):
                 held = tx.evolution_item_details(user, key)
                 if held and material_conflicts(held[1:], materials[key]):
                     raise ValueError("conflicting material definition")
+                counts[pair] = held[0] if held else 0
             else:
-                held = store.item_balance(tx, user, key)
-                if held and held[1] != items[key][0]:
-                    raise ValueError("conflicting item type")
-            counts[pair] = held[0] if held else 0
+                counts[pair] = _item_count(tx, user, key, items[key])
         counts[pair] += r["amount"]
-        if counts[pair] > (limits["evo_item_max"] if kind == "material" else 2**31 - 1):
+        if counts[pair] > (limits["evo_item_max"] if kind == "material" else MAX_CLIENT_INT):
             return False
     return True
 
 
-def grant(tx, user, r, characters, items, materials, now, uid, title):
+def grant(tx, user, r, characters, items, materials, now, *, uid=None, title=None):
     kind, key, amount = r["kind"], r["id"], r["amount"]
     if kind in ("friend", "money", "anitama"):
         result = automatic_rewards.credit(tx, user, kind, amount, uid=uid, title=title or "全員プレゼント",
@@ -208,9 +213,19 @@ def grant(tx, user, r, characters, items, materials, now, uid, title):
         tx.save_material(user, key, total, now, props, acquired=True)
         return dict(evolveitem_id=key, evolveitem_num=amount, evolveitem_name=props[4],
                     evolveitem_icon=props[1], evolveitem_numNow=total)
-    held = store.item_balance(tx, user, key)
-    total = (held[0] if held else 0) + amount
-    props = items[key]
+    return grant_item(tx, user, key, amount, items[key])
+
+
+def grant_item(tx, user, key, amount, props=None):
+    # 战斗票券要求道具编号与使用类型一致。配置礼包允许不同编号映射到同一使用类型。
+    if props is None:
+        row = store.item(tx, key)
+        if not row or row[1] != key:
+            raise LookupError("item unavailable")
+        props = row[1:]
+    total = _item_count(tx, user, key, props) + amount
+    if not is_client_int(total):
+        raise LookupError("item storage full")
     store.put_item(tx, user, key, total, props)
     return dict(use_item_id=props[0], use_item_num=amount, use_item_name=props[1],
                 use_item_icon=props[4], use_item_numNow=total)
@@ -243,7 +258,7 @@ def request(db, user, catalog):
                     break
                 for index, reward in enumerate(row["rewards"]):
                     entry = grant(tx, user, reward, characters, items, materials, now,
-                                  f"gift-{key}-{seq}-{index}", row["title"])
+                                  uid=f"gift-{key}-{seq}-{index}", title=row["title"])
                     if entry is not None:
                         if everyone:
                             result["allGiftList"].append(dict(entry, title=row["title"], msg=row["msg"]))

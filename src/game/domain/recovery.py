@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 
-
-
-MAX_INT = 2 ** 31 - 1
+from .numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
 @dataclass(frozen=True)
@@ -11,6 +9,10 @@ class Rules:
     stamina_interval: int
     bp_max: int
     bp_interval: int
+
+    @property
+    def policy(self):
+        return self.stamina_max, self.stamina_interval, self.bp_max, self.bp_interval
 
     @property
     def stamina_storage_limit(self):
@@ -22,8 +24,7 @@ class Rules:
         return 2 * self.bp_max
 
     def __post_init__(self):
-        if any(type(value) is not int or not 1 <= value <= MAX_INT for value in (
-                self.stamina_max, self.stamina_interval, self.bp_max, self.bp_interval)):
+        if any(type(value) is not int or not 1 <= value <= MAX_INT for value in self.policy):
             raise ValueError("invalid recovery rules")
         if (self.stamina_max * self.stamina_interval > MAX_INT
                 or self.bp_max * self.bp_interval > MAX_INT):
@@ -62,8 +63,7 @@ def validate_request(rules, resource, amount):
 
 
 def settle(rules, existing, resource, amount, now):
-    policy = (rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval)
-    if existing[4:] != policy:
+    if existing[4:] != rules.policy:
         raise RecoveryConflict("recovery rules changed for existing save",
                                reason="recovery_policy_mismatch")
     stamina, stamina_anchor = _advance(

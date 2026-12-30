@@ -12,7 +12,7 @@ from database import core, definition_fields, definitions as definition_database
 from database.inventory import grace_capacity
 from game.character_inventory import check_grace_capacity
 from game import character_collection, gifts, character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
-from game.domain.numeric_rules import character_cumulative_experience_for_level, character_max_level
+from game.domain.numeric_rules import character_cumulative_experience_for_level, character_max_level, validate_search
 
 
 CHARACTER_PAGE_SIZE = 10
@@ -34,8 +34,10 @@ def _statistics(parameter):
     return {key: str(parameter["param"][key]) for key in _STATISTICS}
 
 
-def _statistics_revision(values):
-    return hashlib.sha256(json.dumps(values, sort_keys=True).encode("ascii")).hexdigest()
+def _edit_revision(value):
+    # 表单版本沿用带空格的 JSON 编码，避免改变已有编辑令牌。
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False)
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 
 def _protocol_number(value):
@@ -57,8 +59,7 @@ def _initial_values(character, parameter):
 
 
 def _initial_revision(character, parameter):
-    return hashlib.sha256(json.dumps([character["model_id"], parameter["awake_param"]],
-                                     sort_keys=True, allow_nan=False).encode("ascii")).hexdigest()
+    return _edit_revision([character["model_id"], parameter["awake_param"]])
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,9 +110,7 @@ def identities(path, *, ids=None, search=None):
 def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
                     sort="id", desc=False, attribute=None, star_level=None,
                     id_min=None, id_max=None, collection_no_min=None, collection_no_max=None):
-    if (not isinstance(search, str) or len(search) > 100
-            or type(page) is not int or not 1 <= page <= 2 ** 31):
-        raise ValueError("invalid search or page")
+    validate_search(search, page)
     with core.read(path) as db:
         total, rows = queries.characters(db, search, excluded, attribute, star_level, id_min, id_max,
                                          collection_no_min, collection_no_max, CharacterListing,
@@ -130,7 +129,8 @@ def character_detail(path, character_id, *, form=False):
     with core.read(path) as db:
         records, indexes = definition_database.read_connection(db, character_id=character_id)
         grace_max = grace_capacity(db, character_id)
-    catalog = character_definitions.parse(*records, indexes=indexes)
+    skills = skill_definitions.parse(records[2], records[3], indexes)
+    catalog = character_definitions.build_catalog(records, indexes, skills)
     if character_id not in catalog:
         raise LookupError("character not found")
     row = catalog[character_id]
@@ -139,7 +139,6 @@ def character_detail(path, character_id, *, form=False):
     collection = next(item for item in records[5] if item["id"] == character_id)
     if form:
         return _form(character, parameter, collection, grace_max, row)
-    skills = skill_definitions.parse(records[2], records[3], indexes)
     choices = []
     for identifier, skill in skills.items():
         if skill["kind"] == "skill":
@@ -148,11 +147,12 @@ def character_detail(path, character_id, *, form=False):
                             "description": skill["param"]["em_cnatinst"],
                             "type_index": None if raw in (0, 10000) else raw - 1,
                             "selectable": _available_skill(raw, indexes)})
+    statistics = _statistics(parameter)
     return {
         "id": character_id, "name": row["name"], "model_id": row["model_id"],
         "revision": _revision(character, parameter, collection, grace_max),
-        "statistics": _statistics(parameter),
-        "statistics_revision": _statistics_revision(_statistics(parameter)),
+        "statistics": statistics,
+        "statistics_revision": _edit_revision(statistics),
         "initial_values": _initial_values(character, parameter),
         "initial_revision": _initial_revision(character, parameter),
         "awake_model_id": character["awake_model_id"],
@@ -281,13 +281,13 @@ def update_character_statistics(path, identifier, changes, expected):
         parameter = next((row for row in records[1] if row["id"] == identifier), None)
         if parameter is None:
             raise LookupError("character not found")
-        if _statistics_revision(_statistics(parameter)) != expected:
+        if _edit_revision(_statistics(parameter)) != expected:
             raise ValueError("character statistics changed since they were loaded")
         _apply_statistics(reader, identifier, parameter, values)
         catalog = character_definitions.parse(*records, indexes=indexes)
         _save_statistics(db, identifier, parameter["param"])
         result = _statistics(parameter)
-        return _published_catalog(db, catalog), {"values": result, "revision": _statistics_revision(result)}
+        return _published_catalog(db, catalog), {"values": result, "revision": _edit_revision(result)}
 
 
 def update_character_initial_values(path, identifier, changes, expected):
@@ -368,18 +368,10 @@ def _apply_character_skills(change, skills, indexes, parameter):
         parameter["skill_ids"][field] = skill_id
     if "special" in change:
         special = change["special"]
-        fields = {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
-        if (not isinstance(special, dict) or not special or not set(special) <= fields
-                or any(type(value) is not int or not -(2 ** 31) <= value < 2 ** 31
-                       for value in special.values())
-                or ("em_geo" in special and special["em_geo"] - 1 not in indexes["special"])):
+        if not skill_definitions.valid_special_override(special, indexes):
             raise ValueError("invalid special fields")
         override = parameter.setdefault("special_override", {})
         override.update(special)
-
-
-_SPECIAL = ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")
-_SLOTS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
 
 
 def _form(row, parameter, collection, grace, parsed):
@@ -389,11 +381,11 @@ def _form(row, parameter, collection, grace, parsed):
                 model_id=str(row["model_id"]), awake_model_id=str(row["awake_model_id"]),
                 costume_model_id=None if row["costume_model_id"] is None else str(row["costume_model_id"]),
                 **_statistics(parameter))
-    data.update({f"skill_{i}": str(parameter["skill_ids"][key]) for i, key in enumerate(_SLOTS, 1)})
-    data.update({key: str(special[key]) for key in _SPECIAL})
+    data.update({f"skill_{i}": str(parameter["skill_ids"][key]) for i, key in enumerate(skill_definitions.SKILLS, 1)})
+    data.update({key: str(special[key]) for key in skill_definitions.SPECIAL_FIELDS})
     data.update({"awake_" + key: str(parameter["awake_param"][key]) for key in _AWAKE_DEFAULTS})
     revision = [data, _revision(row, parameter, collection, grace), _initial_revision(row, parameter)]
-    data["form_revision"] = hashlib.sha256(json.dumps(revision, sort_keys=True).encode()).hexdigest()
+    data["form_revision"] = _edit_revision(revision)
     return data
 
 
@@ -415,9 +407,9 @@ def update_character_form(path, identifier, changes, expected):
             stats[key] = value
         elif key in {"awake_" + k for k in _AWAKE_DEFAULTS}:
             initial[key.removeprefix("awake_")] = value
-        elif key in (*_SPECIAL, "skill_1", "skill_2", "skill_3", "skill_4",
+        elif key in (*skill_definitions.SPECIAL_FIELDS, "skill_1", "skill_2", "skill_3", "skill_4",
                      "attribute", "grace_max", "star_id", "collection_no") and re.fullmatch(r"-?[0-9]{1,10}", value):
-            (special if key in _SPECIAL else basic)[key] = int(value)
+            (special if key in skill_definitions.SPECIAL_FIELDS else basic)[key] = int(value)
         else:
             raise ValueError("unknown or invalid character field")
     if special:
@@ -428,7 +420,8 @@ def update_character_form(path, identifier, changes, expected):
         if basic.get("collection_no") == 0 or "em_maxlv" in stats:
             gift_store.revision(reader)
         records, indexes = definition_database.read_connection(db)
-        catalog = character_definitions.parse(*records, indexes=indexes)
+        skills = skill_definitions.parse(records[2], records[3], indexes)
+        catalog = character_definitions.build_catalog(records, indexes, skills)
         if identifier not in catalog or is_artwork_only(identifier, catalog[identifier]):
             raise ValueError("not an editable character")
         row, parameter, collection = (next(r for r in records[i] if r["id"] == identifier) for i in (0, 1, 5))
@@ -438,12 +431,12 @@ def update_character_form(path, identifier, changes, expected):
             raise ValueError("character changed since it was loaded")
         if basic:
             _apply_character_fields(db, basic, identifier, grace, collection, row, parameter)
-            _apply_character_skills(basic, skill_definitions.parse(records[2], records[3], indexes), indexes, parameter)
+            _apply_character_skills(basic, skills, indexes, parameter)
         if stats:
             _apply_statistics(reader, identifier, parameter, stats)
         if initial:
             _apply_initial(db, identifier, row, parameter, initial, records[0])
-        catalog = character_definitions.parse(*records, indexes=indexes)
+        catalog = character_definitions.build_catalog(records, indexes, skills)
         if basic:
             _save_character(db, basic, identifier, grace, row, parameter, collection)
         if stats:
@@ -462,12 +455,12 @@ def update_characters(path, changes):
             # Lock the revision before definitions, in the same order as claims.
             gift_store.revision(definition_database.shared(db))
         records, indexes = definition_database.read_connection(db)
-        catalog = character_definitions.parse(*records, indexes=indexes)
+        skills = skill_definitions.parse(records[2], records[3], indexes)
+        catalog = character_definitions.build_catalog(records, indexes, skills)
         characters = {row["id"]: row for row in records[0]}
         parameters = {row["id"]: row for row in records[1]}
         collections = {row["id"]: row for row in records[5]}
         grace_values = {}
-        skills = skill_definitions.parse(records[2], records[3], indexes)
         for change in changes:
             if (not isinstance(change, dict) or "id" not in change
                     or not set(change) <= {"id", "expected", "name", "star_id", "attribute",
@@ -490,7 +483,7 @@ def update_characters(path, changes):
                 raise ValueError("character changed since it was loaded")
             _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter)
             _apply_character_skills(change, skills, indexes, parameter)
-        catalog = character_definitions.parse(*records, indexes=indexes)
+        catalog = character_definitions.build_catalog(records, indexes, skills)
         definition_database.reserve_collection_numbers(db, (change["id"] for change in changes
                                                             if "collection_no" in change))
         for change in changes:
@@ -508,9 +501,7 @@ def stars(path):
 
 
 def list_stars(path, search, page):
-    if (not isinstance(search, str) or len(search) > 100
-            or type(page) is not int or not 1 <= page <= 2 ** 31):
-        raise ValueError("invalid search or page")
+    validate_search(search, page)
     rows = [row for row in stars(path) if not search or search in (str(row["star_id"]), str(row["star_level"]))]
     start = (page - 1) * STAR_PAGE_SIZE
     return {"total": len(rows), "page": page, "page_size": STAR_PAGE_SIZE,
@@ -528,14 +519,7 @@ def star_definition(path, star_id):
 
 
 def _skill_revision(row, effects):
-    effect = effects[row["effect_id"]]
-    return hashlib.sha256(json.dumps([row, effect], sort_keys=True,
-                                     ensure_ascii=True).encode("ascii")).hexdigest()
-
-
-def _effect_revision(effect):
-    return hashlib.sha256(json.dumps(effect, sort_keys=True, ensure_ascii=True,
-                                     allow_nan=False).encode("ascii")).hexdigest()
+    return _edit_revision([row, effects[row["effect_id"]]])
 
 
 def _missing_skills(skills, effects, indexes):
@@ -624,7 +608,7 @@ def skill_library(path, kind=None):
             **metadata,
             "effects": [{"id": effect["id"], "kind": effect["kind"],
                          "values": {key: str(value) for key, value in effect["param"].items()},
-                         "revision": _effect_revision(effect),
+                         "revision": _edit_revision(effect),
                          "references": references[effect["id"]]}
                         for effect in effects]}
 
@@ -661,7 +645,7 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                        and all(type(value) in (int, float) and effect["param"][key] == value
                                for key, value in expected.items()))
         else:
-            matches = _effect_revision(effect) == expected
+            matches = _edit_revision(effect) == expected
         if not matches:
             raise ValueError("skill effect changed since it was loaded")
         if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
@@ -677,7 +661,7 @@ def update_skill_effect(path, identifier, kind, changes, expected):
         revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
                      if row["effect_id"] == identifier and row["kind"] == kind}
         result = {"values": {key: str(value) for key, value in effect["param"].items()},
-                  "revision": _effect_revision(effect), "skill_revisions": revisions}
+                  "revision": _edit_revision(effect), "skill_revisions": revisions}
         return _published_catalog(db, catalog), result
 
 

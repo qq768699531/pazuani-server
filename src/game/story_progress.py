@@ -113,9 +113,7 @@ def event_available(db, tutorials, user_id, part, event_type, *, gifts=False):
         played = set(player.played_story_events(db, user_id))
         return matches(rows[part]) and part in unlocked(db, user_id, played, rows)
     # A configured reward cannot unlock a missing event or another starter's script.
-    selection = player.starter_selection(db, user_id)
-    if selection is None:
-        raise LookupError("persisted tutorial starter selection unavailable")
+    selection = tutorial_catalog.saved_selection(db, user_id)
     tutorial_catalog.character(tutorials, selection)
     return any(story["adv_part_id"] == part and matches(story["response"])
                for story in tutorials[selection]["stories"])

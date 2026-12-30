@@ -1,74 +1,22 @@
 """角色详情读取；资料由集成方提供，不合成原版技能或描述。"""
 
 import copy
-import math
 
 from game import character_collection
+from game.domain.numeric_rules import is_client_int
+from game.skill_definitions import SKILLS, validate_skill
 
 
-MIN_INT = -(2 ** 31)
-MAX_INT = 2 ** 31 - 1
-STATUS_FIELDS = frozenset(("em_spat", "em_cnat", "em_cnat2", "em_cnat3",
-                           "em_cnat4", "has_description"))
-SPECIAL_STRINGS = frozenset(("em_spatname", "em_spatinst"))
-SPECIAL_INTS = frozenset(("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))
-SKILL_STRINGS = frozenset(("em_cnatname", "em_cnatinst"))
-SKILL_INTS = frozenset(("em_cnattypeid", "em_cnat_pink", "em_cnat_countup", "em_cnat_ci"))
-SKILL_NUMBERS = frozenset((
-    "em_cnat_red", "em_cnat_blue", "em_cnat_green", "em_cnat_yellow",
-    "em_cnat_purple", "em_cnat_leaderat", "em_cnat_friendat", "em_cnat_leaderdf",
-    "em_cnat_dropdaruma", "em_cnat_dropitem", "em_cnat_dropbox", "em_cnat_bossget",
-    "em_cnat_cf",
-))
+STATUS_FIELDS = frozenset(("em_spat", *SKILLS, "has_description"))
 
 
-def _integer(value):
-    return type(value) is int and MIN_INT <= value <= MAX_INT
-
-
-def _record(key, catalog, kind):
-    if not _integer(key):
-        raise ValueError("invalid character identifier")
-    if not isinstance(catalog, dict):
-        raise ValueError("invalid character detail catalog")
-    record = catalog.get(key)
-    if record is None:
-        raise LookupError("character detail unavailable")
-    if not isinstance(record, dict):
-        raise ValueError("invalid character detail")
-    value = record.get(kind)
-    if value is None:
-        raise LookupError("character detail unavailable")
-    return value
-
-
-def _parameters(value, strings, integers, numbers=()):
-    if not isinstance(value, dict) or set(value) != strings | integers | set(numbers):
-        raise ValueError("invalid character parameters")
-    if any(not isinstance(value[key], str) for key in strings):
-        raise ValueError("invalid character parameters")
-    if any(not _integer(value[key]) for key in integers):
-        raise ValueError("invalid character parameters")
-    for key in numbers:
-        number = value[key]
-        if type(number) not in (int, float):
-            raise ValueError("invalid character parameters")
-        try:
-            if not math.isfinite(number):
-                raise ValueError("invalid character parameters")
-        except OverflowError:
-            raise ValueError("invalid character parameters") from None
-
-
-def status(key, catalog):
-    """catalog 按 em_id 提供已核实的客户端响应字段。"""
-    value = _record(key, catalog, "status")
+def status(value):
     if (not isinstance(value, dict) or set(value) != STATUS_FIELDS
             or type(value["has_description"]) is not bool):
         raise ValueError("invalid character status")
-    _parameters(value["em_spat"], SPECIAL_STRINGS, SPECIAL_INTS)
-    for key in ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
-        _parameters(value[key], SKILL_STRINGS, SKILL_INTS, SKILL_NUMBERS)
+    validate_skill(value["em_spat"], "special")
+    for key in SKILLS:
+        validate_skill(value[key], "skill")
     if (not value["em_spat"]["em_spatname"].strip()
             or not value["em_spat"]["em_spatinst"].strip()
             or not value["em_cnat"]["em_cnatname"].strip()
@@ -77,8 +25,7 @@ def status(key, catalog):
     return copy.deepcopy(value)
 
 
-def description(key, catalog):
-    value = _record(key, catalog, "description")
+def description(value):
     if (not isinstance(value, dict) or set(value) != {"name", "description"}
             or any(not isinstance(value[key], str) or not value[key].strip()
                    for key in ("name", "description"))):
@@ -88,7 +35,7 @@ def description(key, catalog):
 
 def public_detail(key, catalog, *, want_status):
     """INetReqCharaStatus and INetReqCharaDescription both select by em_id."""
-    if not _integer(key) or key < 0:
+    if not is_client_int(key):
         raise ValueError("invalid character identifier")
     row = (catalog or {}).get(key)
     if not character_collection.is_public(key, row):
@@ -100,18 +47,17 @@ def public_detail(key, catalog, *, want_status):
     if not want_status:
         if not available:
             raise LookupError("character description unavailable")
-        return description(key, {key: {"description": {"name": param["em_name"],
-                                                          "description": row["description"]}}})
+        return description(dict(name=param["em_name"], description=row["description"]))
 
     fields = {field: param.get(field) for field in STATUS_FIELDS}
     fields["has_description"] = available
     try:
-        result = status(key, {key: {"status": fields}})
+        result = status(fields)
     except ValueError as error:
         raise LookupError("incomplete character status") from error
     special = result["em_spat"]
     if (special["em_geo"] == 100 or special["em_spatname"] == "Default special"
             or any(result[field]["em_cnatname"] == "Default skill"
-                   for field in ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"))):
+                   for field in SKILLS)):
         raise LookupError("unverified character skills")
     return result

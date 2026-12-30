@@ -5,13 +5,10 @@ from database.activities import Activities
 from database.commander import CommanderTransaction
 from game import (
     cat_battles, challenge_battles, character_inventory, commander_state, draw_pools, event_battles, gacha,
-    mobage_account, numeric_rules, raids, recovery, server_clock, shop_catalog, shop_limits,
+    mobage_account, numeric_rules, raids, recovery, restaurant, server_clock, shop_catalog, shop_limits,
 )
 from game import tutorial as tutorial_rules
-from game.domain.numeric_rules import validate_display_name, validate_home_settings
-
-
-MAX_INT = 2 ** 31 - 1
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, validate_display_name, validate_home_settings
 
 
 class HomeUnavailable(LookupError):
@@ -67,6 +64,8 @@ def _initialize_display_name(transaction, user_id, name, display_name):
 
 
 def menu_settings(row):
+    if row is None:
+        raise HomeUnavailable("home_settings_missing")
     name, settings = row
     if name is not None:
         validate_display_name(name)
@@ -95,10 +94,7 @@ def initialize_display_name(db, user_id, default_display_name):
                 raise HomeUnavailable("account_display_name_initialization_failed")
         if not has_save:
             return True
-        row = transaction.home_settings(user_id)
-        if row is None:
-            raise HomeUnavailable("home_settings_missing")
-        home_name, _ = menu_settings(row)
+        home_name, _ = menu_settings(transaction.home_settings(user_id))
         _initialize_display_name(transaction, user_id, home_name, name)
         return True
 
@@ -108,10 +104,7 @@ def menu(db, user_id, economy_rules, catalog=None):
     with core.transaction(db, Activities) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        row = transaction.home_settings(user_id)
-        if row is None:
-            raise HomeUnavailable("home_settings_missing")
-        name, settings = menu_settings(row)
+        name, settings = menu_settings(transaction.home_settings(user_id))
         activities = transaction.read_only()
         equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)
         party = character_inventory.home_party_from_equipment(equipment)
@@ -123,20 +116,18 @@ def menu(db, user_id, economy_rules, catalog=None):
         if activities.tutorial_state(user_id)[1]:
             # 6.3.0 home_button_kyoteki and home_button_ky, independent of
             # cockpit priority. The agreed weekly label does not reset either event.
-            deadline = challenge_battles.survival_info()["end_date"]
+            deadline = server_clock.weekly_banner()["end_date"]
             if challenge_battles.available(catalog):
                 buttons.append(dict(iNo=5, szLable=deadline))
             if event_battles.awake_mode(activities, user_id, catalog):
                 buttons.append(dict(iNo=3, szLable=deadline))
-        fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
-                  "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]
         if name is None:
             account_name = _account_display_name(transaction, user_id)
             name = _initialize_display_name(
                 transaction, user_id, name,
                 account_name or numeric_rules.load_home_menu(activities)["initial_display_name"])
-        return {"name": name, **settings, **dict(zip(fields, thresholds)),
+        return {"name": name, **settings, **dict(zip(restaurant.GAUGE_FIELDS, thresholds, strict=True)),
                 "dscr": [], "btn": buttons, "pp": party}
 
 

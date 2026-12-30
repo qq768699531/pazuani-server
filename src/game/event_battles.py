@@ -145,10 +145,9 @@ def _start(db, tx, user, action, data, catalog):
             tx.encounter(user, slot["chara_id"])
     battle_drops.check_capacity(tx, user, seq, catalog, bonus_material=bonus_material)
     support = friends.support_offer(tx, user, helper)
-    ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
-               support=support, skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills))
+               support=support, skill_rates=friends.battle_rates(tx, user, catalog, support))
     if not run["paid"]:
         run["lineup"] = battles.lineup(tx, user)
     tx.store(user, "board.battle", run)

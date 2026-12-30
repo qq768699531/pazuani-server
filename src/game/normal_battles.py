@@ -355,34 +355,42 @@ def schedule(db, user, catalog, *, reader=None):
         raise LookupError("missing or invalid ordinary battle schedule") from exc
 
 
+def battle_area(db, tx, user, catalog, area, *, roll_hunt):
+    ordinary = False
+    if area == grace_battles.FLOWER_AREA:
+        row = grace_battles.flower_battle(tx, user, catalog)
+    elif area in grace_battles.REGULAR:
+        row = grace_battles.rows(catalog)[area]
+    elif area in cat_battles.AREAS:
+        row = cat_battles.rows(catalog)[area]
+    elif area in weekday_battles.AREAS:
+        row = weekday_rows(tx, area // 100, catalog)[area]
+    elif area in KEY_AREAS:
+        # 并行的剧情查询只确认入口，银猎场的敌阵留给战斗请求生成。
+        rows = key_rows(tx, user, catalog, KEY_AREAS[area], area=area if roll_hunt else None)
+        row = rows[area]
+    else:
+        ordinary = True
+        row = schedule(db, user, catalog, reader=tx).get(area)
+    if row is None:
+        raise LookupError("unknown ordinary battle area")
+    if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
+        raise LookupError("locked area")
+    return row, ordinary
+
+
 def no_story(db, user, catalog, area):
     # MyPageBattle always waits for this parallel query. Only an explicit
     # eventless assignment allows it to proceed directly to MoveBattle.
     if not is_client_int(area, 1) or not player.is_tutorial_complete(db, user):
         return None
     try:
-        if area == grace_battles.FLOWER_AREA:
-            with core.transaction(db, Activities) as tx:
-                row = grace_battles.flower_battle(tx, user, catalog)
-        elif area in grace_battles.REGULAR:
-            row = grace_battles.rows(catalog)[area]
-        elif area in cat_battles.AREAS:
-            row = cat_battles.rows(catalog)[area]
-        elif area in weekday_battles.AREAS:
-            with core.transaction(db, Activities) as tx:
-                row = weekday_rows(tx, area // 100, catalog)[area]
-        elif area in KEY_AREAS:
-            with core.transaction(db, Activities) as tx:
-                row = key_rows(tx, user, catalog, KEY_AREAS[area])[area]
-        else:
-            row = schedule(db, user, catalog).get(area)
+        with core.transaction(db, Activities) as tx:
+            row, _ = battle_area(db, tx, user, catalog, area, roll_hunt=False)
     except LookupError:
         return None
-    if not row or not row.get("no_story") or row.get("locked"):
+    if not row.get("no_story"):
         return None
-    with core.transaction(db, Activities) as tx:
-        if any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
-            return None
     return dict(advPartId=0, area_id=area, top_event_id=0, start_event_id=0, end_event_id=0, home_event_id=0)
 
 

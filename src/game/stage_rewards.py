@@ -3,7 +3,7 @@
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 from database import gift_store
-from game import gifts, server_clock
+from game import gifts
 from game.domain.numeric_rules import is_client_int
 
 
@@ -15,15 +15,11 @@ def validate(item_id):
 def grant(tx, user, item_id):
     """Use the battle transaction so an invalid award cannot consume the first clear."""
     validate(item_id)
-    items = gift_store.items(tx)
-    props = items.get(item_id)
-    if (not props or props[0] != item_id or not gifts.text(props[1]) or not props[1].strip()
-            or not is_client_int(props[4], 1)):
+    row = gift_store.item(tx, item_id)
+    if (not row or row[1] != item_id or not gifts.text(row[2]) or not row[2].strip()
+            or not is_client_int(row[5], 1)):
         raise LookupError("invalid first-clear item definition")
-    reward = dict(kind="item", id=item_id, amount=1)
-    if not gifts.fits(tx, user, [reward], items, {}):
-        raise LookupError("insufficient room for first-clear item")
-    item = gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
+    item = gifts.grant_item(tx, user, item_id, 1, row[1:])
     # MyPageResult.Update 0x5EC498 and 0x5F033C: 0/1 use currency amounts,
     # 2 shows a character. The remaining branch reads an item name and icon.
     return dict(type=3, icon_id=item["use_item_icon"], attribute=0,

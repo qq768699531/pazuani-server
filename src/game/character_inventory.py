@@ -6,8 +6,8 @@ import json
 from database import card_queries, character as store, core, definitions as definition_database, inventory
 from database.character import CharacterInventoryTransaction
 from game import (
-    character_collection, character_definitions, character_detail, character_growth, commander_state,
-    mobage_account, numeric_rules, puzzle_rules, recovery, restaurant,
+    character_collection, character_definitions, commander_state,
+    mobage_account, numeric_rules, puzzle_rules, recovery, restaurant, skill_definitions,
 )
 from game.domain.formation import FORMATION_SLOTS, LEADER_SLOT, starter_slots
 from game.domain.numeric_rules import (
@@ -263,8 +263,7 @@ def stock(db, user_id, catalog=None, *, path="stock", stored=False):
         rows = transaction.character_stock(user_id, stored=stored)
         capabilities = None
         characters = []
-        for data, char_id, serial_no in rows:
-            character = data
+        for character, char_id, serial_no in rows:
             location = f"{path}[{len(characters)}]"
             projected = _project_character(character, char_id, serial_no, catalog, None,
                                            None, None, location)
@@ -284,18 +283,18 @@ def count(db, user_id):
 
 
 def _empty_slot():
-    skill = {key: "" for key in character_detail.SKILL_STRINGS}
-    skill.update({key: 0 for key in character_detail.SKILL_INTS})
-    skill.update({key: 0.0 for key in character_detail.SKILL_NUMBERS})
+    skill = {key: "" for key in skill_definitions.SKILL_STRINGS}
+    skill.update({key: 0 for key in skill_definitions.SKILL_INTS})
+    skill.update({key: 0.0 for key in skill_definitions.SKILL_NUMBERS})
     param = {key: 0 for key in (character_definitions.PARAM_IDENTIFIERS
                                | character_definitions.PARAM_INTS
                                | character_definitions.PARAM_LONGS)}
     param.update({key: 0.0 for key in character_definitions.PARAM_DOUBLES})
     param.update({key: "" for key in character_definitions.PARAM_STRINGS})
-    special = {key: "" for key in character_detail.SPECIAL_STRINGS}
-    special.update({key: 0 for key in character_detail.SPECIAL_INTS})
+    special = {key: "" for key in skill_definitions.SPECIAL_STRINGS}
+    special.update({key: 0 for key in skill_definitions.SPECIAL_INTS})
     param.update({"has_description": False, "em_spat": special,
-                  **{key: dict(skill) for key in character_definitions.SKILLS}})
+                  **{key: dict(skill) for key in skill_definitions.SKILLS}})
     return {
         "auto_sell_awake_ret": False,
         "char_id": -1, "serial_no": 0, "lv": 0, "exp": 0,
@@ -470,7 +469,6 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
             if source["em_id"] == char_id and source["model_id"] == param["model_id"]:
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
-                projected["param"]["book_no"] = source["book_no"]
                 projected["param"]["has_description"] = character_collection.has_description(definition)
                 # UICommonCharaList mode 12 (0x743E40–0x743E94) grays
                 # unawakened "first" forms. Project the selectable form
@@ -478,9 +476,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 if definition.get("costume_model_id"):
                     projected["is_first"] = False
                 character_definitions.project_awake_model(projected["awake_param"], definition)
-                projected["param"]["cost"] = source["cost"]
-                projected["param"].update(character_growth.player_rates(source))
-                puzzle_rules.project_skills(projected, source)
+                character_definitions.project_stats(projected, source)
                 return projected
     elif not issues:
         failure = "complete_character_definition_unavailable"

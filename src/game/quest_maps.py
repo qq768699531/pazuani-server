@@ -2,7 +2,7 @@
 import logging
 import secrets
 
-from database import campaigns, core, gift_store
+from database import campaigns, core
 from game import (
     battle_drops, battles, counters, draw_pools, event_boards, friends, gifts, quest_campaign, server_clock,
     shop_limits, wallet,
@@ -337,12 +337,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             # GetItemText 0x60C480 uses message 928 (不可思議な神符).
             # The map object type and the gacha inventory ID are distinct.
             key = BIG_BOSS_TICKET if kind == 21 else draw_pools.UNIT_COSTS["wonder"].item
-            props = gift_store.items(tx).get(key)
-            held = gift_store.item_balance(tx, user, key)
-            if not props or props[0] != key or held and held[1] != props[0]:
-                raise LookupError("invalid quest ticket definition")
-            total = (held[0] if held else 0) + _integer(obj["param1"])
-            gift_store.put_item(tx, user, key, _integer(total), props)
+            gifts.grant_item(tx, user, key, _integer(obj["param1"]))
         counters.put(tx, user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
     ticket = None

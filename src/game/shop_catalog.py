@@ -120,7 +120,7 @@ def purchase(tx, user, sale, quantity, sub, now, *, apply):
         raise LookupError("shop destination full")
     if apply:
         for reward in rewards:
-            gifts.grant(tx, user, reward, None, definitions, {}, now, None, "")
+            gifts.grant_item(tx, user, reward["id"], reward["amount"], definitions[reward["id"]])
         if sale == ItemType.LUCKY_BAG:
             counters.put(tx, user, f"bag.{sub}", 1)
 
@@ -195,7 +195,7 @@ def exchange(tx, user, action, data, catalog, resources):
             raise ExchangeDestinationFull("exchange destination full")
         after = wallet.change(tx, user, anitama=-price)
         characters = character_inventory.GrantBatch(tx, user, catalog)
-        gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds(), None, None)
+        gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds())
         counters.add(tx, user, f"exchange.{key}", 1)
         return dict(anitama=price, new_anitama=after["anitama"])
 

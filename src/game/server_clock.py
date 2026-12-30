@@ -27,8 +27,11 @@ def week_end(now=None):
     return (now // 604800 + 1) * 604800
 
 
-def weekly_banner(end):
+def weekly_banner(end=None):
     """v63000 MyPageBattle displays inclusive dates alongside an exclusive expiry."""
+    if end is None:
+        end = week_end()
+
     def day(timestamp):
         return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y/%m/%d")
 

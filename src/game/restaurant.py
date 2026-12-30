@@ -1,12 +1,12 @@
 """指南 0.30 的腹時計按日重置。UTC 日界、降幅、增量及奖励为项目规则。"""
 
-from ctypes import c_float
 from math import ceil
 
 from database import core, restaurant as store
 from database.restaurant import RestaurantTransaction
 from game import counters, numeric_rules, server_clock, wallet
 from game.domain.formation import LEADER_SLOT
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, single_precision
 
 
 VISIT_FIELDS = ("meal.leader", "meal.serial", "meal.inside")
@@ -18,7 +18,6 @@ FULL_REWARD_COST = 0.2
 FOOD_ITEMS = {1: 51, 2: 52, 3: 53, 4: 54}
 GAUGE_FIELDS = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                 "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
-MAX_INT = 2 ** 31 - 1
 
 
 class InsufficientMoney(LookupError):
@@ -83,11 +82,10 @@ def _fullness(tx, user, rate, day):
     return round(rate - reduced, 6), reduced
 
 
-def _visit(tx, user, rate, day):
+def _settle_decay(tx, user, rate, day):
     current, reduced = _fullness(tx, user, rate, day)
     if reduced:
         save_fullness(tx, user, current)
-    counters.put(tx, user, "meal.day", day)
     return current, reduced
 
 
@@ -117,7 +115,8 @@ def _bonus_limits(param):
 
 def _bonus(param, rate):
     # v63000 0x63B2F8–0x63B344 使用单精度乘法并向上取整。
-    return {key: ceil(c_float(c_float(rate).value * c_float(limit).value).value)
+    rate = single_precision(rate)
+    return {key: ceil(single_precision(rate * single_precision(limit)))
             for key, limit in _bonus_limits(param).items()}
 
 
@@ -157,7 +156,8 @@ def details(db, user_id, character_catalog):
             raise ValueError("invalid restaurant character data")
         limits = _bonus_limits(character.get("param"))
         day = server_clock.unix_seconds() // 86400
-        settled, _ = _visit(tx, user_id, rate, day)
+        settled, _ = _settle_decay(tx, user_id, rate, day)
+        counters.put(tx, user_id, "meal.day", day)
         current, reward = _claim_full_reward(tx, user_id, settled, day)
         if reward:
             save_fullness(tx, user_id, current)
@@ -235,9 +235,7 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
         server_date = _server_date(now)
         rate = transaction.record_restaurant_home(user_id, server_date, int(is_realtime_countdown_end))
         day = int(now.timestamp()) // 86400
-        current, reduced = _fullness(transaction, user_id, rate, day)
-        if reduced:
-            save_fullness(transaction, user_id, current)
+        current, reduced = _settle_decay(transaction, user_id, rate, day)
         countdown = current > 0 and _meal_value(transaction, user_id, "meal.day") < day
         if (countdown or reduced) and _meal_value(transaction, user_id, "meal.decay_through") < day - 1:
             counters.put(transaction, user_id, "meal.decay_through", day - 1)
@@ -265,6 +263,8 @@ def exit_restaurant(db, user_id, *, now=None):
         if now is None:
             now = server_clock.utc_now()
         tx.record_restaurant_exit(user_id, _server_date(now))
-        _visit(tx, user_id, rate, int(now.timestamp()) // 86400)
+        day = int(now.timestamp()) // 86400
+        _settle_decay(tx, user_id, rate, day)
+        counters.put(tx, user_id, "meal.day", day)
         counters.put(tx, user_id, "meal.inside", 0)
         return {}

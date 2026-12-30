@@ -11,10 +11,11 @@ import logging
 from database import core
 from database import gift_store
 from database.mail import MailTransaction
-from game import character_inventory, counters, gifts, server_clock, shop_limits
+from game import character_inventory, counters, gifts, shop_limits, wallet
 from game.automatic_rewards import CHARACTER_ATTACHMENT
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
+
 PAGE_SIZE = 20
-MAX_INT = 2 ** 31 - 1
 UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
 
 
@@ -35,8 +36,8 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     rewards = transaction.unclaimed_rewards(user_id, uid, CHARACTER_ATTACHMENT)
     # MyPageMail.Update sends every nonzero id to the network error task.
     # Separate a readable letter from its receipt before totaling ANY attachment.
-    wallet = transaction.wallet_balance(user_id)
-    old_money, old_anitama = wallet if wallet is not None else (0, 0)
+    balance = transaction.wallet_balance(user_id)
+    old_money, old_anitama = balance or (0, 0)
     free = 0
     if any(row[5] is not None for row in rewards):
         limit = shop_limits.saved_limits(transaction, user_id)["storage"]
@@ -81,23 +82,17 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
         money += coins
         anitama += orbs
         selected.append(row)
-    rewards = selected
-    attachments = [dict(kind="item", id=row[3], amount=row[4]) for row in rewards if row[3] is not None]
-    # Only server-issued, unopened reward rows can select an attachment.
-    pending = [row[5] for row in rewards if row[5] is not None]
-    if attachments or pending:
-        if pending:
-            batch = character_inventory.GrantBatch(transaction, user_id, catalog)
-            for char in pending:
-                batch.grant(char, level=1)
-        for attachment in attachments:
-            gifts.grant(transaction, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
-    if money or anitama:
-        if wallet is None:
-            transaction.create_wallet(user_id, money, anitama)
-        else:
-            transaction.update_wallet_balance(user_id, old_money + money, old_anitama + anitama)
-    transaction.mark_rewards_claimed(user_id, rewards)
+    pending = [row[5] for row in selected if row[5] is not None]
+    if pending:
+        batch = character_inventory.GrantBatch(transaction, user_id, catalog)
+        for char in pending:
+            batch.grant(char, level=1)
+    # 逐封确认容量后，每种道具只写回一次，跳过的整封邮件仍可重领。
+    attachments = dict.fromkeys(row[3] for row in selected if row[3] is not None)
+    for item in attachments:
+        gift_store.put_item(transaction, user_id, item, item_counts[item], items[item])
+    wallet.apply_change(transaction, user_id, balance, money, anitama)
+    transaction.mark_rewards_claimed(user_id, selected)
     return money, anitama, bool(attachments), bool(pending), deferred
 
 

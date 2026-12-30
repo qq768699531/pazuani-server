@@ -14,11 +14,10 @@ class StoryActorTests(unittest.TestCase):
     setUp = test_simulated_routes.SimulationTests.setUp
 
     def test_missing_actor_cannot_be_recreated_by_an_edit(self):
-        from database import story_store
         from database.core import connect
-        changes = story_store.edits(self.db)
-        changes["actors"]["475"] = dict(model_id=514, star_id=4)
-        story_store.save(self.db, changes, changes["revision"])
+        snapshot = story_progress.catalog(self.db)
+        snapshot.edits["actors"]["475"] = dict(model_id=514, star_id=4)
+        story_progress.save(self.db, snapshot, snapshot.edits["revision"])
         with connect(self.db) as conn, conn:
             conn.execute("DELETE FROM story_actors WHERE id=475")
         self.assertNotIn(475, story_progress.characters(self.db))

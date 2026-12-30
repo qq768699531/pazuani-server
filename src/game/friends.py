@@ -7,7 +7,7 @@ from database.activities import Activities
 from database.friends import Friends
 import database.friends
 from game import (
-    character_inventory, commander_state, counters, draw_pools, numeric_rules, player, preferences,
+    character_inventory, commander_state, counters, draw_pools, numeric_rules, player, preferences, puzzle_rules,
     server_clock, shop_limits,
 )
 from game.domain.numeric_rules import validate_display_name
@@ -92,6 +92,11 @@ def helper_skills(tx, account, catalog):
     if account is None:
         return ()
     return helper_leader(tx, account, catalog)["skill"]
+
+
+def battle_rates(tx, user, catalog, support):
+    skills = helper_skills(tx, (support or {}).get("account"), catalog)
+    return puzzle_rules.reward_rates(tx, user, catalog, ally_skills=skills)
 
 
 def _helper_number():

@@ -50,9 +50,9 @@ class SignedRequestCase(unittest.TestCase):
         self.config = (b"local-cipher", b"local-signature", 63000)
 
     def summon_raid(self, user="1"):
-        from game import raids
+        from game import gifts
         with core.transaction(self.db, Activities) as tx:
-            raids.give_item(tx, user, 10, 1)
+            gifts.grant_item(tx, user, 10, 1)
         self.post("request_use_item", user, item_id=10, num=1)
 
     def give_costume_tickets(self, user="1", count=1):
