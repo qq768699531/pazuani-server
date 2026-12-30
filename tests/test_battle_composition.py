@@ -8,7 +8,7 @@ from database import core
 from database.activities import Activities
 from game import numeric_rules
 from game.domain.experience import ExperienceCurve
-from . import test_simulated_routes
+from . import test_character_definitions, test_simulated_routes
 
 
 class BattleCompositionTests(unittest.TestCase):
@@ -16,6 +16,7 @@ class BattleCompositionTests(unittest.TestCase):
     post = test_simulated_routes.SimulationTests.post
 
     def test_active_slots_levels_and_optional_helper(self):
+        test_character_definitions.add_tutorial_soldiers(self.catalog)
         unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
         inventory_fixtures.grant(self.db, "1", unit)
         inventory_fixtures.save_formation(self.db, "1", 2, [
@@ -30,7 +31,7 @@ class BattleCompositionTests(unittest.TestCase):
         self.assertEqual(tutorial["user_level"], 4)
         self.assertEqual(tutorial["help_user_level"], 0)
         slots = tutorial["equip_array"]
-        self.assertEqual([unit["char_id"] for unit in slots], [89, -1, 41, -1, -1])
+        self.assertEqual([unit["char_id"] for unit in slots], [89, 25, 41, 29, 33])
         self.assertEqual(slots[0]["serial_no"], 7)
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_battle_compo", **fields, http=409)
@@ -42,11 +43,13 @@ class BattleCompositionTests(unittest.TestCase):
             # GamePause.Init indexes the helper even for solo play. The tutorial
             # builds that slot on the client, all other modes need it on the wire.
             self.assertEqual(len(solo["equip_array"]), 6)
-            self.assertEqual(solo, dict(tutorial, equip_array=[*slots, slots[1]]))
+            self.assertEqual([unit["char_id"] for unit in solo["equip_array"]], [89, -1, 41, -1, -1, -1])
+            for index in (0, 2):
+                self.assertEqual(solo["equip_array"][index], slots[index])
             with mock.patch.object(core, "connect", wraps=core.connect) as lease:
                 data = self.post("request_battle_compo", **fields)
                 lease.assert_called_once_with(self.db)
-            self.assertEqual(data["equip_array"][:5], slots)
+            self.assertEqual(data["equip_array"][:5], solo["equip_array"][:5])
             self.assertEqual(data["equip_array"][5]["char_id"], 73)
             self.assertEqual(data["help_user_level"], 8)
 

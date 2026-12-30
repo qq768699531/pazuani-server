@@ -606,6 +606,7 @@ class SimulationTests(SignedRequestCase):
         self.assertFalse(found["got_flag"])
 
     def test_meal_bonus_applies_only_to_battle_copy_and_never_stacks(self):
+        definitions.add_tutorial_soldiers(self.catalog)
         with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_restaurant_fullness("1", 0.6)
         stock = self.post("request_stock")

@@ -20,7 +20,9 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
 
     def test_resume_at_first_battle_and_gift_for_each_starter(self):
-        for selection, starter in enumerate((1, 5, 9)):
+        teams = ([1, 25, 29, 33, 37], [5, 21, 29, 33, 37], [9, 21, 25, 33, 37])
+        for selection, expected in enumerate(teams):
+            starter = expected[0]
             with self.subTest(selection=selection):
                 user = str(50 + selection)
                 session = "new"
@@ -32,7 +34,11 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
                 self.assertEqual(action("title_param", vc="63000")["br"], 0)
                 action("savedata_create", character_id=selection, inviteCode="")
                 action("init_savedata")
+                initial = action("battle_compo", help=0, discovery=0, big_boss=False)["equip_array"]
+                self.assertEqual([c["char_id"] for c in initial], expected)
+                self.assertEqual({c["param"]["em_attribute"] for c in initial}, set(range(5)))
                 first = action("new_tutorial", cam_mode=False)
+                self.assertEqual(first["friendChara"]["char_id"], starter)
                 session = "resume"
                 self.assertEqual(action("title_param", vc="63000")["br"], 2)
                 action("init_savedata")
@@ -40,7 +46,7 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
                 self.assertEqual(battle["battleSeq"]["return_key"], first["battleSeq"]["return_key"])
                 self.assertEqual(action("mypage")["user_status"]["chara_id"], selection)
                 team = action("battle_compo", help=0, discovery=0, big_boss=False)["equip_array"]
-                self.assertEqual([c["char_id"] for c in team], [starter, -1, -1, -1, -1])
+                self.assertEqual(team, initial)
                 action("set_adv_part_play_flag", adv_part_id=1, event_type=1)
                 action("useStamina", area_id=1, cam_mode=False, use_stamina=-1)
                 action("battle_clr", **FirstPlayTests.result)
@@ -56,6 +62,13 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
                                  (starter, 9, False))
                 scroll, = action("user_item")["user_items"]
                 self.assertEqual((scroll["item_id"], scroll["num"]), (22, 1))
+                other = (selection + 1) % 3
+                replay = action("tutorial_init_chara_id", select_chara_no=other)
+                self.assertEqual(replay["firstTeamList"], list(range(5)))
+                self.assertEqual([c["char_id"] for c in replay["stockCharaList"]], teams[other])
+                self.assertEqual([c["char_id"] for c in action("stock")["stock_array"]], [starter])
+                normal = action("battle_compo", help=0, discovery=0, big_boss=False)["equip_array"]
+                self.assertEqual([c["char_id"] for c in normal], [starter, -1, -1, -1, -1, -1])
 
 
 def connected_groups(board):
@@ -83,12 +96,13 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
             test_character_definitions.tutorial_rows(), self.catalog)
 
     def test_replay_fills_five_slots_before_the_client_appends_the_helper(self):
+        test_character_definitions.add_tutorial_soldiers(self.catalog)
         stock = self.post("request_stock")
         for selection, character in enumerate((41, 73, 89)):
             replay = self.post("request_tutorial_init_chara_id", select_chara_no=selection)
             self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
             team = replay["stockCharaList"]
-            self.assertEqual([c["char_id"] for c in team], [character, -1, -1, -1, -1])
+            self.assertEqual([c["char_id"] for c in team], [character, 25, 29, 33, 37])
             self.assertTrue(all(c["serial_no"] == 0 for c in team[1:]))
             self.assertGreater(team[0]["param"]["model_id"], 0)
         self.post("request_tutorial_init_chara_id", select_chara_no=True, http=400)
@@ -168,6 +182,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
                 self.assertEqual(board, [[colors[int(v)] for v in row] for row in before_light_enemy])
 
     def test_replay_after_clear_can_load_the_battle_with_no_new_save(self):
+        test_character_definitions.add_tutorial_soldiers(self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "1")
         before = self.post("request_stock")
         preview = self.post("request_tutorial_init_chara_id", select_chara_no=2)

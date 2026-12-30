@@ -17,10 +17,13 @@ def status(value):
     validate_skill(value["em_spat"], "special")
     for key in SKILLS:
         validate_skill(value[key], "skill")
-    if (not value["em_spat"]["em_spatname"].strip()
-            or not value["em_spat"]["em_spatinst"].strip()
-            or not value["em_cnat"]["em_cnatname"].strip()
-            or not value["em_cnat"]["em_cnatinst"].strip()):
+    # v63000 MyPageCharaFormation 0x554264 请求候选武将，0x554990–0x554994
+    # 将整个 em_spat 写入编队。无必杀或无常时技时保留原有空文本。
+    special, skill = value["em_spat"], value["em_cnat"]
+    empty_skill = skill["em_cnattypeid"] in (0, 10000) and not skill["em_cnatinst"]
+    if (not special["em_spatname"].strip()
+            or (special["em_geo"] != 0 and not special["em_spatinst"].strip())
+            or (not empty_skill and not skill["em_cnatname"].strip())):
         raise ValueError("incomplete character status")
     return copy.deepcopy(value)
 

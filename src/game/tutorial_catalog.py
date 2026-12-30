@@ -5,7 +5,7 @@
 import copy
 
 from database import definitions as definition_database
-from game import player
+from game import character_definitions, character_inventory, player
 
 STORY_FIELDS = frozenset((
     "top_event_id", "start_event_id", "end_event_id", "home_event_id", "area_id", "advPartId",
@@ -97,6 +97,30 @@ def story(catalog, selection, adv_part_id, area_id):
 
 _COLORS = ("red", "blue", "green", "yellow", "purple", "pink")
 _FIRST_BOARD = ("444000", "035343", "321304", "013530", "530500")
+
+
+# https://app.famitsu.com/20130213_128457/ 图 01 为五右衛門配炎、冰、圣、魔足轻。
+# 6.3.0 AssetListTutorial 预载五色足轻。按用户指定，三种初选及重播均只在出战时补缺色。
+_FOOT_SOLDIERS = (21, 25, 29, 33, 37)
+
+
+def fill_party(slots, catalog, defaults):
+    colors = {unit["param"]["em_attribute"] for unit in slots if unit["char_id"] != -1}
+    empty = (i for i, unit in enumerate(slots) if unit["char_id"] == -1)
+    missing = ((color, key) for color, key in enumerate(_FOOT_SOLDIERS) if color not in colors)
+    for index, (color, key) in zip(empty, missing):
+        ally = character_definitions.new_instance(catalog, key, 0, defaults)
+        if ally["param"]["em_attribute"] != color:
+            raise LookupError(f"tutorial ally attribute mismatch: character_id={key}")
+        slots[index] = ally
+
+
+def replay_party(db, catalog, character_id):
+    defaults = character_definitions.values(db)
+    slots = [character_definitions.new_instance(catalog, character_id, 0, defaults)]
+    slots.extend(character_inventory._empty_slot() for _ in range(character_inventory.FORMATION_SLOTS - 1))
+    fill_party(slots, catalog, defaults)
+    return slots
 
 
 def first_battle(friend, selection, candidates, catalog):

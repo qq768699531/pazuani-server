@@ -2,7 +2,8 @@
 
 from database import core
 from database.restaurant import RestaurantTransaction
-from game import character_inventory, commander_state, friends, numeric_rules, player, restaurant
+from game import character_definitions, character_inventory, commander_state, friends, numeric_rules, player, restaurant
+from game import tutorial_catalog
 
 
 class MissingCatalog(LookupError):
@@ -37,6 +38,7 @@ def compose(db, user, helper_id, discovery, big_boss, catalog):
         # GamePause.Init 0x53866C reads index 5 even when no ally was selected.
         helper_level = 0
         if tx.tutorial_pending(user):
+            tutorial_catalog.fill_party(slots, catalog, character_definitions.values(tx))
             return {"equip_array": slots, "user_level": level, "help_user_level": 0}
         if helper_id > 0:
             helper = tx.registered_account(helper_id)

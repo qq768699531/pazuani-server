@@ -396,8 +396,9 @@ class MainServerTests(unittest.TestCase):
                                                       server.original_config[0]).decode()
                     team = json.loads(decoded.split("\n", 2)[2])
                     self.assertEqual(team["firstTeamList"], [0, 1, 2, 3, 4])
-                    self.assertEqual([row["char_id"] for row in team["stockCharaList"]],
-                                     [character_id, -1, -1, -1, -1])
+                    self.assertEqual(team["stockCharaList"][0]["char_id"], character_id)
+                    self.assertEqual({row["param"]["em_attribute"] for row in team["stockCharaList"]},
+                                     set(range(5)))
                     for path, extra in (
                             (service.MY_PAGE_PATH, {}),
                             (service.CHARACTER_LIST_PATH, {"chara_id_list": "[32000,1,32000]"})):

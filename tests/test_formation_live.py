@@ -3,7 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
-from tests import inventory_fixtures, player_fixtures
+from tests import inventory_fixtures, player_fixtures, test_character_definitions
 from database import core
 from database.restaurant import RestaurantTransaction
 import database.core
@@ -347,6 +347,22 @@ class FormationLiveTests(SignedRequestCase):
             self.assertEqual(slots[0]["param"]["em_atmax"], 103)
         self.assertEqual(self.post("request_equip_data"), before)
 
+    def test_switch_leader_without_special_description(self):
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        candidate = self.catalog[89]["param"]
+        candidate["em_spat"].update(em_geo=0, em_spatname="なし", em_spatinst="")
+        candidate["em_cnat"].update(em_cnattypeid=10000, em_cnatname="なし", em_cnatinst="なし")
+        inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
+            self.catalog, 89, 7, db=self.db))
+        stock = self.post("request_stock")
+        self.post("request_equip_data")
+        status = self.post("request_chara_status", em_id=89)
+        self.assertEqual(status["em_spat"], candidate["em_spat"])
+        self.post("request_equip", equip_tbl_id=0, tbl_id0_id0=89, tbl_id0_sn0=7)
+        session = self.post("request_token_credential", verifier="")["session_id"]
+        self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 89)
+        self.assertEqual(self.post("request_stock", session_id=session), stock)
+
     def test_save_and_switch_sparse_presets_from_the_home_table_count(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.assertEqual(self.post("request_mypage")["numEquipTable"], 15)
@@ -372,6 +388,7 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_equip_data", "2"), before)
 
     def test_tutorial_uses_own_five_positions_and_preserves_inventory(self):
+        test_character_definitions.add_tutorial_soldiers(self.catalog)
         unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
         inventory_fixtures.grant(self.db, "1", unit)
         inventory_fixtures.save_formation(self.db, "1", 2, [
@@ -379,11 +396,14 @@ class FormationLiveTests(SignedRequestCase):
         before = self.post("request_stock")
         for help_id in (0, 2):
             result = self.post("request_battle_compo", help=help_id, discovery=73, big_boss=False)
-            self.assertEqual([row["char_id"] for row in result["equip_array"]], [89, -1, 41, -1, -1])
+            self.assertEqual([row["char_id"] for row in result["equip_array"]], [89, 25, 41, 29, 33])
             self.assertEqual(result["equip_array"][0]["serial_no"], 7)
             self.assertEqual((result["user_level"], result["help_user_level"]), (1, 0))
         session = self.post("request_token_credential", verifier="")["session_id"]
         equip = self.post("request_equip_data", session_id=session)["equipData"]
         self.assertEqual(equip["equip_tbl_id"], 2)
+        active = next(row for row in equip["tbl_list"] if row["tbl_id"] == 2)
+        self.assertEqual([row["char_id"] for row in active["charaList"]], [89, -1, 41, -1, -1])
         self.assertEqual(self.post("request_stock", session_id=session), before)
-        self.assertNotIn(73, {row["param"]["em_id"] for row in self.post("request_dukan")["chara_array"]})
+        found = {row["param"]["em_id"] for row in self.post("request_dukan")["chara_array"]}
+        self.assertTrue(found.isdisjoint({73, 25, 29, 33}))

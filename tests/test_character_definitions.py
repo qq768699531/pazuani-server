@@ -104,6 +104,15 @@ def catalog():
     return parse_rows([definition(), definition(73, 28, 1), definition(89, 52, 2)])
 
 
+def add_tutorial_soldiers(characters):
+    soldiers = []
+    for color, key in enumerate((21, 25, 29, 33, 37)):
+        row = definition(key, key, key)
+        row["param"]["em_attribute"] = color
+        soldiers.append(row)
+    characters.update(parse_rows(soldiers))
+
+
 def tutorial_rows():
     return [{"selection": selection, "character_id": character_id, "stories": [{
         "adv_part_id": 6, "area_id": -1,
@@ -970,11 +979,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
                          (10, 25, 30, 3))
 
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
+        add_tutorial_soldiers(self.characters)
         self.create("user", 0)
         payload = {**self.payload("user"), "select_chara_no": 2}
         replay = service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
         self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
-        self.assertEqual([slot["char_id"] for slot in replay["stockCharaList"]], [89, -1, -1, -1, -1])
+        self.assertEqual([slot["char_id"] for slot in replay["stockCharaList"]], [89, 25, 29, 33, 37])
         self.assertEqual(character_inventory.stock(self.db, "user")[0]["char_id"], 41)
         self.assertEqual(game.player.starter_selection(self.db, "user"), 0)
         payload["select_chara_no"] = True
@@ -983,6 +993,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_routes_and_missing_mapping(self):
+        add_tutorial_soldiers(self.characters)
         config = (b"example-cipher", b"example-signature", 63000)
 
         def request(path, payload, tutorials):

@@ -36,6 +36,21 @@ class CharacterDetailTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             character_detail.public_detail({"chara_id": 5}, fixture(), want_status=True)
 
+    def test_empty_skill_text_is_preserved_without_creating_an_effect(self):
+        status = fixture()[5]["status"]
+        status["em_spat"].update(em_geo=0, em_spatname="なし", em_spatinst="")
+        for kind, name in ((0, ""), (10000, "なし"), (69, "skill")):
+            with self.subTest(kind=kind):
+                status["em_cnat"].update(em_cnattypeid=kind, em_cnatname=name, em_cnatinst="")
+                self.assertEqual(character_detail.status(status), status)
+        status["em_cnat"]["em_cnatname"] = ""
+        with self.assertRaises(ValueError):
+            character_detail.status(status)
+        status["em_cnat"]["em_cnatname"] = "skill"
+        status["em_spat"]["em_geo"] = 6
+        with self.assertRaises(ValueError):
+            character_detail.status(status)
+
     def test_partial_or_blank_detail_never_returns_success(self):
         for change in ("missing_special", "missing_skill", "blank_name", "nonfinite", "bad_flag"):
             catalog = fixture()
