@@ -68,7 +68,7 @@ def _draw_parameters(self, user_id):
             if kind == "box":
                 box, _ = gacha.box_pool(tx, catalog, user_id)
                 panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)), nowCost=0, defCost=0,
-                             numExec=int(bool(box) and not gacha._stock_blocked(tx, user_id, kind)),
+                             numExec=int(bool(box) and not gacha.stock_blocked(tx, user_id)),
                              soldOut=int(not box))
             else:
                 panel.update(boxMode=1, boxReset=0, medalName=database.gacha.MEDAL_POOLS[kind],

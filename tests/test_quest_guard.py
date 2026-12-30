@@ -11,6 +11,68 @@ class GuardedRoute(BoardEventCase):
         self.quest_step(36, 100, 13)
         self.quest_step(36, 99, 29, is_symbol_encount=True)
 
+    def test_guard_retreat_closes_only_on_map_reentry_and_keeps_reported_damage(self):
+        self.act("quest_init")
+        self.quest_step(36, 100, 13)
+        first = self.first_guard()["m_battle_sequence"]
+        key = first["return_key"]
+        player = self.act("quest")["quest_player"]
+        money = self.money()
+        move = dict(quest_id=1, map_id=1, is_return=False)
+        self.act("quest_init")
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        report = dict(quest_id=1, map_id=1, pos_id_x=36, pos_id_y=99, obj_type=29, damage=10)
+        self.act("quest_user_update_symbol_encount", **report)
+        self.act("quest_user_move", **move, expected=2502)
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        # A98: pause -> 諦める sends damage and returns to QuestInit without ForLose.
+        self.act("quest_init")
+        self.act("quest_init")
+        self.assertEqual(self.act("quest")["quest_player"], player)
+        self.assertFalse(self.act("battle_return_check", return_key=key)["battle"])
+        self.clear(62004, expected=400)
+        self.assertEqual(self.money(), money)
+        self.assertEqual(self.act("num_stock_chara")["num"], 1)
+        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
+        self.assertFalse(self.act("quest_open_door", quest_id=1, map_id=1, pos_id_x=35, pos_id_y=99,
+                                  obj_type=8)["is_open"])
+        self.assertEqual(self.act("quest_user_move", **move)["remaining_step_num"], 2)
+        self.quest_step(36, 100)
+        retry = self.first_guard()["m_battle_sequence"]
+        self.assertNotEqual(key, retry["return_key"])
+        hp = retry["battle_sequence"][0]["slot_array"][0]["param"]
+        self.assertEqual((hp["em_hpnow"], hp["em_hpmini"], hp["em_hpmax"]), (90, 100, 100))
+        self.assertEqual(hp["em_hprate"], 0.0)
+
+    def test_random_encounter_only_for_lose_resets_position_and_hp_without_refunding_the_step(self):
+        self.act("quest_init")
+        self.quest_step(36, 100, 13)
+        self.first_guard()
+        self.clear(62004)
+        self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
+                 obj_type=29, set_hp_rate=0.375)
+        self.act("quest_init")
+        self.quest_step(36, 100)
+        start = dict(help_user_id=-1, cam_mode=True, em_quest_id=1, ene_encount_table_id=1)
+        encounter = self.act("quest_event_start", **start)
+        key = encounter["m_battle_sequence"]["return_key"]
+        before = self.act("quest")["quest_player"]
+        self.assertEqual(before["hp_rate"], 0.375)
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        self.assertEqual(self.act("quest_event_start", **start), encounter)
+        self.act("quest_init")
+        self.assertEqual(self.act("quest")["quest_player"], before)
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        # A99 manual exit and A101 zero HP send the same ForLose.
+        self.act("quest_user_update_for_lose", quest_id=1)
+        self.act("quest_user_update_for_lose", quest_id=1)
+        self.act("quest_init")
+        self.assertEqual(self.act("quest")["quest_player"], dict(before, pos_id_y=101, hp_rate=1.0))
+        self.act("quest_event_start", **start, expected=2502)
+        self.assertFalse(self.act("battle_return_check", return_key=key)["battle"])
+        self.clear(62004, expected=400)
+        self.assertEqual(self.act("quest_user_move", quest_id=1, map_id=1, is_return=False)["remaining_step_num"], 1)
+
     def test_victory_preserves_fractional_hp_after_reentry_and_movement(self):
         self.act("quest_init")
         self.quest_step(36, 100, 13)

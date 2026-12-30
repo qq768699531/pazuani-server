@@ -2,23 +2,23 @@
 
 [原包 43 个返回码与各场景处理](V63000_RESPONSE_IDS.md)覆盖 HTTP 状态、签名头、客户端响应和库存变化。新增接口或分支时同步核对。邮件失效通知、容量不足预览和批量跳过超限邮件使用 RESPONSE_OK，出售及合成遇到收藏素材使用 RETCODE_FAVORITE_ERROR，详见场景表。あに玉兑换 2013–2016 的显示、触发条件和重读顺序也见该表。
 
-见[服务端测试设计与 009 验收场景](V63000_TDD.md)，按 HTTP 契约和重登流程核对全部路径。
+见[服务端测试设计与 009 验收场景](V63000_TDD.md)，按 HTTP 契约和重登流程核对全部路径。[客户端验收记录](CLIENT_ACCEPTANCE.md)另列个人版操作、已观察的入口和仅经协议验证的 24 条路径。
 
 ## 签名接口审核进度
 
-[签名白名单](../src/game/signed_dispatch.py)已开放 **175/187**，剩余 12 条签名 POST。另有 2 条 GET。计数按路径计算，不能据此换算整款游戏完成度。
+[签名白名单](../src/game/signed_dispatch.py)已开放 **185/187**，另有 2 条 GET。其余 2 条签名 POST 有明确拒绝分支。计数按路径计算，不能据此换算整款游戏完成度。
 
-本轮从 97 条增加到 175 条。新增的 78 条按原审核号分组，入口以当前白名单为准。活动和成长数值未取得原服完整配置时，按本轮授权推定，范围与限制见各专题和签名测试。
+本轮接通 089–098 的十个原包入口。客户端确认后走本服免费交付，不连接支付平台。此前从 97 条增至 175 条的 78 条按原审核号分组，入口以当前白名单为准。活动和成长数值未取得原服完整配置时，按本轮授权推定，范围与限制见各专题和签名测试。
 
 | 范围 | 新增审核号 | 可用分支和限制 |
 | --- | --- | --- |
 | [任务、武将、社交](SECONDARY_LIVE.md) | 030、033、044–046、051–053、062–065、099–102 | 查询及保存设置、加护、可用外观、队伍与邀请记录。任务按实际达成记录结算，未接外部邀请平台。 |
-| [道具、券抽、兑换和商品](SHOP_LIVE.md) | 071、076、079–081、083–088 | 使用库存、券抽、重置活动箱和魂玉兑换依赖有效定义及持有量。可读商品和福袋目录，外部购买仍关闭。 |
+| [道具、券抽、兑换和商品](SHOP_LIVE.md) | 071、076、079–081、083–098 | 已接通商品、福袋、券抽、免费订单和换装。确认时按订单和持有人交付，禁止真实扣款。活动箱与幻玉按期互斥。 |
 | [讨伐](CHALLENGE_BATTLES.md) | 028、103–109 | 按首领、参与人、时限和斗志结算，保留求援和历史。 |
 | [钥匙、招募、生存、强敌](CHALLENGE_BATTLES.md) | 029、082、117–127 | 限有效钥匙、通关目标和活动场次。 |
 | [觉醒、双六](BOARD_EVENTS.md)和[探索](QUEST_V63000.md) | 110–116、128–150 | 普通及特殊觉醒、双六和 50 张探索地图的项目路线。按持有目标、付费场次或合法移动结算。 |
 
-关闭项目为 035（[旧教程武将 381](SECONDARY_LIVE.md) 在新版流程不可达）、089–098（十个道具、抽取、阶梯和换装外部交易入口）与 151（调试缓存删除）。这些项目没有玩家侧发放或交易权限。
+关闭项目为 035（[旧教程武将 381](SECONDARY_LIVE.md) 在新版流程不可达）与 151（调试缓存删除）。两条均返回签名业务错误 DATABASE_NO_RESOURCE，不发武将、不清缓存。[清单测试](../tests/test_interface_index.py)按方法、路径、启用状态逐行核对白名单。
 
 上一阶段从 82 条增加至 97 条，新增 15 条如下。
 
@@ -105,14 +105,14 @@
 | 方法 | 文件名 | 状态 | 响应类型线索 | 请求字段线索 |
 | --- | --- | --- | --- | --- |
 | POST | `apply_bill_boss_gacha.php` | 已开放 | `BossGachaResponse` | `transaction_id` |
-| POST | `apply_bill_gacha.php` | 关闭 | `GachaGetResponse` | `transaction_id` |
-| POST | `apply_bill_item.php` | 关闭 | `ApplyBankTransactionResponse` | `transaction_id` |
-| POST | `apply_bill_item_unity.php` | 关闭 | `ApplyBankTransactionResponse` | `transaction_id` |
-| POST | `apply_bill_stepup_gacha.php` | 关闭 | `StepUpGachaResponse` | `transaction_id` |
+| POST | `apply_bill_gacha.php` | 已开放 | `GachaGetResponse` | `transaction_id` |
+| POST | `apply_bill_item.php` | 已开放 | `ApplyBankTransactionResponse` | `transaction_id` |
+| POST | `apply_bill_item_unity.php` | 已开放 | `ApplyBankTransactionResponse` | `transaction_id` |
+| POST | `apply_bill_stepup_gacha.php` | 已开放 | `StepUpGachaResponse` | `transaction_id, select_stepup, real_gacha_id` |
 | POST | `create_bill_boss_gacha.php` | 已开放 | `CreateBankTransactionResponse` | `chara_id, area_id` |
-| POST | `create_bill_gacha.php` | 关闭 | `CreateBankTransactionResponse` | `gacha_id, num` |
-| POST | `create_bill_item.php` | 关闭 | `CreateBankTransactionResponse` | `sale_id, quantity, sub_id` |
-| POST | `create_bill_stepup_gacha.php` | 关闭 | `CreateBankTransactionResponse` | `gacha_id, isUseItem, select_stepup, real_gacha_id` |
+| POST | `create_bill_gacha.php` | 已开放 | `CreateBankTransactionResponse` | `gacha_id, num, use_item, app_time` |
+| POST | `create_bill_item.php` | 已开放 | `CreateBankTransactionResponse` | `sale_id, quantity, sub_id` |
+| POST | `create_bill_stepup_gacha.php` | 已开放 | `CreateBankTransactionResponse` | `gacha_id, isUseItem, select_stepup, real_gacha_id` |
 | POST | `request_CharaParameter.php` | 已开放 | — | — |
 | POST | `request_adv_part_all_user_stock_home.php` | 已开放 | `AdvPartAllUserStockHomeResponse` | — |
 | POST | `request_adv_part_chara_get.php` | 已开放 | `AdvPartCharaGetResponse` | `chara_id_list` |
@@ -152,9 +152,9 @@
 | POST | `request_chara_status.php` | 已开放 | `MyPageCharaStatusResponse` | `em_id` |
 | POST | `request_check_friend.php` | 已开放 | `FriendChkResponse` 或[搜索无结果的空正文](V63000_RESPONSE_IDS.md#好友搜索) | `tgt_id` |
 | POST | `request_costume_change.php` | 已开放 | — | `em_id, serial_no, costume_change_id` |
-| POST | `request_costume_change_bill.php` | 关闭 | `CreateBankTransactionResponse` | `em_id, serial_no, costume_change_id, payment` |
-| POST | `request_costume_change_bill_apply.php` | 关闭 | — | `transaction_id` |
-| POST | `request_costume_change_bill_unity.php` | 关闭 | — | `transaction_id` |
+| POST | `request_costume_change_bill.php` | 已开放 | `CreateBankTransactionResponse` | `em_id, serial_no, costume_change_id, payment` |
+| POST | `request_costume_change_bill_apply.php` | 已开放 | — | `transaction_id, transaction_param_1, transaction_param_2, transaction_param_3` |
+| POST | `request_costume_change_bill_unity.php` | 已开放 | — | `transaction_id` |
 | POST | `request_costume_change_cancel.php` | 已开放 | — | `em_id, serial_no` |
 | POST | `request_debug_cache_delete.php` | 关闭 | — | — |
 | POST | `request_delete_friend.php` | 已开放 | [空对象](V63000_RESPONSE_IDS.md#好友撤回与删除) | `tgt_id` |

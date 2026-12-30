@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import database.player
 from game import gacha, server_clock
-from tests import test_campaign_protocol
+from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -47,9 +47,14 @@ class ExchangeResaleTests(SignedRequestCase):
         after = self.sell([unit])
         self.assertLess(after["new_anitama"], before)
 
-    def test_exchange_ten_draw_ticket_and_sell_all_ten(self):
-        before = self.exchange(2, 4)
-        result = self.post("request_friend_gacha", gacha_id=5, use_item=1, num=1, app_time=-1)
-        self.assertEqual(len(result["chara_array"]), 10)
-        after = self.sell(result["chara_array"])
-        self.assertLess(after["new_anitama"], before)
+    def test_exchange_ten_draw_ticket_and_sell_all_eleven(self):
+        # The baseline database has no reviewed Sengoku roster. Exercise a
+        # separately configured pool of known units for the resale invariant.
+        fixtures.open_pool(self.db, "sengoku10", gacha.CAMPAIGN_BOSSES)
+        for key, group, app_time in ((4, 5, -1), (29, 30, 0)):
+            with self.subTest(ticket=key):
+                before = self.exchange(2, key)
+                result = self.post("request_friend_gacha", gacha_id=group, use_item=1, num=1, app_time=app_time)
+                self.assertEqual(len(result["chara_array"]), 11)
+                after = self.sell(result["chara_array"])
+                self.assertGreaterEqual(before - after["new_anitama"], 50)

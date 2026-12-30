@@ -11,7 +11,6 @@ mypage_chara_storage_room_chara return_chara_wating_room send_chara_storage_room
 """.split())
 INACTIVE = frozenset("""
 request_debug_cache_delete request_stock_add
-request_costume_change_bill request_costume_change_bill_apply request_costume_change_bill_unity
 """.split())
 
 VIEWS = {'adv_part_chara_get': {'isAdvPartGet': False, 'stageNameList': [], 'charaNameList': []},
@@ -190,6 +189,7 @@ PLAY = frozenset("""
 box_gacha_reset
 grace_hoju_synthesis unlock_keybattle
 CharaParameter boss_get_persuasion costume_change costume_change_cancel evo_chara_id evo_compo
+costume_change_bill costume_change_bill_apply costume_change_bill_unity
 exchange_anitama exchange_anitama_execute explorer_event_start grace_equip invitecode_check
 mission_cancel_sheet mission_element_data_update mission_userdata_update
 sugoroku_dice_throw_again survival_reward survival_stage syn_cam

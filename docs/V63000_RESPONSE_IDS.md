@@ -52,7 +52,7 @@
 | 2017 | `RETCODE_FAVORITE_ERROR` | 操作中包含已收藏武将，见下表 |
 | 2500 | `RETCODE_TOUGH_ENEMY_OUTSIDE_PERIOD` | 强敌期间外或当前请求不可用 |
 | 2501 | `RETCODE_SUGOROKU_OUTSIDE_PERIOD` | 双六期间外或当前请求不可用 |
-| 2502 | `RETCODE_QUEST_OUTSIDE_PERIOD` | 探索期间外或当前请求不可用 |
+| 2502 | `RETCODE_QUEST_OUTSIDE_PERIOD` | 探索期间外或当前请求不可用，原包提示活动已结束。已上报伤害的守卫正常退出、[续战后同一助战回传 0/0](QUEST_V63000.md#退出战斗与重登续战)均应成功。陌生助战、已换人或未核实的零值仍拒绝。 |
 
 ## 好友搜索
 
@@ -251,6 +251,18 @@ B52expired 在召唤后保持同一页面，推进测试服时间，选择旧目
 
 ## 083 战败窗口的成功回包
 
-`request_shop_item.php` 返回 HTTP 200、签名头 id 0 时仍须区分调用场景。6.3.0 GameGameOver.initWindow 直接读取 `shop_items[0].price`。空数组会令战败画面停在暗幕，不能选择放弃。已开战的普通合战和同路径的钥匙合战按[战败询价](SHOP_LIVE.md#战败时的复活药询价)只回价格。未开战、已通关及其他账号没有该场询价资格，主页仍不列商品。
+`request_shop_item.php` 返回 HTTP 200、签名头 id 0 时仍须区分调用场景。6.3.0 GameGameOver.initWindow 直接读取 `shop_items[0].price`。空数组会令战败画面停在暗幕，不能选择放弃。[商店与战败窗口](SHOP_LIVE.md#战败时的复活药询价)共用目录，首项是单个复活药。实际消耗需要本人的已开战场次和库存。
 
-原包实际显示「購入しない」后还能二次确认。模拟器选择「はい」回本阵，未产生订单。签名测试单独确认 create_bill_item 仍返回业务错误 400，余额和道具不变。详见 [test_silver_battle.py](../tests/test_silver_battle.py)。
+有药使用时，request_use_item 成功扣除 1 个。无药时可先走商品 5 的本服免费订单。放弃后确认「はい」回本阵，不发通关奖励。见 [银钥匙战](../tests/test_silver_battle.py) 和 [订单回归](../tests/test_shop_live.py)。
+
+## 089–098 本服免费订单与总大将
+
+| 场景 | 实际响应和状态 |
+| --- | --- |
+| 商品、换装、阶梯或抽取建单合法 | RESPONSE_OK，返回本人订单 id，不提前交付 |
+| apply 通过校验或同一笔交易重试 | RESPONSE_OK，首次交付，重试返回原结果。换装重试不得抵消之后的解除操作 |
+| 订单异主、取消、跨品类或伪造，重复领本周福袋 | DATABASE_NO_RESOURCE（400），不改变库存。格式错误与正常的业务拒绝分开测试 |
+| 总大将未命中，随即又查本次捕获资格 | RESPONSE_OK，保留目标，首次免费资格已消耗。原先 400 会使 MyPageBossGet 提示返回标题 |
+| 关卡、目标、等级错误或已经命中后再索取资格 | DATABASE_NO_RESOURCE（400），不新增武将，不复用已结算资格 |
+
+B94 实测 142 未命中后第二次询价曾返回 400。B95 在隔离库仅给抽取随机源设种子 71。相同关卡先抽 149，再通过两份独立的本服免费订单抽 156、142，各入库一人，最后一人等级 27。未助战积分为 0。普通抽卡结果和订单确认详见[本服规则](SHOP_LIVE.md)。

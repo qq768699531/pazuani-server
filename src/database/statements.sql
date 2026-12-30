@@ -673,7 +673,8 @@ CREATE TABLE IF NOT EXISTS activity_gifts (
 INSERT IGNORE INTO activity_gifts(sender, recipient, mode, day, sender_name) VALUES (?, ?, ?, ?, ?)
 
 -- name: activity_inbox
-SELECT uid, sender_name FROM activity_gifts WHERE recipient = ? AND mode = ? AND claimed = 0 ORDER BY uid
+SELECT uid, sender_name, sender = recipient AS self_sent
+FROM activity_gifts WHERE recipient = ? AND mode = ? AND claimed = 0 ORDER BY uid
 
 -- name: activity_claim
 UPDATE activity_gifts SET claimed = 1 WHERE recipient = ? AND mode = ? AND uid = ? AND claimed = 0
@@ -703,12 +704,12 @@ WHERE user_id=? AND request_key IS NULL AND mode=? AND sale=? AND quantity=? AND
 AND NOT EXISTS (
     SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
     AND a.metric=CONCAT('bank.canceled.', local_orders.receipt))
-AND (mode!='item' OR NOT EXISTS (
+AND NOT EXISTS (
     SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
-    AND a.metric=CONCAT('item.applied.', local_orders.receipt)))
-AND (mode='item' OR NOT EXISTS (
+    AND a.metric=CONCAT('item.applied.', local_orders.receipt))
+AND NOT EXISTS (
     SELECT 1 FROM gacha_draws g WHERE g.user_id=local_orders.user_id
-    AND g.request_id=CONCAT('bill:', local_orders.receipt)))
+    AND g.request_id=CONCAT('bill:', local_orders.receipt))
 ORDER BY created DESC LIMIT 1
 
 -- name: activity_record

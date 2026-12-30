@@ -117,28 +117,26 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             self.assertEqual(param["em_spat"]["em_spatname"], "なし")
             self.assertEqual(self.act("chara_status", em_id=key)["em_spat"], param["em_spat"])
 
-    def test_game_over_reads_revival_price_only_during_a_started_hunt(self):
+    def test_game_over_reads_single_revival_offer_first_without_granting_or_consuming(self):
         self.milestone(5)
         self.act("mail_all_open")
         self.reserve_stamina()
         self.assertEqual(self.unlock(), 0)
         args = dict(area_id=63302, cam_mode=True)
         self.act("battleSeq", **args, help_user_id=-1)
-        self.assertEqual(self.act("shop_item", item_id=-1)["shop_items"], [])
+        catalog = self.act("shop_item", item_id=-1)["shop_items"]
         self.act("useStamina", **args, use_stamina=-1)
         before = self.money(), self.items()
         for _ in range(2):
             rows = self.act("shop_item", item_id=-1)["shop_items"]
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["price"], 100)
-            self.assertNotIn("sale_item_id", rows[0])
-        self.assertEqual(self.act("shop_item", "8", item_id=-1)["shop_items"], [])
-        self.assertEqual(self.act("shop_item", item_id=1)["shop_items"], [])
-        self.assertEqual(self.act("mypage")["shop_items"], [])
+            self.assertEqual(rows, catalog)
+            self.assertEqual((rows[0]["sale_item_id"], rows[0]["use_item_id"], rows[0]["price"]), (5, 1, 0))
+        self.assertEqual(self.act("shop_item", "8", item_id=-1)["shop_items"], catalog)
+        self.assertEqual(self.act("mypage")["shop_items"], catalog)
         self.post("create_bill_item", "7", sale_id=0, quantity=1, sub_id=-1, expected=400)
         self.assertEqual((self.money(), self.items()), before)
         self.clear(63302)
-        self.assertEqual(self.act("shop_item", item_id=-1)["shop_items"], [])
+        self.assertEqual(self.act("shop_item", item_id=-1)["shop_items"], catalog)
 
     def test_low_tier_debits_25_and_next_paid_run_can_roll_new_enemies(self):
         self.milestone(5)

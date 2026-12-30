@@ -56,6 +56,14 @@ MyPageSugorokuStart.getCommunicationClass 取当前活动号、选中队长的�
 
 ## 双六地图、周回与网页实测
 
+### 探索与双六的好友赠礼
+
+[第 71 回双六玩家记录](https://note.com/4ramak1/n/nafc99a29647f)说明存在赠好友両的格子。[问卷](V63000_PLAYER_FEEDBACK.md)没有给出逐格数值。两项活动仍使用现服每份 20 両。原包对金额直接显示 `name`（0x6827D0、0x6900E4），赠送前另显示格子的 `item_name`。两处都要带金额。探索收件列表按协议原拼写 `is_from_tresure_box` 选择 958 宝箱文字或 957 好友文字（0x682838–0x682880），按赠受双方是否同一人投影。双六不带这个字段。普通金币格的文案不变。
+
+双端记录见 `artifacts/duo19/server98d.log`。PazuB 先进入双六，PazuA 借用 B 的队长，两波通关并结算友情点。仅隔离环境把本次骰值固定为 5，起点到第 6 格。实发 `sugoroku_user_update`（pos_id 6、mass_id 10、move_cnt 0），随后才有赠送资格。A98present、A98send 显示赠品和发送结果。原包确认后发 `sugoroku_user_add_present`，字段为活动号、好友号及 (0,0,20,0,0) 五项物品参数。B 再进地图看到 Player 赠送的「20両」，点击后发 `sugoroku_user_get_present`，`uid_list` 为字符串 "[3]"。B98sugobox、B98sugoclaim 及数据库核对均为 50001040 → 50001060，未领数 1 → 0。另见[探索实测](QUEST_V63000.md)。
+
+### 先前的地图、周回和网页验证
+
 本轮使用 Android 6.3.0 桥接包和临时 MySQL。两次启动均从同一七列快照核对 7547 条武将身份及模型。未改 APK。下列文件在 artifacts/duo19。
 
 - 本阵「メニュー」→「すごろく」→ 点本人头像。MyPageSugorokuTop 在 0x6423D8–642420 判断玩家棋子回调与斗志。实发 sugoroku、user_item、battle_friend_list、chara_boost_data、sugoroku_event_start（area_id=62003）、battle_compo、user_item、chara_boost_data、use_bp_sugoroku。两波胜利后 battle_clr、任务和余额更新，确认战果与友情点后自动投骰。B26land.png 验证投到再投格时自动请求 sugoroku_dice_throw_again，再到第 7 格获得 60 両。第二场过起点，B26lap.png 确认后先上报 pos_id=1、add_lap_num=1，再到第 5 格上报 add_lap_num=0 并得 40 両。开信后 11200→11300 両。见 server26.log。

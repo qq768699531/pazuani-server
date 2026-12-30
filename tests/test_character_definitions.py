@@ -617,13 +617,16 @@ class TutorialAcquisitionTests(unittest.TestCase):
             return home_state.mypage(self.db, "user", commander, resources, now=4000, catalog=self.characters)
 
         for owner, name in ((character_inventory, "equip_data_in_transaction"),
-                            (database.player, "mypage_summary"), (home_state.shop_limits, "saved_limits")):
+                            (database.player, "mypage_summary"), (home_state.shop_limits, "saved_limits"),
+                            (home_state.shop_catalog, "items")):
             with mock.patch.object(owner, name, side_effect=ValueError("snapshot")), self.assertRaisesRegex(
                     ValueError, "snapshot"):
                 request()
             self.assertEqual(state(), (5, 100, 2, 100))
-        with mock.patch.object(home_state.shop_catalog, "items", side_effect=ValueError("format")), \
-                self.assertRaisesRegex(ValueError, "format"):
+        # Shop definitions now belong to the read snapshot. Formatting the
+        # response after it closes must still preserve committed recovery.
+        with mock.patch.object(database.player, "mypage_summary", return_value={"new_tutorial": False}), \
+                self.assertRaisesRegex(KeyError, "tutorial_step"):
             request()
         committed = state()
         self.assertEqual(committed, (20, 4000, 3, 4000))

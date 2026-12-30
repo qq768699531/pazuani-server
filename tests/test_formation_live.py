@@ -151,6 +151,15 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock_friend")["friends"], [])
         self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
 
+    def test_raid_team_detail_preserves_the_five_equipment_slots(self):
+        # MyPageRaidUIBushou hides a row only when it sees char_id == -1.
+        database.player.mark_tutorial_complete(self.db, "2")
+        slots = self.post("request_equip_data", "2")["equipData"]["tbl_list"][0]["charaList"]
+        team = self.post("request_teaminfo", "1", tgt_user_id=2)
+        self.assertEqual([u["char_id"] for u in team["equip_array"]], [73, -1, -1, -1, -1])
+        self.assertEqual(team["equip_array"], slots)
+        self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"], slots[0])
+
     def test_two_players_can_save_changed_presets_and_switch_active_teams(self):
         users = ("1", "2")
         ready = threading.Barrier(2, timeout=10)
@@ -349,6 +358,8 @@ class FormationLiveTests(SignedRequestCase):
                           discovery=0, big_boss=False)["equip_array"]
         self.assertEqual([row["char_id"] for row in slots], [89, -1, 41, -1, -1, -1])
         self.assertEqual(slots[5], slots[1])
+        detail = self.post("request_teaminfo", "2", tgt_user_id=1)
+        self.assertEqual([row["char_id"] for row in detail["equip_array"]], [89, -1, 41, -1, -1])
         self.assertIsNone(self.post("request_equip", session_id=session, equip_tbl_id=0))
         self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 41)
         self.assertEqual(self.post("request_equip_data", "2"), before)

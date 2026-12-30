@@ -1,6 +1,6 @@
 # Android 6.3.0 网页和地址核对
 
-以用户提供的 base.apk 内 global-metadata.dat 为基准。工具按输入 APK 的 SHA-256 识别原包及既有隔离桥接包。原包 225 条游戏网址包括 183 条 v63000 请求、41 条 HTML 模板和 1 条 AssetBundles 前缀。183 条中有 172 条匹配签名白名单，另有版本及临时凭据两个 GET。8 条账单请求和旧教程 [request_stock_add](SECONDARY_LIVE.md) 保持关闭。地址核对不代表功能全部开放。
+以用户提供的 base.apk 内 global-metadata.dat 为基准。工具按输入 APK 的 SHA-256 识别原包及既有隔离桥接包。原包 225 条游戏网址包括 183 条 v63000 请求、41 条 HTML 模板和 1 条 AssetBundles 前缀。183 条中有 180 条匹配签名白名单，另有版本及临时凭据两个 GET。旧教程 [request_stock_add](SECONDARY_LIVE.md) 保持关闭。地址核对不代表功能全部开放。
 
 ## 构建与核验
 
@@ -14,7 +14,11 @@
 
 个人版使用 `https://223-254-150-120.sslip.io`，依赖第三方 DNS。游戏、资源、网页和桥接登录均使用该域名。基于已验证桥接包保留现有 SDK 与玩法，只改地址和相关字符串长度、索引、签名。与原包核对游戏网址，公告恢复原路径 topics.php。签名后核对所有 ZIP 成员、地址、DEX 反汇编与证书。原有等长域名工具不适用于此变长地址。产物、测试脚本与签名资料均不提交。仅供个人试玩，安装绑定的身份不能视为生产认证，不用于支付。
 
-验收前检查 adb reverse 列表为空。同版本覆盖安装后曾继续读取旧 SERVER_ADDR，须核对实际启动日志。仅在专用无存档环境验证全新安装。个人玩家不要删除已有存档来切换签名。见 [HTTPS 部署](SERVER.md#个人试玩入口)。
+直连验收前检查 adb reverse 列表为空。PazuA 隔离复验时，同版本覆盖安装后，应用目录 files/il2cpp/Metadata/global-metadata.dat 仍是旧版。用 adb shell pm path 对照 APK 哈希，再取日志 SERVER_ADDR、URL 的来源和这份缓存的 SHA-256。日志不要记录查询串。先保存专用模拟器快照，在全新隔离安装核实各 WebView 指向本服。不要让玩家删除存档或卸载。个人版和本次地图修复版元数据逐字节相同，改动位于地图创建的资源等待处。见 [HTTPS 部署](SERVER.md#个人试玩入口)。
+
+## 抽取与福袋
+
+MyPageGachaTop、MyPageGachaTask 和 MyPageShopLuckyBag 调用的 18 个页面由 [draws.py](../src/game/news/draws.py) 读取定义。仅接受原有路径。查询签名、用户编号和组编号不参与个人库存操作，多个开放阶梯组按编号分别列出。未开池不公布名单。常规比例仅计算有效候选，稀有十连和阶梯额外展示条件保底池。福袋详情取发放清单。活动说明使用「現行サーバーのご案内」，不冒充原公告。PazuA 从游戏内验证 A93stepweb、A93toughinfo、A93friendinfo、A93wonderweb、A93blackweb、A93silverinfo、A93goldweb、A93sengokupage 和 A93sen3page。
 
 实测 PazuB 全新安装个人包，无转发，直连正式服。标题 → 初选弁丸 → 建档（正式服修正士气配置后重试）→ 教学首盘 → 消珠击败首敌 → 第二波。安装包 SHA-256 与交付文件一致。证据在 artifacts/duo19 的 B81clean、B81go、B81created、B81wave、B81wave2。未以此包验收全部玩法。
 

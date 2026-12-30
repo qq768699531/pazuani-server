@@ -84,12 +84,15 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         self.tutorial_definitions = tutorial_catalog.parse(
             test_character_definitions.tutorial_rows(), self.catalog)
 
-    def test_replay_inserts_the_preview_at_slot_zero_without_changing_starter(self):
+    def test_replay_fills_five_slots_before_the_client_appends_the_helper(self):
         stock = self.post("request_stock")
         for selection, character in enumerate((41, 73, 89)):
             replay = self.post("request_tutorial_init_chara_id", select_chara_no=selection)
-            self.assertEqual(replay["firstTeamList"], [0])
-            self.assertEqual([c["char_id"] for c in replay["stockCharaList"]], [character])
+            self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
+            team = replay["stockCharaList"]
+            self.assertEqual([c["char_id"] for c in team], [character, -1, -1, -1, -1])
+            self.assertTrue(all(c["serial_no"] == 0 for c in team[1:]))
+            self.assertGreater(team[0]["param"]["model_id"], 0)
         self.post("request_tutorial_init_chara_id", select_chara_no=True, http=400)
         self.assertEqual(self.post("request_stock"), stock)
         self.assertEqual(self.post("request_new_tutorial", cam_mode=False)["chara_id"], 0)

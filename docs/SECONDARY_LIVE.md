@@ -2,9 +2,15 @@
 
 ## 首页
 
-MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPageDirector 的活动入口和 MyPageCockpit.SetActiveBigbossDisp 决定活动编号和可见讨伐数。读取首页时在同一存档快照中取友情点、已发布卡池、活动资格和好友求援。读取不会生成首领或开始计时。首次点开讨伐列表才创建个人遭遇。教程中不展示这些活动，缺失探索地图时不报探索入口。详见[讨伐与挑战](CHALLENGE_BATTLES.md)和[棋盘活动](BOARD_EVENTS.md)。
+MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPageDirector 的活动入口和 MyPageCockpit.SetActiveBigbossDisp 决定活动编号和可见讨伐数。读取首页时在同一存档快照中取友情点、已发布卡池、活动资格和好友求援。首页和讨伐列表不会生成首领或开始计时。首格为未发现时，确认使用一张妖魔符才创建个人遭遇。响应丢失时再次用符返回尚存活的同一只妖魔，好友参战不耗符。教程中不展示这些活动，缺失探索地图时不报探索入口。详见[讨伐与挑战](CHALLENGE_BATTLES.md)和[棋盘活动](BOARD_EVENTS.md)。
+
+### 总大将更换
+
+原包 MyPageCharaFormation 在 0x5541EC 判断选中槽为 0，0x554264 发 `request_chara_status`，新卡详情页本身不一定请求这个接口。两台模拟器各自从编成页选择第一队总大将，点「入れ替え」，确认替换 5176 为 5。原包发 `chara_status(em_id=5)`，退出时发 `equip`，随后 `equip_data` 回读。A98changeteam、A98teamagain、B98capback 和 A98helpersmall 确认队长、首页和好友借将页一致，Lv1、HP 148、攻击 128、回复 127，见 server98d.log。
 
 ## 任务表
+
+**6.3.0 的本阵入口限制。** `MyPageHomeMenuTop.setFrameIn` 在 0x59E874 取 `home_menu_nin`，0x59E8A8–0x59E8B4 无条件传 false 关闭该对象。UI_home.unity 中它和菜单按钮位于同一坐标。`INetHomeParam.getMissionDispNum` 从 msn 取数，0x59F154–0x59F234 只改变子对象 home_maru_wh 和 txt_menu_num。隔离服把 msn 设为 1 并确认实际回包，PazuB 的 B97home、B97mealhome 均只见菜单，未请求任务页。没有通过改客户端或替换菜单来开放。下列盖章、换页和领取是协议级验证，不能视作客户端全流程已通过。
 
 - MyPageHomeMission.missionInit（0x598F68）、MyPageUIMission.setMissionData（0x59C00C）处理位置 0–8。dump.cs 第 74677–74728 行的 MissionUserData 和 MissionUserMissionElementData 对应页和单格。INetReqMissionUserDataUpdate 第 25 行起逐项发送八个 `em_mission_line_status_N`。INetReqMissionElementDataUpdate 第 37–69 行发送编号、进度、配额和领取状态。
 - [任务实现](../src/game/missions.py)只接受服务端扣士气并结算的关卡记录。战后接口没有场次编号，按该存档最近的结算记录接收一次。相同上报重试不会重复计算，冲突数据拒绝。教程和剧情不会推进任务。格子确认必须匹配当前页，客户端不能通过回写达成数取得额外奖励。战斗过程仍由客户端运行，服务端无法独立核实连锁、击破与消珠次数。
@@ -21,7 +27,8 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 ## 武将与外观
 
 - INetReqUserStockCharaSettingUpdate 保存武将种类级别设置。`mypage_msg.txt` 第 907–912 行说明自动出售与自动觉醒互斥。MyPageCommonDarumaResult.Obj.SetChara 和 MyPageResult.add_chara_icon 读取 `auto_sell_awake_ret`。普通抽取和合战掉落仅处理刚发放的实例。按已有项目规则，自动出售按单卡售价入账，觉醒按实例序号选首个可用同款目标，免手续费，无目标保留新卡。设置不触发批量清库存。
-- MyPageCharaCostumeChangeTask 第 230、239、544、889、929、987 行和 INetReqCharaCostumeList 确认模型列表及当前外观。仅有实际持有的实例可操作，模型列表限基础和已配对的外观，协议序号按客户端下标处理。取消恢复默认。未接换装支付。
+- MyPageCharaCostumeChangeTask 第 230、239、544、889、929、987 行和 INetReqCharaCostumeList 确认模型列表及当前外观。仅有实际持有的实例可操作，模型列表限基础和已配对的外观，协议序号按客户端下标处理。取消恢复默认。换装走本服免费订单。
+- PazuA 的 A96detail 至 A96reread。在武将编成中长按队长 5176，先开自动出售，再开自动觉醒。两次分别请求 user_stock_chara_setting_update，第二项点亮会取消第一项。点星标后请求 update_favorites_user_stock，chara_list 为 JSON 字符串，含 uid、chara_id、serial_no、favorites，另传 isStorageRoom=false。退出再长按同一人，user_stock_chara_setting_get 后星标和自动觉醒都保留。本阵菜单的武将图鉴点持有的 142 和历史发现的 22 均直接使用 dukan 的参数及设置查询，未发 chara_status。
 - [加护与宝珠](GRACE_LIVE.md)支持战后候选装备、保留原效果、排序和替换。加护宝珠合成按实际选择消耗一只或两只附有宝珠的狐狸，校验实例和保护状态。
 - 独立合成活动查询与武将页使用[同一周期和倍率](WEEKDAY_BATTLES.md)。`request_CharaParameter` 读取已发布定义，不创建武将。
 
@@ -30,6 +37,8 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 原包日文 `mypage_msg.txt` 第 63、180 行为「覚醒合成」，第 844–854 行为「容姿変更」，包含使用外观变更券和免费解除的说明。[2024 年玩家双六记录](https://note.com/4ramak1/n/nafc99a29647f)也提到用券改为低星外观。MyPageChara 将外观页注册为子菜单 10。StockChara.getModelId（0x6D750C–0x6D7548）优先读取已选外观，再取有效觉醒模型，最后取基础模型。切换显示不等于改变觉醒等级。
 
 武将身份由 characters 保存。character_models 按同一个武将 ID 保存 model_id、awake_model_id 和可空的 costume_model_id。外观候选只取显式关联并检查资源完整性。新卡默认不选换装，服务端使用 0，传给客户端为 -1。character_instance_nodes 按玩家、武将和序号保存实际选择。原包接口返回 modelIdList。当前项目价格和券数均为零，未还原用券、价格和完整候选表。
+
+StockChara.is_first 与 isCharaModelAwake 影响容姿変更的可选状态。原版 0x743E40–0x743E94、0x74FB38 在初得标记为真且尚无觉醒外观时将候选置灰。仅对已配置独立换装模型的库存投影解除该限制，保留首次获得回执和图鉴发现。实测 B91list、B91wearDone、B91after、B91canceled。5379 的原包调用顺序为 request_chara_costume_list → request_costume_change_bill（payment=0，costume_change_id=305378）→ SDK → request_costume_change_bill_apply。NetworkManager 0x6C1184 和 0x6D03E4 保存并传回 em_id、serial_no、线上的外观编号三项。确认后实例模型为 305379。再次进库存可见，免费解除后回到原形态。
 
 [已核立绘和条件](COSTUME_EVIDENCE.md)来自原版海报与纪念版对照。服务端仅在达到资料中 appearanceAt 对应的觉醒等级后把觉醒模型写入实例回包。没有触发条件的觉醒立绘仍可配置和预览，未激活时回传 0。自动觉醒、合成、进化、库存和编队使用同一条件。玩家选取的外观仍优先显示。
 

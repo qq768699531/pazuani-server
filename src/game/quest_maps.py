@@ -339,9 +339,13 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             if data.get("obj_type") == door["kind"]:
                 kind = door["kind"]
         tx.store(user, prefix+"door", None)
+    # 6.3.0 reports START_POINT as empty on return (0x611E18). It also
+    # rolls the underlying terrain's normal encounter there (0x613E4C).
+    if kind == 40 and _matches(data, obj_type=-1, param1=0):
+        kind = 0
     if "obj_type" in data and not (_matches(data, obj_type=kind)
             or kind in (40, 41) and _matches(data, obj_type=0)
-            or kind == 0 and _matches(data, obj_type=-1, param1=0)):
+            or not kind and _matches(data, obj_type=-1, param1=0)):
         raise LookupError("object changed")
     if pickup:
         if is_key:
@@ -379,7 +383,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                       obj_type=kind, symbol=symbol, table=table, uid=uid,
                       material=source["symbol_material"] if symbol else None,
                       recruit=source["symbol_recruit"] if symbol else None,
-                      hp=tx.value(user, prefix+f"hp.{uid}", 100) if symbol else 100)
+                      hp=tx.value(user, prefix+f"hp.{uid}", battles.BOARD_ENEMY_HP) if symbol else battles.BOARD_ENEMY_HP)
     tx.store(user, prefix+"ticket", ticket)
     tx.put(user, prefix+"pos_id_x", nx)
     tx.put(user, prefix+"pos_id_y", ny)
@@ -455,10 +459,12 @@ def _report(tx, user, action, data, param, prefix):
             raise LookupError("wrong symbol")
         if "damage" in run and run["damage"] != damage:
             raise LookupError("conflicting damage")
-        if not run["settled"] or run.get("lost"):
+        if not run["settled"]:
             tx.put(user, prefix+"hp."+str(ticket["uid"]), max(1, ticket["hp"] - damage))
         run["damage"] = damage
     elif action == "quest_user_update_for_lose":
+        if ticket["symbol"]:
+            raise LookupError("guard exit requires a damage report")
         if run["settled"] and not run.get("lost"):
             raise LookupError("already won")
         if not run["settled"]:
@@ -471,7 +477,7 @@ def _report(tx, user, action, data, param, prefix):
     return run["quest_result"] if action.endswith("_result") else {}
 
 
-def _ally(tx, user, action, data, catalog):
+def _ally(tx, user, action, data, catalog, quest_id):
     # INetReqQuestUserUpdate alone calls this field help_user_id. The other
     # map requests use helper_id. Movement previews carry no skill context.
     if action not in ("quest", "quest_charge", "use_bp_quest", "quest_user_update", "quest_open_door"):
@@ -480,16 +486,31 @@ def _ally(tx, user, action, data, catalog):
     helper = data.get(key, friends.NO_HELPER)
     if type(helper) is not int or not -1 <= helper < 2**31:
         raise LookupError("invalid quest helper")
+    selection = f"quest.{quest_id}.helper"
+    reader = snapshot_reader(tx.definition_connection())
     if helper in (friends.NO_HELPER, 0):
+        if action == "quest" and activities.Activities(reader).snapshot(user, selection) is not None:
+            tx.store(user, selection, None)
         return None
     other = tx.registered_account(helper)
     if not friends.is_helper(tx, user, other):
         raise LookupError("unavailable quest helper")
     # Reciprocal helpers must not acquire each other's equipment locks.
-    inventory = database.character.CharacterInventoryTransaction(snapshot_reader(tx.definition_connection()))
+    inventory = database.character.CharacterInventoryTransaction(reader)
     leader = friends.helper_leader(inventory, other, catalog)
-    if not _matches(data, help_chara_id=leader["char_id"], help_chara_awake=leader["awake_param"]["lv"]):
+    fields = dict(help_chara_id=leader["char_id"], help_chara_awake=leader["awake_param"]["lv"])
+    # GameDirector restores _userFriendId from GameSaveData, but not the
+    # two fields written by MyPageQuestStart. Accept 0/0 only if this player
+    # selected the same eligible friend, leader and awakening before reconnect.
+    restored = _matches(data, help_chara_id=0, help_chara_awake=0)
+    if not restored and not _matches(data, **fields):
         raise LookupError("quest helper leader changed")
+    if action == "quest" or restored:
+        borrowed = dict(helper_id=helper, **fields)
+        if activities.Activities(reader).snapshot(user, selection) != borrowed:
+            if restored:
+                raise LookupError("quest helper selection changed")
+            tx.store(user, selection, borrowed)
     return leader
 
 
@@ -506,6 +527,14 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if view.snapshot(user, prefix+"move") is not None:
             tx.store(user, prefix+"move", None)
     if action == "quest_init":
+        # 6.3.0 reports guard damage (even zero) and re-enters the map on
+        # both retreat and defeat. A victory has already settled by then.
+        # Neither an ordinary encounter nor an unreported fight ends here.
+        run = view.snapshot(user, "board.battle")
+        if (run and run["mode"] == "quest" and not run["settled"] and "damage" in run
+                and _prefix(run["encounter"]) == prefix):
+            tx.store(user, prefix+"ticket", None)
+            tx.store(user, "board.battle", None)
         return _init(db, tx, user, config, param, catalog, assets)
     # INetReqQuest sends helper details only. An event definition can change
     # during selection, but the client already requested the initialized grid.
@@ -560,7 +589,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
             return move["response"]
     bonus, source["unlocks"] = 0, {}
     if "quest" in config:
-        ally = _ally(tx, user, action, data, catalog)
+        ally = _ally(tx, user, action, data, catalog, param["quest_id"])
         bonus, source["unlocks"] = quest_campaign.party_bonus(tx, user, catalog, player, ally=ally)
     if action == "quest":
         player.update(event_boards.player(tx, user, catalog))

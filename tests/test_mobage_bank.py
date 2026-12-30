@@ -24,13 +24,9 @@ class MobageBankTests(unittest.TestCase):
         for index, mode in enumerate(("item", "gacha", "boss_gacha", "stepup_gacha")):
             receipt = f"local-{index:032x}"
             with database.activities.transaction(self.db) as tx:
-                tx.record("1", receipt, None, (mode, 1, 1, 73), 100)
+                tx.record("1", receipt, None, (mode, 1, 1, -1 if mode == "item" else 73), 100)
             with self.assertRaises(LookupError):
                 self.confirm(receipt, "2")
-            if mode != "boss_gacha":
-                with self.assertRaises(LookupError):
-                    self.confirm(receipt)
-                continue
             for _ in range(2):
                 response = self.confirm(receipt)
                 self.assertEqual(response["callback"], "TransactionWithDialogCompleteSuccess")
@@ -38,7 +34,7 @@ class MobageBankTests(unittest.TestCase):
             with database.activities.transaction(self.db) as tx:
                 self.assertEqual(tx.value("1", "item.applied." + receipt), 0)
         balance = mobage_bank.handle(self.db, "1", mobage_bank.BALANCE, {})
-        self.assertEqual(balance, dict(balance=100000, callback="OnGetBalanceSuccess", message="100000"))
+        self.assertEqual(balance, dict(balance=0, callback="OnGetBalanceSuccess", message="0"))
 
     def test_cancel_and_close_respect_fulfillment_and_retry(self):
         def invoke(action):
@@ -65,9 +61,8 @@ class MobageBankTests(unittest.TestCase):
         with database.activities.transaction(self.db) as tx:
             tx.record("1", receipt, None, ("item", 1, 1, -1), 100)
         with self.assertRaises(LookupError):
-            invoke(mobage_bank.CANCEL)
-        with self.assertRaises(LookupError):
             invoke(mobage_bank.CLOSE)
+        self.assertEqual(invoke(mobage_bank.CANCEL), "canceled")
 
     def test_unverified_costume_order_is_never_confirmed(self):
         receipt = "local-" + "d" * 32

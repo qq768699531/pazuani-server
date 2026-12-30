@@ -21,6 +21,42 @@ class QuestHelperTests(BoardEventCase):
         self.assertEqual(self.act("quest", **ally)["quest_player"]["remaining_step_num"], 14)
         self.assertEqual(self.bp(), before - 1)
 
+    def test_resumed_quest_keeps_the_validated_friend_when_client_loses_leader_fields(self):
+        ally = self.borrow(8375)
+        restored = dict(helper_id=8, help_chara_id=0, help_chara_awake=0)
+        self.act("quest_init")
+        self.act("quest", **restored, expected=2502)
+        self.act("quest", **ally)
+        self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=101,
+                 pos_id_x=36, pos_id_y=100, obj_type=13, param1=1, set_hp_rate=1.0,
+                 search_point_id_list="[1,5]", help_user_id=8, help_chara_id=8375, help_chara_awake=0)
+        self.act("quest_user_move", map_id=1, quest_id=1, is_return=False)
+        self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=100,
+                 pos_id_x=36, pos_id_y=99, obj_type=29, param1=21, set_hp_rate=1.0, is_symbol_encount=True,
+                 search_point_id_list="[1]", help_user_id=8, help_chara_id=8375, help_chara_awake=0)
+        guard = self.act("quest_event_start_symbol_encount", help_user_id=8, cam_mode=True,
+                         em_quest_id=1, map_id=1, pos_id_x=36, pos_id_y=99, obj_type=29)
+        key = guard["m_battle_sequence"]["return_key"]
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        self.act("quest_user_update_symbol_encount", map_id=1, quest_id=1, pos_id_x=36,
+                 pos_id_y=99, obj_type=29, damage=0)
+        self.act("quest_init")
+        self.assertEqual(self.act("quest", **restored)["quest_player"]["remaining_step_num"], 3)
+        self.act("quest", **dict(restored, help_chara_awake=1), expected=2502)
+        self.assertEqual(self.act("quest_charge", quest_id=1, **restored)["bonus_step"], 4)
+        before = self.bp()
+        self.act("use_bp_quest", **restored)
+        self.assertEqual(self.bp(), before - 1)
+        self.act("quest_user_move", map_id=1, quest_id=1, is_return=False)
+        self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=99,
+                 pos_id_x=36, pos_id_y=100, obj_type=-1, param1=0, set_hp_rate=1.0,
+                 search_point_id_list="[1]", help_user_id=8, help_chara_id=0, help_chara_awake=0)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 11)
+        self.act("quest", **restored, expected=2502)
+        self.act("quest", **ally)
+        self.act("equip", "8", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0)
+        self.act("quest", **restored, expected=2502)
+
     def test_borrowed_leader_xp_stays_at_battle_start_on_retry(self):
         ally = character_definitions.stock_character(self.catalog, 5, db=self.db)
         ally.update(grace_num=1, grace=[grace.ability(1, 10, kind="xp")])

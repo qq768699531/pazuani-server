@@ -66,7 +66,7 @@ def _direct_draw(db, user, action, payload, catalog):
             group not in gacha.CAMPAIGN or not gacha.published_pool(gacha.CAMPAIGN[group][0])):
         raise LookupError("campaign unavailable")
     if action == "stepup_gacha":
-        gacha.validate_stepup(payload, use_item=True)
+        return gacha.draw_stepup(db, user, payload, catalog)
     target = payload.get("chara_id") if action == "boss_gacha" else None
     if action == "boss_gacha" and type(target) is not int:
         raise ValueError("invalid boss")
@@ -120,7 +120,7 @@ def dispatch(handler, payload):
         if action == "use_item":
             with database.activities.transaction(db) as tx:
                 return battles.use_item(tx, user, payload)
-        if action.startswith("create_bill_"):
+        if action.startswith("create_bill_") or action == "costume_change_bill":
             return mobage_billing.create(db, user, action, payload, catalog if enabled else None)
         if action in mobage_billing.APPLY:
             return mobage_billing.apply(db, user, action, payload, catalog if enabled else None)

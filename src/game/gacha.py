@@ -8,6 +8,7 @@ from game import character_synthesis
 from game import grace
 import database.character
 import database.gacha
+import database.gift_store
 from game import stock_actions
 from game import wallet
 from game.domain import synthesis
@@ -35,6 +36,7 @@ BILL_TABS = {
                                (28, "sengoku", 1), (30, "sengoku10", 10))
 }
 TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
+STEP_KEYS = (25, 26, 27)
 
 
 def published_pool(kind):
@@ -136,17 +138,23 @@ GUIDE_POOLS = {
 }
 
 
+# Names, stars and source dates in docs/SHOP_LIVE.md. The server combines
+# confirmed appearances from several periods, with user-approved equal weights.
+SENGOKU_ROSTER = {7993: 5, 8220: 5, 8221: 6, 8900: 7, 9190: 6, 9220: 6, 9221: 7}
+STEPUP_ROSTER = {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 9547: 7}
 CAMPAIGN_BOSSES = {142: 5, 149: 5, 156: 5, 163: 5}
 _INITIAL_TABS = {
     "friend": ("フレンドガチャ", "１日１回無料"),
     "black": ("黒ガチャ", "黒の巻物"),
     "gold": ("金ガチャ", "金の巻物"),
     "silver": ("銀ガチャ", "銀の巻物"),
-    "rare": ("レアガチャ", "召集令状"),
-    "rare_10": ("10連レアガチャ", "大召集令状"),
-    "sengoku": ("戦国ガチャ", "戦国絵巻"),
-    "sengoku10": ("１０連戦国ガチャ", "大戦国絵巻"),
-    "stepup": ("ステップアップガチャ", "召集令状１枚で１回、３回目は最高レア"),
+    "wonder": ("不可思議ガチャ", "不可思議な神符"),
+    "tough_medal": ("強敵幻玉ガチャ", "強敵幻玉で強化・覚醒用武将を獲得"),
+    "rare": ("レアガチャ", "召集令状または無料で１回"),
+    "rare_10": ("10連レアガチャ", "10回＋１回、★５武将１体確定"),
+    "sengoku": ("戦国ガチャ", "戦国絵巻または無料で３連"),
+    "sengoku10": ("１０連戦国ガチャ", "10回＋１回"),
+    "stepup": ("ステップアップガチャ", "３回目は最高レア。毎回ダルマの鍵１個付き"),
     "boss": ("総大将ガチャ", "初回無料"),
 }
 
@@ -161,8 +169,8 @@ def seed_guide_pools(db, catalog, *, startup=False):
         # historical guide rosters remain available for separate review.
         rosters.update(black={i: 6 for i in (4, 8, 12, 16, 20)},
                        gold={**CAMPAIGN_BOSSES, 179: 5}, silver={i: 5 for i in (152, 175, 474)},
-                       boss=CAMPAIGN_BOSSES, sengoku=rosters["rare"], sengoku10=rosters["rare"],
-                       stepup=rosters["rare"])
+                       boss=CAMPAIGN_BOSSES, sengoku=SENGOKU_ROSTER, sengoku10=SENGOKU_ROSTER,
+                       stepup=STEPUP_ROSTER)
     for kind, roster in rosters.items():
         if all(key in available and catalog[key].get("star_level") == stars
                for key, stars in roster.items()):
@@ -295,10 +303,22 @@ def configured_pool(tx, catalog, kind):
     return _eligible_pool(tx.draw_weights(kind), catalog, kind)
 
 
+def guaranteed_pool(catalog, kind, pool):
+    """Applicable only to the conditional 11th result or the third step."""
+    if kind == "rare_10":
+        return [key for key in pool if catalog[key]["star_level"] == 5]
+    if database.gacha.is_step(kind):
+        best = max(catalog[key]["param"]["rarity_id"] for key in pool)
+        return [key for key in pool if catalog[key]["param"]["rarity_id"] == best]
+    raise ValueError("draw has no guaranteed result")
+
+
 def _eligible_pool(configured, catalog, kind):
     if not configured:
         return [], {}
     keys = [key for key in eligible_ids(catalog, kind) if key in configured]
+    if kind == "rare_10" and not guaranteed_pool(catalog, kind, keys):
+        return [], {}
     if database.gacha.is_step(kind):
         keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))
     return keys, configured
@@ -413,7 +433,7 @@ def remaining_free_singles(tx, user, kind, cost, now):
 
 def ticket_draws(tx, user, kind, now):
     # 券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
-    if _stock_blocked(tx, user, kind):
+    if stock_blocked(tx, user):
         return 0
     cost = tx.draw_cost(kind)
     free = remaining_free_singles(tx, user, kind, cost, now)
@@ -426,7 +446,7 @@ def material_balance(tx, user, cost):
     return tx.value(user, "friend") if cost.amount else 0
 
 
-def _stock_blocked(tx, user, kind):
+def stock_blocked(tx, user):
     # MyPageGachaTop checks IsStockCharaOverLitleTooMuch (0x731710–0x731728)
     # before opening the draw action. Boss draws have their own entry rules.
     inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
@@ -438,7 +458,7 @@ def material_panel(tx, user, kind, now):
     cost = tx.draw_cost(kind)
     balance = material_balance(tx, user, cost)
     free = remaining_free_singles(tx, user, kind, cost, now) > 0
-    if _stock_blocked(tx, user, kind):
+    if stock_blocked(tx, user):
         count = 0
     elif free:
         count = 1
@@ -455,8 +475,6 @@ def material_panel(tx, user, kind, now):
 
 
 def _charge_draw(tx, user, kind, count, now):
-    if _stock_blocked(tx, user, kind):
-        raise LookupError("character stock over limit")
     cost = tx.draw_cost(kind)
     required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
     if not required:
@@ -482,8 +500,6 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
     validate_draw(user_id, count, request_id)
     if mode == "campaign":
         kind, count = CAMPAIGN[group]
-    elif mode == "stepup":
-        kind = step_kind(group)
     elif mode in ("friend", "boss") or mode in TICKETS:
         kind = mode
     else:
@@ -497,18 +513,74 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                      area=area, level=level)
 
 
-def fulfill_order(db, user, product, receipt, catalog):
-    """Read the order once under the same lock as replay and inventory writes."""
-    if product != "boss_gacha":
-        raise LookupError("payment provider unavailable")
+def draw_stepup(db, user, data, catalog):
+    validate_stepup(data, use_item=True)
+    request = data.get("local_request_id")
+    validate_draw(user, 1, request)
+    kind = step_kind(data["gacha_id"])
     with database.gacha.gacha_transaction(db) as transaction:
+        key = None if request is None else f"{kind}:{request}"
+        return _stepup_result(transaction, user, kind, key, catalog)
+
+
+def _stepup_result(transaction, user, kind, request, catalog, receipt=None):
+    """One transaction covers the character, step counter and key."""
+    from game import gifts
+
+    tx = transaction.progress
+    if not tx.save_exists(user):
+        raise LookupError("missing save")
+    before = tx.value(user, kind)
+    units = _draw(transaction, user, 1, request, catalog, True, "stepup", None, kind,
+                  receipt=receipt)
+    slot = "stepup.bonus." + request if request else None
+    if tx.value(user, kind) == before:
+        # A replay must show the key earned then, even after later steps.
+        bonus = tx.snapshot(user, slot)
+        if not bonus:
+            raise LookupError("missing step-up reward")
+    else:
+        key = STEP_KEYS[before % len(STEP_KEYS)]
+        items = database.gift_store.items(tx.definition_connection())
+        reward = dict(kind="item", id=key, amount=1)
+        if key not in items or items[key][0] != key or not gifts.fits(tx, user, [reward], items, {}):
+            raise LookupError("step-up reward unavailable")
+        award = gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
+        # StepUpGacha.getResultItem 0x58A674 requires a list. getItem
+        # 0x58613C then indexes element zero. An empty list crashes the UI.
+        bonus = dict(type=0, id=key, name=award["use_item_name"], iconId=award["use_item_icon"],
+                     num=award["use_item_num"])
+        if slot:
+            tx.store(user, slot, bonus)
+    return dict(gacha_result=response("stepup", units), item_list=[bonus],
+                add_money=0, add_anitama=0, elected=True)
+
+
+def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
+    """Read the order once under the same lock as replay and inventory writes."""
+    if product not in ("boss_gacha", "stepup_gacha", "gacha"):
+        raise LookupError("unknown draw product")
+    with database.gacha.gacha_transaction(db) as transaction:
+        if not transaction.progress.save_exists(user):
+            raise LookupError("missing save")
         order = transaction.progress.lookup(user, receipt, product)
         if not order:
-            raise LookupError("unknown boss receipt")
+            raise LookupError("unknown draw receipt")
         if not catalog:
             raise LookupError("unavailable pool")
         sale, count, target = order
         validate_draw(user, count, None)
+        if product == "stepup_gacha":
+            if sale != target or count != 1 or step_group != target:
+                raise LookupError("invalid step-up order")
+            return _stepup_result(transaction, user, step_kind(sale), "bill:" + receipt, catalog, receipt)
+        if product == "gacha":
+            if sale not in BILL_TABS or count != BILL_TABS[sale][1] or target != 1:
+                raise LookupError("invalid draw order")
+            kind = BILL_TABS[sale][0]
+            units = _draw(transaction, user, count, "bill:" + receipt, catalog,
+                          True, kind, None, kind, receipt=receipt)
+            return response(kind, units)
         if count != 1 or sale <= 0:
             raise LookupError("invalid boss order")
         units = _draw(transaction, user, count, "bill:" + receipt, catalog, True, "boss", target,
@@ -571,14 +643,15 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
     if random_pool and not pool:
         raise LookupError("empty character pool")
     progress = transaction.progress
-    if mode != "boss":
+    if mode != "boss" and stock_blocked(progress, user_id):
+        raise LookupError("character stock over limit")
+    if mode != "boss" and receipt is None:
         _charge_draw(progress, user_id, kind, count, now)
     if mode == "stepup":
         if not pool or count != 1:
             raise LookupError("draw unavailable")
-        if progress.add(user_id, kind, 1) % 3 == 0:
-            best = max(catalog[k]["param"]["rarity_id"] for k in pool)
-            pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
+        if progress.add(user_id, kind, 1) % len(STEP_KEYS) == 0:
+            pool = guaranteed_pool(catalog, kind, pool)
     if kind == "box":
         box = pool if opened else random.sample(pool, min(10, len(pool)))
         if count > len(box):
@@ -586,10 +659,15 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
         picks = [box.pop() for _ in range(count)]
         progress.store(user_id, kind, box)
     elif configured is not None:
-        # 0x58CD80 sends num=1 for one 戦国絵巻. That ticket draws three
-        # characters (mypage_msg.txt 305–312). The receipt counts requests.
+        # mypage_msg.txt 274, 307 and 315. The receipt records the requested
+        # size, while the result includes the additional roll on both ten-pulls.
         size = 3 if kind == "sengoku" else count
         picks = random.choices(pool, weights=[configured[key] for key in pool], k=size)
+        if kind in ("rare_10", "sengoku10"):
+            bonus_pool = pool
+            if kind == "rare_10" and not any(catalog[key]["star_level"] == 5 for key in picks):
+                bonus_pool = guaranteed_pool(catalog, kind, pool)
+            picks.extend(random.choices(bonus_pool, weights=[configured[key] for key in bonus_pool], k=1))
     else:
         picks = random.choices(pool, k=count) if pool else [char_id] * count
 
@@ -617,7 +695,13 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
     if mode == "boss" and sale is None and request_id:
         transaction.progress.put(user_id, request_id, target)
     if capture:
-        transaction.progress.store(user_id, "battle.capture", None)
+        # MyPageBossGet asks for the same offer again on a miss. Only
+        # the first direct draw is free. A paid retry needs its own receipt.
+        if target in picks:
+            transaction.progress.store(user_id, "battle.capture", None)
+        elif receipt is not None:
+            capture.pop("order", None)
+            transaction.progress.store(user_id, "battle.capture", capture)
         transaction.progress.put(user_id, f"boss.draw.{target}", 1)
     transaction.record_draw(user_id, request_id, count,
                             [character_inventory._encode_character(unit) for unit in results])
@@ -631,6 +715,4 @@ def response(mode, units, *, target=None):
     # alongside chara_array. Null selects the default type for every draw.
     result = {"chara_array": units, "first_flag": [int(unit["is_first"]) for unit in units],
               "getItemParam": None, "getItemNum": 0, "daruma_type": None, "contents_array": []}
-    if mode == "stepup":
-        return dict(gacha_result=result, item_list=[], add_money=0, add_anitama=0, elected=True)
     return result

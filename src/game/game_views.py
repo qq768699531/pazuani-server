@@ -5,6 +5,7 @@ import json
 from game import character_evolution
 import database.activities
 import database.character
+import database.gift_store
 from game import gacha
 from game import missions
 from game import server_clock
@@ -54,7 +55,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
     for group, (kind, count, item) in gacha.BILL_TABS.items():
         if not available(kind):
             continue
-        tab = panel(kind, defCost=count * 10, nowCost=count * 10,
+        tab = panel(kind, defCost=0, nowCost=0,
                     num=gacha.ticket_draws(tx, user, kind, now) if item else 0)
         tab["maturi_txt"] = ""
         if kind in ("rare", "rare_10"):
@@ -80,17 +81,25 @@ def stepup(tx, user, catalog, config, group, now):
         # The APK treats any non-null list as an active panel and reads stepup[0].
         return None
     featured = catalog[pool[0]]["param"]
-    # StepUpGacha.setParam reads all five string slots, even for a smaller pool.
-    items = [f'★{catalog[key]["param"]["rarity_id"]} {catalog[key]["param"]["em_name"]}'
-             for key in pool[:5]]
-    items.extend([""] * (5 - len(items)))
-    step = tx.value(user, kind) % 3 + 1
+    # The APK renders step+1 (0x588DE0, 0x58A09C). numRare is the
+    # number of draws in message 284, independent of the guarantee flag.
+    step = tx.value(user, kind) % len(gacha.STEP_KEYS)
+    # StepUpGacha.setParam reads all five おまけ slots, including blank ones.
+    key = gacha.STEP_KEYS[step]
+    item = database.gift_store.items(tx.definition_connection()).get(key)
+    if not item or item[0] != key or not item[1]:
+        return None
+    items = [f"{item[1]}×1", "", "", "", ""]
+    # The persistent panel always prints both dates. Bound its weekly display
+    # to the configured window without changing availability or the draw count.
+    end = server_clock.week_end(now)
+    start = config.starts_at or end - 604800
     return dict(num=gacha.ticket_draws(tx, user, kind, now), title=config.title,
-                 txt=config.description, defCost=10,
-                 nowCost=10, campaignTimer=0, pictureName="", start_date=config.starts_at or 1, end_date=config.ends_at or server_clock.week_end(),
-                 step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
-                 gacha_id=group, real_gacha_id=group, chara_model_id=featured["model_id"], price=10,
-                 numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=group,
+                 txt=config.description, defCost=0,
+                 nowCost=0, campaignTimer=0, pictureName="", start_date=start, end_date=config.ends_at or end,
+                 step=step, stepMax=step == 2, nextStepMax=step == 1, select_stepup=True,
+                 gacha_id=group, real_gacha_id=group, chara_model_id=featured["model_id"], price=0,
+                 numRare=1, doubleBonus=0, items=items, dataTableId=group,
                  em_attribute=featured["em_attribute"], rarity_id=featured["rarity_id"],
                  # Ticket.reflectionData reads [0] even without a known evolution.
                  evoCharaModelIdList=[featured["model_id"]])
@@ -115,25 +124,20 @@ def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
         return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
     view = deepcopy(VIEWS.get(action, {}))
-    if action == "shop_lucky_bag_contents":
-        return shop_catalog.contents(number(data, "bag_id"))
     with database.activities.transaction(db) as tx:
         if action == "shop_item":
-            # GameGameOver.initWindow (0x5374E0–0x537508) reads
-            # shop_items[0].price even to show the decline button. Only
-            # quote the project price after stamina confirmation. No SKU.
-            if data.get("item_id") == -1 and tx.snapshot(user, "normal.battle"):
-                return {"shop_items": [{"price": 100}]}
-            return {"shop_items": shop_catalog.items()}
+            item = data.get("item_id", -1)
+            if type(item) is not int or item != -1:
+                raise ValueError("invalid shop request")
+            return {"shop_items": shop_catalog.items(tx.definition_connection())}
         if action in ("gacha_param", "get_select_stepup_gacha"):
             group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":
-            result = shop_catalog.bags()
-            for bag in result["m_bag_list"]:
-                bag["purchase_num"] = tx.value(user, f"bag.{bag['id']}")
-            return result
+            return shop_catalog.bags(tx, user, server_clock.unix_seconds())
+        if action == "shop_lucky_bag_contents":
+            return shop_catalog.contents(tx, user, number(data, "bag_id"), server_clock.unix_seconds())
         if action == "moba_req":
             return _invite(tx, user, data)
         if action == "mission":

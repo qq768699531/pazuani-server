@@ -57,13 +57,15 @@ def _base_rewards():
     return battles.prize(1), 10
 
 
-def _sequence(catalog, mode, target, hp):
+def _sequence(catalog, mode, target, hp_now):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
     waves = [21, target] if mode == "sugoroku" else [target]
     for i, char in enumerate(waves, 1):
         if not gifts.available(char, catalog.get(char)):
             raise LookupError("unpublished event unit")
-        part, area = battles.build(catalog, char, name, 1, hp, 0 if mode == "quest" else 1)
+        # GameDirector reads the guard's remaining HP separately from its maximum.
+        part, area = battles.build(catalog, char, name, 1, battles.BOARD_ENEMY_HP,
+                                   0 if mode == "quest" else 1, hp_now=hp_now)
         slot = part["battle_sequence"][0]["slot_array"][0]
         slot["boss"] = i == len(waves)
         slot["param"]["em_race"] = 1
@@ -116,7 +118,7 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish quest encounter first")
     if not encounter and not battles.spend(tx, user)["bp"]:
         raise LookupError("insufficient battle points")
-    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100)
+    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else None)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
     bonus_material = None
     if encounter and encounter["material"]:

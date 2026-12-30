@@ -322,8 +322,12 @@ def tutorial_replay(payload, catalog, tutorials, *, db):
     parse_user_id(payload)
     character_id = tutorial_catalog.character(tutorials, payload.get("select_chara_no"))
     character = character_definitions.stock_character(catalog, character_id, db=db)
-    # FirstPlayDirector 0x789D08–0x789D48 inserts into an initially empty list.
-    return {"stockCharaList": [character], "firstTeamList": [0]}
+    # FirstPlayDirector inserts every slot (0x789D08–0x789D48). GameDirector
+    # appends a blank StockChara and replaces index 5 with the helper (0x78F774).
+    # GameCockpit.Load skips only char_id == -1, not an uninitialized character.
+    slots = [character]
+    slots.extend(character_inventory._empty_slot() for _ in range(character_inventory.FORMATION_SLOTS - 1))
+    return {"stockCharaList": slots, "firstTeamList": list(range(len(slots)))}
 
 
 def tutorial_story(db, payload, tutorials):

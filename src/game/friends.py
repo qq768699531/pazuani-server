@@ -66,12 +66,16 @@ def _party(db, key, catalog):
     return party_from_equipment(character_inventory.equip_data(db, key, catalog))
 
 
-def party_from_equipment(data):
+def _selected_slots(data):
     if not data:
         raise LookupError("missing friend formation")
     equip = data["equipData"]
     team = next(t for t in equip["tbl_list"] if t["tbl_id"] == equip["equip_tbl_id"])
-    return [unit for unit in team["charaList"] if unit["char_id"] != -1]
+    return team["charaList"]
+
+
+def party_from_equipment(data):
+    return [unit for unit in _selected_slots(data) if unit["char_id"] != -1]
 
 
 def helper_leader(inventory, helper, catalog):
@@ -331,8 +335,13 @@ def handle(db, user, action, payload, catalog, *, assets=None):
 
     friends, requests, pending = [], [], []
     for key, row in rows:
-        party = [leaders[key]] if action == "battle_friend_list" else _party(db, key, catalog)
-        if not party:
+        if action == "teaminfo":
+            # MyPageRaidUIBushou (0x637A4C, 0x637E8C) requires the -1 entries
+            # to disable long taps and hide level and cost in each vacant slot.
+            party = _selected_slots(character_inventory.equip_data(db, key, catalog))
+        else:
+            party = [leaders[key]] if action == "battle_friend_list" else _party(db, key, catalog)
+        if not party or party[0]["char_id"] == -1:
             raise LookupError("missing leader")
         if action == "teaminfo":
             return {"user_id": row["friend_id"], "name": row["name"], "rank": rank,

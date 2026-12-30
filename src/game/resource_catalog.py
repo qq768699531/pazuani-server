@@ -37,6 +37,9 @@ ON_DEMAND = {
     "UI/img_newtitle": r"UI_newtitle_BG_[0-9]{3}",
     "QuestMap": r"map_[0-9]{3}",
 }
+MODEL_BUNDLE = re.compile("|".join(
+    f"{re.escape(folder)}/{ON_DEMAND[folder]}" for folder in (PORTRAITS, AVATARS)
+))
 
 
 def load_runtime_catalog(runtime, *, assets=None):
@@ -87,7 +90,10 @@ class ResourceCatalog:
         recorded = avatars.recorded_bundles(source_root / AVATARS)
         versions = ResourceVersions(version_path)
         disabled = set()
-        for manifest_name, source_list in lists.items():
+        tutorial = "AssetListTutorial.txt"
+        tutorial_names = set()
+        for manifest_name in sorted(lists, key=lambda name: name != tutorial):
+            source_list = lists[manifest_name]
             lines = []
             seen = set()
             source_list = pathlib.Path(source_list)
@@ -124,6 +130,14 @@ class ResourceCatalog:
                 self.files[url] = file
                 self.preload_quest_maps |= quest
                 version, size, self.preload_digests[url] = versions.register(name, file)
+                # 6.3.0 constructs model URLs by ID. Keep the tutorial set and
+                # publish revisions for devices that cached an earlier version.
+                if manifest_name == tutorial:
+                    tutorial_names.add(name)
+                elif (manifest_name == "AssetList_android.txt" and tutorial in lists
+                      and version == 0 and name not in tutorial_names
+                      and MODEL_BUNDLE.fullmatch(name)):
+                    continue
                 lines.append(f"{int(category)},{name},1,{version},{size}\n")
             if not lines:
                 raise ValueError("no locally available resources")

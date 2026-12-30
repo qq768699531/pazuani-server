@@ -742,6 +742,10 @@ class SimulationTests(SignedRequestCase):
             return self.post("request_chara_costume_list", **target, awake=0)
         self.assertEqual(options()["modelIdList"], [16, 300016])
         self.assertEqual(options()["costume_change_id"], -1)
+        # UICommonCharaList disables an unawakened first copy in mode 12
+        # when is_first is true. A configured appearance must be selectable.
+        self.assertFalse(self.post("request_stock")["stock_array"][0]["is_first"])
+        self.assertFalse(self.post("request_mypage_chara_stockchara")["stockCharaList"][0]["is_first"])
         self.post("request_costume_change", **target, costume_change_id=300027, expected=400)
         self.post("request_costume_change", **target, costume_change_id=300016)
         self.assertEqual(options()["costume_change_id"], 300016)
@@ -931,12 +935,14 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"][0]["clr_flag"], 1)
 
-    def test_unconfigured_shop_remains_empty_on_refresh(self):
-        self.assertEqual(self.post("request_mypage")["shop_items"], [])
+    def test_shop_refresh_cannot_claim_any_displayed_product(self):
+        products = self.post("request_mypage")["shop_items"]
+        self.assertTrue(products)
         for _ in range(2):
-            self.assertEqual(self.post("request_shop_item")["shop_items"], [])
-            self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"], [])
+            self.assertEqual(self.post("request_shop_item")["shop_items"], products)
+            self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"][0]["purchase_num"], 0)
             self.post("request_shop_lucky_bag_contents", bag_id=1, expected=400)
+            self.assertEqual(self.post("request_user_item")["user_items"], [])
 
     def positive_boss_price(self):
         from database import admin_player
@@ -969,18 +975,19 @@ class SimulationTests(SignedRequestCase):
         self.post("create_bill_boss_gacha", **dict(args, chara_id=89), expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
 
-    def test_only_boss_checkout_is_supported_and_deleted_saves_lose_receipts(self):
+    def test_deleted_saves_lose_grant_receipts(self):
         fixtures.open_pool(self.db, "paid", self.catalog)
         fixtures.open_pool(self.db, "stepup", self.catalog)
         self.positive_boss_price()
         old = wallet.balance(self.db, "1")
-        for sale, sub in ((0, -1), (1, -1), (60, 1), (60, 99), (61, -1), (63, -1)):
+        for sale, sub in ((0, -1), (1, 2), (60, 1), (60, 99), (61, 1), (63, 0)):
             self.post("create_bill_item", sale_id=sale, quantity=1, sub_id=sub, expected=400)
+        item = self.post("create_bill_item", sale_id=1, quantity=1, sub_id=-1)
         self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
         self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
-                  select_stepup=True, isUseItem=False, expected=400)
+                  select_stepup=True, isUseItem=False)
         self.assertEqual(self.post("request_user_item")["user_items"], [])
-        self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"], [])
+        self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"][0]["purchase_num"], 0)
         receipt = self.post("create_bill_boss_gacha", chara_id=73)["id"]
         self.assertRegex(receipt, r"^local-[0-9a-f]{32}$")
         result = self.post("apply_bill_boss_gacha", transaction_id=receipt)
@@ -990,6 +997,7 @@ class SimulationTests(SignedRequestCase):
         self.assertTrue(database.player.delete_save(self.db, "1"))
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
         self.post("apply_bill_boss_gacha", transaction_id=receipt, expected=400)
+        self.post("apply_bill_item", transaction_id=item["id"], expected=400)
 
     def enable_tab(self, kind, key):
         from database import admin_player
@@ -1277,11 +1285,12 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
 
     def test_coin_tabs_bind_orders_and_tickets_to_tab(self):
+        self.catalog[41]["star_level"] = 5
         self.post("create_bill_gacha", gacha_id=3, num=1, expected=400)
         self.post("create_bill_gacha", gacha_id=99, num=1, expected=400)
         for group, kind, count, key, ticket in [
-                (3, "rare", 1, 73, 3), (5, "rare_10", 10, 41, 4), (26, "absolute", 1, 89, None),
-                (28, "sengoku", 3, 41, 24), (30, "sengoku10", 10, 73, 29)]:
+                (3, "rare", 1, 73, 3), (5, "rare_10", 11, 41, 4), (26, "absolute", 1, 89, None),
+                (28, "sengoku", 3, 41, 24), (30, "sengoku10", 11, 73, 29)]:
             if kind == "rare_10":
                 self.post("create_bill_gacha", gacha_id=group, num=1, expected=400)
             self.enable_tab(kind, key)
@@ -1310,11 +1319,11 @@ class SimulationTests(SignedRequestCase):
         result = self.post("request_stepup_gacha", **args)
         self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 73)
         args.update(gacha_id=3, real_gacha_id=3)
-        self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False), expected=400)
+        self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False))
         result = self.post("request_stepup_gacha", **args)
         self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 89)
         steps = self.post("request_gacha_param2")["stepup"]
-        self.assertEqual([(tab["gacha_id"], tab["step"]) for tab in steps], [(1, 1), (2, 2), (3, 2)])
+        self.assertEqual([(tab["gacha_id"], tab["step"]) for tab in steps], [(1, 0), (2, 1), (3, 1)])
         from database import admin_player
         current = admin_player.gacha_config(self.db, "stepup")
         admin_player.update_gacha_config(self.db, dict(enabled=False), current["revision"], "stepup")
@@ -1331,7 +1340,7 @@ class SimulationTests(SignedRequestCase):
             return {tab["gacha_id"]: (tab["title"], tab["step"])
                     for tab in self.post("request_gacha_param2")["stepup"]}
 
-        self.assertEqual(panels(), {4: ("Special 4", 1), 5: ("Special 5", 1)})
+        self.assertEqual(panels(), {4: ("Special 4", 0), 5: ("Special 5", 0)})
         self.grant_material("stepup", 2)
         for group, key in ((5, 89), (4, 73)):
             args = dict(gacha_id=group, real_gacha_id=group, isUseItem=True, select_stepup=True,
@@ -1339,11 +1348,11 @@ class SimulationTests(SignedRequestCase):
             result = self.post("request_stepup_gacha", **args)
             self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], key)
             self.assertEqual(self.post("request_stepup_gacha", **args), result)
-            self.assertEqual(panels()[group][1], 2)
+            self.assertEqual(panels()[group][1], 1)
             if group == 5:
-                self.assertEqual(panels()[4][1], 1)
+                self.assertEqual(panels()[4][1], 0)
         database.gacha.delete_pool(self.db, "stepup4")
-        self.assertEqual(panels(), {5: ("Special 5", 2)})
+        self.assertEqual(panels(), {5: ("Special 5", 1)})
         self.post("create_bill_stepup_gacha", gacha_id=4, real_gacha_id=4, expected=400)
 
     def test_ticket_page_preview_and_empty_pool(self):
@@ -1355,7 +1364,7 @@ class SimulationTests(SignedRequestCase):
         params = self.post("request_gacha_param2")
         self.assertTrue(params["gachaPossible"])
         panel = params["stepup"][0]
-        self.assertEqual(panel["items"], ["★2 Test character", "", "", "", ""])
+        self.assertEqual(panel["items"], ["銅ダルマの鍵×1", "", "", "", ""])
         self.assertEqual(panel["chara_model_id"], 27)
         self.assertEqual(panel["evoCharaModelIdList"][0], 27)
         self.assertEqual(self.catalog[73]["model_id"], 28)
@@ -1446,7 +1455,7 @@ class SimulationTests(SignedRequestCase):
                 keys = [89] if i == 2 else [89, 73]
                 pick.assert_called_once_with(keys, weights=[1] * len(keys), k=1)
 
-    def test_stepup_shows_five_cards_but_draws_from_all_eligible_cards(self):
+    def test_stepup_shows_one_bonus_and_draws_from_all_eligible_cards(self):
         self.catalog.update(definitions.parse_rows(
             [definitions.definition(i, i + 10, i) for i in range(100, 106)]))
         for i in range(100, 106):
@@ -1455,8 +1464,7 @@ class SimulationTests(SignedRequestCase):
         fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "stepup", [41, 100, 101, 102, 103, 104])
         panel = self.post("request_gacha_param2")["stepup"][0]
-        self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +
-                         ["★2 Test character"])
+        self.assertEqual(panel["items"], ["銅ダルマの鍵×1", "", "", "", ""])
         self.assertEqual(panel["chara_model_id"], 113)
         self.grant_material("stepup", 3)
         for i in range(3):
@@ -1484,9 +1492,9 @@ class SimulationTests(SignedRequestCase):
         self.post("request_stepup_gacha", **args, expected=2002)
         self.grant_material("stepup", 2)
         for step in (2, 3):
-            self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["step"], step)
+            self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["step"], step - 1)
             args["local_request_id"] = f"step-{step}"
-            self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False), expected=400)
+            self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False))
             result = self.post("request_stepup_gacha", **args)
             self.assertEqual(self.post("request_stepup_gacha", **args), result)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 4)
@@ -1512,7 +1520,7 @@ class SimulationTests(SignedRequestCase):
             tx.grant_item("1", 3, "fixture", 3, 1)
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
-            self.assertEqual(step["step"], i+1)
+            self.assertEqual(step["step"], i)
             self.assertEqual(step["evoCharaModelIdList"][0], step["chara_model_id"])
             args = dict(local_request_id=str(i), gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True)
             draw = self.post("request_stepup_gacha", **args)
@@ -1549,6 +1557,8 @@ class SimulationTests(SignedRequestCase):
         self.post("request_sugoroku_user_add_present", **offer, expected=2501)
         action = "request_sugoroku_user_get_present"
         gift, = self.post("request_sugoroku", "2")["sugoroku_present"]
+        self.assertEqual((gift["name"], gift["num"], gift["isMoney"]), ("20両", 20, True))
+        self.assertNotIn("is_from_tresure_box", gift)
         uid = gift["uid"]
         self.post(action, "2", uid_list=json.dumps([uid, uid]), expected=2501)
         self.post(action, "2", uid_list=json.dumps([uid]))
@@ -1580,6 +1590,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual([cell["index"] for cell in cells], list(range(size)))
         self.assertEqual(board["start_pos_id"], cells[0]["pos_id"])
         self.assertEqual(cells[0]["effect_id"], 1)
+        self.assertEqual((cells[5]["item_name"], cells[5]["item_num"]), ("20両", 20))
         self.assertEqual(board["sugoroku_player"]["pos_id"], board["start_pos_id"])
         for position, face in ((6, 5), (size, 2), (1, 1)):
             self._roll_board(face)

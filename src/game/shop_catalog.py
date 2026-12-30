@@ -1,31 +1,126 @@
 """Android 6.3.0 shop inventory and soul-orb exchange. See docs/SHOP_LIVE.md."""
 
+from enum import IntEnum
 import re
 
 from database import evolution_materials, gift_store
 from database.gacha import GachaTransaction
-from game import gacha, gifts, server_clock, wallet
+from game import gacha, gifts, server_clock, shop_limits, wallet
 from game.event_boards import number
 
 
-# A paid SKU needs a verified checkout provider. No such provider is configured.
-def items():
-    return []
+class ItemType(IntEnum):
+    """INetReqBillItem.ItemType, separate from GlobalWork.UserItemType."""
+    MORALE_RECOVEY = 1
+    MORALE_RECOVEY_3 = 2
+    MORALE_RECOVEY_5 = 3
+    MORALE_RECOVEY_10 = 4
+    REVIVAL = 5
+    REVIVAL_3 = 6
+    REVIVAL_5 = 7
+    REVIVAL_10 = 8
+    ROOM_EXTEND = 20
+    BP_RECOVEY = 46
+    BP_RECOVEY_3 = 47
+    BP_RECOVEY_5 = 48
+    BP_RECOVEY_10 = 49
+    LUCKY_BAG = 60
+    ADD_EVO_ITEM_MAX = 61
+    ROOM_EXTEND_10 = 63
 
 
-def bags():
-    return {"m_bag_list": []}
+# GameGameOver.initWindow directly reads shop_items[0].price for one revival.
+_PACKS = {ItemType(first + pos): (item, amount)
+          for first, item in ((ItemType.REVIVAL, 1), (ItemType.MORALE_RECOVEY, 0), (ItemType.BP_RECOVEY, 12))
+          for pos, amount in enumerate((1, 3, 5, 10))}
+_EXPANSIONS = {ItemType.ROOM_EXTEND: (2, 1), ItemType.ROOM_EXTEND_10: (2, 10),
+               ItemType.ADD_EVO_ITEM_MAX: (37, 1)}
+# Current server's free weekly bag. The inclusive start and exclusive end
+# identify the offer, so a stale purchase can never claim the following week.
+WEEKLY_BAG = ((0, 1), (12, 1), (26, 1))
 
 
-def contents(bag):
-    raise LookupError("unavailable lucky bag")
+def _definition(definitions, key):
+    row = definitions.get(key)
+    if not row or row[0] != key or not row[1].strip():
+        raise LookupError("shop item is not configured")
+    return row
+
+
+def items(conn):
+    definitions = gift_store.items(conn)
+    rows = []
+    for sale, (key, amount) in _PACKS.items():
+        item, name, description, category, icon = _definition(definitions, key)
+        rows.append(dict(sale_item_id=int(sale), ctgry_id=category, price=0,
+                         use_item_id=item, set_num=amount, icon_id=icon,
+                         name=name if amount == 1 else f"{name}×{amount}", description=description))
+    return rows
+
+
+def weekly_items(conn):
+    definitions = gift_store.items(conn)
+    return [(_definition(definitions, key), amount) for key, amount in WEEKLY_BAG]
+
+
+def contents(tx, user, bag, now):
+    # The APK reads the list *after* applying the order. Finishing the
+    # display after rollover must not claim a second bag or fail the client.
+    if bag != server_clock.week_end(now) and not tx.value(user, f"bag.{bag}"):
+        raise LookupError("unavailable lucky bag")
+    rows = []
+    for (item, name, _, _, icon), amount in weekly_items(tx.definition_connection()):
+        # MyPageShopLuckyBag.Update 0x5FAD70 checks item_type 3 for usable items.
+        rows.append(dict(item_type=3, item_id=item, item_name=name, icon_id=icon, item_num=amount,
+                         item_level=0, item_awake=0, attribute=0))
+    return {"m_contents_list": rows}
+
+
+def bags(tx, user, now):
+    end = server_clock.week_end(now)
+    rows = contents(tx, user, end, now)["m_contents_list"]
+    return {"m_bag_list": [dict(id=end, name="本サーバー無料週福袋",
+                               explanation="士気薬・闘志薬大・銀鍵 各1",
+                               start_date=end - 604800, end_date=end, price=0,
+                               purchase_limit=1, purchase_num=tx.value(user, f"bag.{end}"),
+                               icon_id=rows[-1]["icon_id"])]}
+
+
+def purchase(tx, user, sale, quantity, sub, now, *, apply):
+    """Only the recorded SKU determines the gift. Recheck before committing."""
+    if quantity != 1 or (sale != ItemType.LUCKY_BAG and sub != -1):
+        raise LookupError("invalid shop selection")
+    if sale in _EXPANSIONS:
+        # WaitingRoomEx and AddEvoItemMax leave the screen on bill approval.
+        # INetReqUseItem is the separate, owned-voucher path.
+        operation = shop_limits.expand if apply else shop_limits.check_expansion
+        operation(tx, user, *_EXPANSIONS[sale])
+        return
+    if sale == ItemType.LUCKY_BAG:
+        if sub != server_clock.week_end(now) or tx.value(user, f"bag.{sub}"):
+            raise LookupError("weekly bag unavailable")
+        packs = WEEKLY_BAG
+    elif sale in _PACKS:
+        packs = (_PACKS[sale],)
+    else:
+        raise LookupError("unknown shop selection")
+    definitions = gift_store.items(tx.definition_connection())
+    rewards = [dict(kind="item", id=_definition(definitions, key)[0], amount=amount)
+               for key, amount in packs]
+    if not gifts.fits(tx, user, rewards, definitions, {}):
+        raise LookupError("shop destination full")
+    if apply:
+        for reward in rewards:
+            gifts.grant(tx, user, reward, None, definitions, {}, now, None, "")
+        if sale == ItemType.LUCKY_BAG:
+            tx.put(user, f"bag.{sub}", 1)
 
 
 # Client exchange IDs must be unique across pages. Prices and limits are
 # project settings. Only definitions with a working consume path are offered.
 _PRICE = 50
-# A ticket buys one, three or ten recruits. See gacha._draw for 戦国絵巻.
-_TICKET_DRAWS = {3: 1, 4: 10, 14: 1, 15: 1, 22: 1, 24: 3, 29: 10}
+# Includes the eleventh recruit for both ten-draw tickets.
+_TICKET_DRAWS = {3: 1, 4: 11, 14: 1, 15: 1, 22: 1, 24: 3, 29: 11}
 _MATERIAL_BASE = 1_000_000
 _ITEM_BASE = 2_000_000
 _EXCHANGE_ITEMS = (0, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 17, 18, 19, 22, 24, 25, 29, 37)

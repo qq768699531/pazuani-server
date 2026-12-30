@@ -13,11 +13,46 @@ from types import SimpleNamespace
 from unittest import mock
 
 from game.resource_catalog import (
-    MESSAGE_TIMESTAMP_PATH, ROOT_PATH, ResourceCatalog, ResourceHandler, load_runtime_catalog,
+    AVATARS, MESSAGE_TIMESTAMP_PATH, PORTRAITS, ROOT_PATH, ResourceCatalog, ResourceHandler,
+    load_runtime_catalog,
 )
 
 
 class ResourceCatalogTests(unittest.TestCase):
+    def test_android_preloads_tutorial_models_and_fetches_other_models_on_demand(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stage = "UI/img_stage/texture_stage/bg_No_1"
+            names = [stage, f"{PORTRAITS}/No_5", f"{AVATARS}/S_No_5", f"{AVATARS}/S_No_index",
+                     f"{PORTRAITS}/No_89", f"{AVATARS}/S_No_89"]
+            for name in names:
+                path = root / "resource" / (name + ".assetbundle")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(name.encode())
+            rows = [f"{32768 if name.startswith(AVATARS) else 0},{name},1,\n" for name in names]
+            (root / "AssetListTutorial.txt").write_text("".join(rows[1:3]))
+            (root / "AssetList.txt").write_text("".join(rows))
+            _, catalog = load_runtime_catalog(root)
+
+            def entries(manifest):
+                data = catalog.manifests[f"{ROOT_PATH}/{manifest}.txt"]
+                return [row.split(",")[1] for row in data.decode().splitlines()]
+
+            self.assertEqual(entries("AssetList_android"), names[:4])
+            self.assertEqual(entries("AssetListTutorial"), names[1:3])
+            self.assertIn(89, catalog.complete_models)
+            for name in names[4:]:
+                url = f"{ROOT_PATH}/Android/{name}.assetbundle"
+                self.assertEqual(self.request(catalog, url).wfile.getvalue(), name.encode())
+                self.assertIn(url, catalog.preload_digests)
+
+            # A device may already have cached this model under the old full list.
+            (root / "resource" / (names[4] + ".assetbundle")).write_bytes(b"revision")
+            _, catalog = load_runtime_catalog(root)
+            self.assertEqual(entries("AssetList_android"), names[:5])
+            self.assertIn(f"0,{names[4]},1,1,8\n".encode(),
+                          catalog.manifests[f"{ROOT_PATH}/AssetList_android.txt"])
+
     def test_empty_default_catalog_exposes_no_placeholder_resources(self):
         catalog = ResourceCatalog()
         self.assertEqual(catalog.files, {})

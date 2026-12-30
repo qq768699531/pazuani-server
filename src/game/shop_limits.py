@@ -14,11 +14,16 @@ EXPANSIONS = {
 }
 
 
-def expand(tx, user, kind, count):
+def check_expansion(tx, user, kind, count):
     key, field, size, maximum = EXPANSIONS[kind]
     if (kind == 37 and count != 1) or saved_limits(tx, user)[field] + size * count > maximum:
         raise LookupError("expansion unavailable")
-    tx.add(user, key, size * count)
+    return key, size * count
+
+
+def expand(tx, user, kind, count):
+    key, amount = check_expansion(tx, user, kind, count)
+    tx.add(user, key, amount)
 
 
 def startup_limits():

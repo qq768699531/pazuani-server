@@ -270,7 +270,8 @@ class BoardEvents(BoardEventCase):
         self.act("quest_user_update_for_result", **update, expected=2502)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
-        self.act("quest_user_update_for_lose", quest_id=1)
+        self.act("quest_user_update_for_lose", quest_id=1, expected=2502)
+        self.act("quest_init")
         self.clear(62004, expected=400)
         self.assertEqual(self.act("evo_item_stock")["item_array"], [])
         self.assertEqual(self.act("num_stock_chara")["num"], 1)
@@ -300,10 +301,59 @@ class BoardEvents(BoardEventCase):
                  obj_type=0, set_hp_rate=0.6)
         self.act("quest_event_start", **start, ene_encount_table_id=1, expected=2502)
 
+    def test_quest_normal_encounter_on_return_to_start(self):
+        # A98, returning from (36, 102) triggers a normal battle on a start marker.
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        self.act("quest_init")
+        self.act("quest", helper_id=8, help_chara_id=1, help_chara_awake=0)
+        for old_y, y in ((101, 102), (102, 101)):
+            self.act("quest_user_move", quest_id=1, map_id=1, is_return=False)
+            self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=old_y,
+                     pos_id_x=36, pos_id_y=y, help_user_id=8, help_chara_id=1, help_chara_awake=0,
+                     obj_type=-1, param1=0, search_point_id_list="[1]", set_hp_rate=1.0, is_warp=False,
+                     is_symbol_encount=False, friendStepItemIdList="[]", friendStepItemNumList="[]")
+        start = dict(help_user_id=8, cam_mode=True, em_quest_id=1, ene_encount_table_id=1)
+        self.act("quest_event_start", **dict(start, ene_encount_table_id=2), expected=2502)
+        battle = self.act("quest_event_start", **start)
+        self.assertEqual(battle["m_area_param"]["area_id"], 62004)
+        self.assertEqual(self.act("quest_event_start", **start), battle)
+        self.act("quest_user_update_for_lose", quest_id=1)
+        self.act("quest_event_start", **start, expected=2502)
+        player = self.act("quest")["quest_player"]
+        self.assertEqual((player["remaining_step_num"], player["search_point"]), (3, 2))
+
+    def test_quest_returns_from_board_to_start_without_reporting_a_pickup(self):
+        # Android 6.3.0, B98: the origin marker is not an interactive object.
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        self.act("quest_init")
+        self.act("quest", helper_id=8, help_chara_id=1, help_chara_awake=0)
+        common = dict(quest_id=1, map_id=1)
+        update = dict(**common, old_pos_id_y=101, pos_id_y=101, set_hp_rate=1.0,
+                      help_user_id=8, help_chara_id=1, help_chara_awake=0, is_symbol_encount=False, is_warp=False,
+                      friendStepItemIdList="[]", friendStepItemNumList="[]", search_point_id_list="[1]")
+        before = self.money()
+        self.act("quest_user_move", **common, is_return=False)
+        self.act("quest_board", board_id=1)
+        self.act("quest_user_update", **update, old_pos_id_x=36, pos_id_x=35, obj_type=41, param1=1)
+        self.act("quest_user_move", **common, is_return=False)
+        back = dict(**update, old_pos_id_x=35, pos_id_x=36, obj_type=-1, param1=0)
+        self.act("quest_user_update", **dict(back, param1=1), expected=2502)
+        self.act("quest_user_update", **back)
+        self.act("quest_user_update", **back)
+        player = self.act("quest")["quest_player"]
+        self.assertEqual((player["pos_id_x"], player["pos_id_y"], player["remaining_step_num"],
+                          player["search_point"], self.money()), (36, 101, 3, 2, before))
+        self.act("quest_user_move", **common, is_return=False)
+        self.act("quest_user_update", **dict(back, old_pos_id_x=36, pos_id_y=100), expected=2502)
+
     def test_quest_chest_without_friend_can_be_opened_once_before_moving(self):
         before = self.money()
         board = self.act("quest")
         box, = [row for row in board["quest_map_obj"] if row["type"] == 1]
+        # The sender's two windows print the map object's name verbatim.
+        self.assertEqual((box["name"], box["param3"]), ("20両", 20))
         send = dict(quest_id=1, send_user_id=7, obj_uid=box["uid"], em_item_type=box["param1"],
                     em_id=box["param2"], em_num=box["param3"], em_level=box["param4"], em_awake=box["param5"])
         ready = Barrier(2, timeout=10)
@@ -358,10 +408,14 @@ class BoardEvents(BoardEventCase):
         self.assertTrue(self.act("quest_user_add_present", **send)["is_not_add"])
         mine = self.act("quest_user_add_present", **dict(send, send_user_id=7))
         self.assertEqual(mine["quest_present_num"], 1)
+        self.assertIs(mine["quest_present"][0]["is_from_tresure_box"], True)
         self.quest_step(37, 101, 1)
         self.act("quest_user_add_present", **send, expected=2502)
         self.assertEqual(self.act("quest")["quest_present"], mine["quest_present"])
         item, = self.act("quest", "8")["quest_present"]
+        self.assertIs(item["is_from_tresure_box"], False)
+        self.assertEqual((item["name"], item["num"], item["isMoney"]), ("20両", 20, True))
+        self.assertEqual(item["friend_name"], mine["quest_present"][0]["friend_name"])
         ids = json.dumps([item["uid"]])
         self.act("quest_user_get_present", uid_list=ids, expected=2502)
         self.act("quest_user_get_present", "8", uid_list=ids)

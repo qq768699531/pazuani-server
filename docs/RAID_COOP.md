@@ -119,6 +119,16 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 
 ## 妖魔再战血条与击败结算
 
+### 双端战历与参战者部队
+
+1. 6.3.0 双端隔离实测，PazuB 用符并求援，PazuA 借用 B 的队长消耗 1 斗志。server98d.log 的首次上报为 284，战败个人获得 25 両和 5 经验，A 返回准备页与 B 在「戦闘履歴」看到的均为 216/500。B 上报 18768，计入剩余的 216，发现奖 10、伤害奖 22。A 回讨伐主页显示 29 点，B 显示 32 点。见 A98lossok、B98history、B98killdone、A98raidcredited、B98raidsuccess。
+2. 原包 MyPageRaidHistory 选择战历记录后，MyPageRaidUIBushou.getConnectParam 0x63790C 用所选记录的 user_id 请求 `teaminfo(tgt_user_id)`。start 0x637A4C–0x637B64、SetDataResponse 0x637E8C–0x637E98 和 0x638040–0x6380B4 遍历原位队列，读 StockChara.char_id（0x14）。-1 关闭长按并隐藏该格等级和 COST。原先过滤空位会造成后排前移、空位显示 Lv99 和 Cost 99，见 B98teaminfo。
+3. B99teamcheck 和 server99d.log 确认同一入口回传 [5, -1, -1, -1, -1] 后只显示一名 Lv1 武将、四格留空，HP 148、冰属性攻击 128、回复 127。复用当前编成五个原始槽位，不含助战，不创建补位库存。好友选择和协战伤害计算继续只读实际成员。[签名回归](../tests/test_formation_live.py)另验第 15 队中间留空时第三人仍处于第三格。
+
+4. server99d.log 再验一只 500 血的妖魔。A 打 179 后，A 加 25 両，双方当周讨伐点、普通幻玉和强敌幻玉均为 0。B 最后一击上报 10708，按剩余 321 结算。A 进行探索战时到账 18 讨伐点和 18 普通幻玉，B 到账 43 点（33 加发现者 10）和 43 普通幻玉。B 另加 100 両，两人强敌幻玉均为 0。两轮余额均从同一账号的活动账核对，当期强敌幻抽不能扣普通幻玉。
+
+### 单端历史实测
+
 [原服报道图 09](https://app.famitsu.com/20130213_128457/)确认时限内战败可再挑战。[问卷](V63000_PLAYER_FEEDBACK.md)记录个人伤害，血条字段取自[原包战斗槽](CHALLENGE_BATTLES.md)。6.3.0 桥接包 PazuB 隔离新档，用 1 张符召唤，单人花 1 斗志打出 138，战败入账 25 両、5 经验、0 讨伐点。确认助战页后直接收到同一目标的 bigboss_ready 请求，无需先回列表。准备页与花 3 斗志后的战斗页均为 362/500。
 
 第二次 bigboss_result 上报 2150，按原有规则只计剩余的 362。两场伤害点 14 + 37，发现点 10，战果和讨伐主页均为 61。第二战含里程碑共 200 両、20 经验，余额从 1000 到 1025 再到 1225，斗志从 4 到 3 再到 0。见 artifacts/duo19 下 B78raidRetry、B78raidBoard、B78kill、B78raidEnd、server78d.log。此次未重测双端。

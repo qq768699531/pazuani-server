@@ -17,7 +17,7 @@
 | 进度 | INetReqTutorialProgress.callback 写入 progress、new_tutorial。GlobalWork.isNewTutorial 0x730B3C–0x730B84 检查重播、教程标志和完成值 9。首页和进度口都按待教程状态返回标志。MyPageBattle 0x5B75C8–0x5B75D4 仅提交 FORMATION_1。其他枚举存在于 dump.cs 第 83526–83540 行，没有找到逐级写入请求。011 只接受整数 1，拒绝直接写入 8、9。 |
 | 重进 | TitleDirector 第 836–850 行可调用 FirstPlayDirector.SetInitStepTutorial。后者第 17–21 行设置步骤 23，对应 dump.cs 第 27976 行 INIT_SAVEDATA。第 516–533 行从初始化进入 INetNewTutorial。若首战已结算但未领奖，允许重复确认该场免费士气和上报结果，不恢复已失效的战斗返回键。 |
 | 出战 | request_new_tutorial 返回四波敌军与对应预览，读取序列时保存个人返回键。GameDirector 0x78D6C0–0x78D6E0、0x78E0D4–0x78E104 将单敌末波分流。战斗副本使用普通敌军类型 1，避免误走讨伐。GamePuzzle 0x524170–0x5241A0 检查 BIG_BOSS=2 才发 useBp，普通路径 0x525130–0x525144 写 use_stamina=-1。 |
-| 结果 | MyPageResult 0x5EB8A8 判断教程是否完成，未完成跳至 0x5EEBE8。0x5EEBF4–0x5EEC10 构造 INetReqBattleClr，传 b_survival=2、b_sugoroku=0，跳过 0x5EFC64 的 026。按 btlclr_json 的 area_id 匹配已生成的首战。MyPageDirector 0x5C8AC8–0x5C8AF0 仅在结果有效且 m_resultBigBoss 为真时走讨伐结算。028、108 保留关闭。 |
+| 结果 | MyPageResult 0x5EB8A8 判断教程是否完成，未完成跳至 0x5EEBE8。0x5EEBF4–0x5EEC10 构造 INetReqBattleClr，传 b_survival=2、b_sugoroku=0，跳过 0x5EFC64 的 026。按 btlclr_json 的 area_id 匹配已生成的首战。MyPageDirector 0x5C8AC8–0x5C8AF0 仅在结果有效且 m_resultBigBoss 为真时走讨伐结算。028、108 用于[妖魔讨伐](RAID_COOP.md)，新教程不调用。 |
 | 领奖 | MyPageResultFriendRequest.Start 0x5F7240–0x5F72A4 写 GIFT=8，MyPageBattle.Start 0x5B65CC–0x5B6600 进入领奖窗口。0x5B754C 识别重播并跳过领取，首次于 0x5B8888 调用 INetReqTutorialClear。请求只含身份，成功不读取正文。 |
 | 物品 | MyPageBattle 0x5B8CE8 取 itm_id=22。0x5B7CEC 取教程消息 79 作为标题，0x5B7D04、0x5B7D28 取首页消息 539、540。0x5B7DAC 使用道具图标。零起算对应 tutorial_msg.txt 第 80 行及 mypage_msg.txt 第 540、541 行，实际奖品为黒の巻物。旧的第 514 行召集令状没有被该处引用。[抽取消耗规则](GUIDE_030.md#075078-黑卷抽取)与库存 22 对齐。 |
 
@@ -54,6 +54,12 @@
 5. GamePuzzle.tutorialSequenceNew 的第 40 步要求十字攻击。41–43 步接续 `tutorial_msg.txt` 第 74–76 行，44–45 步恢复自由操作。0x521B84 推进关卡，在 0x521D1C 检查剩余波次。模拟器用慶次郎实测四波版本在十字击破最后一敌、显示必杀说明后停留在空棋盘。测试增加第五波仍停留在 4/5，棋盘可移动，击破时点早于恢复自由操作。因此改为让第四波敌人承受必杀后继续战斗。
 
 6. 实际阻断还涉及第三波。第 25 步在 0x5344C0 设置 `m_tutorialContinue`，0x524F68 在全灭时清除此标记。第 27 步在 0x533944 强制推进，第三波即使未被击杀也会换场。原先只把第四波生命提高到 3500，最后一击仍会停在空棋盘。修正首盘后，模拟器实测慶次郎的第五手使第三波从 1/1 降到 0/1。第四波承受十字攻击后剩 275/3500，自由操作击败后确实进入战后剧情。
+
+## 重播从选将到返回本阵
+
+6.3.0 的重播先发 `tutorial_init_chara_id(select_chara_no)`、`new_tutorial(cam_mode=false)`，跳过通常的 `battle_compo`。FirstPlayDirector 按 `firstTeamList` 的下标逐项插入对应的 `stockCharaList`。GameDirector 在 0x78ECDC–0x78ED20 追加空对象，0x78F774–0x78F77C 将支援放在第六格。GameCockpit.Load 在 0x7B6318 只跳过 `char_id=-1`。旧回包仅一名武将，重播会在加载 4/4 时由 0x7B6360 调到 StockChara.getModelId_NotCostumeChange，读到未初始化的参数。现在传入 0–4 和一名演示队长、四个普通编队空位，助战仍由原包填入。
+
+PazuB 隔离服 B99replaybattle 可复现卡住。B100 在弁丸存档用菜单重选第三名五右衛門，确认 `select_chara_no=2`。从战前对白、教学滑动、必杀技列表、第四波自由战斗，打到战后对白和结算。先后收到 `adv_part_present_item_list(event_type=1)`、`useStamina(-1)`、`adv_part_present_item_list(event_type=2)`、`battle_clr`。B100taught 显示 0 両、0 经验，B100tutorialhome 回本阵。前后库存仅 ID 5 的 Lv1 弁丸，両 50001000、经验 413805 均未变化。与[问卷 A10](V63000_PLAYER_FEEDBACK.md)和[签名测试](../tests/test_tutorial_live.py)一致。
 
 ## 推断和缺口
 

@@ -24,6 +24,7 @@ RATES = {1: 1.0, 2: 2.5, 3: 4.0}
 # The signed battle_clr request has no cam_mode. These IDs must never also
 # refer to ordinary areas, even when the operator supplies a custom schedule.
 BOARD_AREAS = dict(awake=62001, special=62002, sugoroku=62003, quest=62004)
+BOARD_ENEMY_HP = 100
 TOUGH_AREAS = {difficulty: 63000 + difficulty for difficulty in range(1, 5)}
 SURVIVAL_ENEMIES = {63101: 21, 63102: 25, 63103: 29}
 EVENT_AREAS = frozenset((*BOARD_AREAS.values(), *TOUGH_AREAS.values(), *SURVIVAL_ENEMIES))
@@ -102,6 +103,12 @@ def use_item(tx, user, payload):
         raise LookupError("inconsistent item type")
     if kind in shop_limits.EXPANSIONS:
         shop_limits.expand(tx, user, kind, count)
+        return {}
+    if kind == 1:
+        # GameGameOver.Update 0x5379F0 consumes one REVIVAL, reloads
+        # the inventory and resumes the same puzzle locally. No new debit.
+        if count != 1 or not (tx.snapshot(user, "normal.battle") or tx.snapshot(user, "story.battle")):
+            raise LookupError("no ongoing battle for revival")
         return {}
     if kind not in (0, 11, 12):
         raise LookupError("not a recovery item")

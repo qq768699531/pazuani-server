@@ -247,6 +247,8 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_gacha_param2")["black"]["num"], 0)
 
     def test_real_support_credit_can_complete_one_draw_and_recruit_levels_starter(self):
+        # Ordinary battles reserve the guaranteed raid ticket at useStamina.
+        database.player.initialize_saves(self.db)
         for i, key in enumerate((1, 5), 1):
             character_inventory.acquire_starter(self.db, str(i), i-1, key, self.catalog)
             database.player.mark_tutorial_complete(self.db, str(i))

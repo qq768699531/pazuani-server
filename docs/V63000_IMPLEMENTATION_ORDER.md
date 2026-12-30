@@ -4,7 +4,7 @@
 
 ## 如何使用
 
-- [路由索引](V63000_ROUTES.md)共 189 条。当前开放 175 条签名 POST，其余 12 条关闭。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 130 条已开放、035 和 089–098 待核实，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
+- [路由索引](V63000_ROUTES.md)共 189 条。当前开放 185 条签名 POST，其余 2 条关闭。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 140 条已开放，035、151 保持关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
 - 表内三位数字引用原号，表示建议先具备的能力。无编号的条件来自存档、资源、配置或已有接口。顺序按开发风险和复用关系安排，不能据此认定客户端必然按该顺序发请求。并列分支可以独立核实，遇到缺失数据可跳到不依赖它的条目。
 - 客户端列给出 Android v63000 的请求定位，格式为类名和行号，文件在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/<类名>_methods.txt`。仅定位 URL，未命中标为待查。具体调用、参数、回包、分支和状态须逐项复核。表内未注明已确认的条件均为工程分析或待查项。
 - 当前开放范围取自 [signed_dispatch.py](../src/game/signed_dispatch.py)，存档和定义边界见[架构记录](ARCHITECTURE.md)。即使已有历史实现，也不能以模拟规则或空成功响应开放。基础组内按核对顺序排列，独立功能之间没有强制先后。
@@ -20,7 +20,7 @@
 | 003、018–026、066、006 | [默认合战](NORMAL_CAMPAIGN.md)按[场次](BATTLE_LIVE.md)扣费和结算。[掉落](BATTLE_DROPS.md)随序列确定，066 核验通关资格，006 按[被借用方入账记录](SUPPORT_NOTICE.md)消费通知。 |
 | 031、034、038–043、047–050 | 从实际掉落核对[库存与寄存](STOCK_LIVE.md)、[养成和进化](GROWTH_LIVE.md)。配方须与当前武将和素材匹配。 |
 | 006、066 → 075、077 | [友情抽取](FRIEND_DRAW_LIVE.md)与助战共享余额。核对开池、单抽与十连、免费次数和每日重置。 |
-| 052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。平台凭据和履约依据不足时继续关闭。 |
+| 052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。当前使用本服免费订单和防重，真实支付保持关闭。 |
 | 103、115、119、124、132、146 | 各模式复用战斗记录、扣费与重试验证方法，单独核实活动消耗、战果和奖励。见[挑战与招募](CHALLENGE_BATTLES.md)、[觉醒和双六](BOARD_EVENTS.md)及[探索地图](QUEST_V63000.md)。 |
 
 ## 基础接口
@@ -167,7 +167,7 @@
 | 74 | 075 | 已开放 · 抽取参数二 `request_gacha_param2.php` | 正式池配置、展示形态，去除测试默认值依赖 | INetReqGachaParam2:9 |
 | 75 | 076 | 已开放 · 抽取参数 `request_gacha_param.php` | 核实与 075 的版本和入口差异 | INetReqGachaParam:9 |
 | 76 | 077 | 已开放 · 友情抽取 `request_friend_gacha.php` | 075 031 友情点、免费次数、权重与入库 | NetworkManager:1268 |
-| 77 | 078 | 已开放 · 活动抽取 `request_campaign_gacha.php` | 075 031 仅黑卷单抽和十连，使用道具 22 | INetReqCampaignGacha:9 |
+| 77 | 078 | 已开放 · 活动抽取 `request_campaign_gacha.php` | 075 031 原包卷轴、神符和本期强敌幻玉 | INetReqCampaignGacha:9 |
 | 78 | 081 | 已开放 · 重置箱池 `request_box_gacha_reset.php` | 078 重置条件与轮次隔离 | INetBoxGachaReset:83 |
 | 79 | 080 | 已开放 · 阶梯选择 `request_get_select_stepup_gacha.php` | 075 阶梯选择、实际池和轮次 | INetReqGetSelectStepUpGacha:9 |
 | 80 | 079 | 已开放 · 阶梯抽取 `request_stepup_gacha.php` | 080 券抽消耗、轮次推进与结果凭据 | 待查 |
@@ -250,16 +250,16 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 135 | 089 | 创建道具订单 `create_bill_item.php` | 083 商品订单归属，福袋另验 085 | 待查 |
-| 136 | 090 | 确认道具订单 `apply_bill_item.php` | 089 有效交易凭据、数量与单次履约 | 待查 |
-| 137 | 091 | 确认道具订单（Unity） `apply_bill_item_unity.php` | 089 Unity 确认分支与 090 共享防重 | 待查 |
-| 138 | 092 | 创建抽取订单 `create_bill_gacha.php` | 075 真实池、数量和订单快照 | 待查 |
-| 139 | 093 | 确认抽取订单 `apply_bill_gacha.php` | 092 031 对账、抽取结果持久化与重放 | 待查 |
-| 140 | 094 | 创建阶梯订单 `create_bill_stepup_gacha.php` | 080 阶梯选择和下单轮次 | 待查 |
-| 141 | 095 | 确认阶梯订单 `apply_bill_stepup_gacha.php` | 094 079 确认时避免重复推进轮次 | 待查 |
-| 142 | 096 | 换装订单 `request_costume_change_bill.php` | 051 外观、实例和付款方式 | INetReqCostumeChangeBill:9 |
-| 143 | 097 | 确认换装订单 `request_costume_change_bill_apply.php` | 096 052 核验交易并发放权益 | 待查 |
-| 144 | 098 | 换装订单（Unity） `request_costume_change_bill_unity.php` | 096 Unity 分支与 097 共享防重 | 待查 |
+| 135 | 089 | 已开放 · 免费交付 · 创建道具订单 `create_bill_item.php` | 083 商品订单归属，福袋另验 085 | 待查 |
+| 136 | 090 | 已开放 · 免费交付 · 确认道具订单 `apply_bill_item.php` | 089 有效交易凭据、数量与单次履约 | 待查 |
+| 137 | 091 | 已开放 · 免费交付 · 确认道具订单（Unity） `apply_bill_item_unity.php` | 089 Unity 确认分支与 090 共享防重 | 待查 |
+| 138 | 092 | 已开放 · 免费交付 · 创建抽取订单 `create_bill_gacha.php` | 075 真实池、数量和订单快照 | 待查 |
+| 139 | 093 | 已开放 · 免费交付 · 确认抽取订单 `apply_bill_gacha.php` | 092 031 对账、抽取结果持久化与重放 | 待查 |
+| 140 | 094 | 已开放 · 免费交付 · 创建阶梯订单 `create_bill_stepup_gacha.php` | 080 阶梯选择和下单轮次 | 待查 |
+| 141 | 095 | 已开放 · 免费交付 · 确认阶梯订单 `apply_bill_stepup_gacha.php` | 094 079 确认时避免重复推进轮次 | 待查 |
+| 142 | 096 | 已开放 · 免费交付 · 换装订单 `request_costume_change_bill.php` | 051 外观、实例和付款方式 | INetReqCostumeChangeBill:9 |
+| 143 | 097 | 已开放 · 免费交付 · 确认换装订单 `request_costume_change_bill_apply.php` | 096 052 核验交易并发放权益 | 待查 |
+| 144 | 098 | 已开放 · 免费交付 · 换装订单（Unity） `request_costume_change_bill_unity.php` | 096 Unity 分支与 097 共享防重 | 待查 |
 | 145 | 065 | 已开放 · 平台邀请 `request_moba_req.php` | 063 持久化邀请码记录，不调用外部平台或直接建立好友 | INetReqAddInviteMobatomoList:9 |
 
 ### 15 保留关闭

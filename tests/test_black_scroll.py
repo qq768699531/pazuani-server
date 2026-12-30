@@ -87,7 +87,7 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
                   select_stepup=True, expected=2002)
         for action in ("create_bill_gacha", "apply_bill_gacha"):
             self.post(action, gacha_id=1, expected=400)
-            self.assertEqual(self.last_header["description"], "Feature disabled")
+            self.assertEqual(self.last_header["description"], "Unavailable")
         self.assertEqual(self.post("request_user_item"), before)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
 

@@ -15,7 +15,6 @@ CLOSE = DEBIT + "CloseTransaction"
 OPEN = DEBIT + "OpenTransaction"
 DIALOG = {CONTINUE, DEBIT + "ContinueTransaction"}
 ACTIONS = frozenset({BALANCE, PENDING, GET, CANCEL, CLOSE, OPEN, *DIALOG})
-TEST_BALANCE = 100_000
 
 
 def _order(tx, user, action, data):
@@ -23,10 +22,10 @@ def _order(tx, user, action, data):
     if action == PENDING:
         receipt = None
     elif not isinstance(receipt, str) or not re.fullmatch(r"local-[0-9a-f]{32}", receipt):
-        raise ValueError("invalid boss receipt")
+        raise ValueError("invalid receipt")
     order = tx.bank_order(user, receipt)
-    while order and order[1] == "boss_gacha":
-        if order[2] == "open" and action != CANCEL:
+    while order and order[1] in ("boss_gacha", "gacha", "stepup_gacha", "item", "costume"):
+        if order[1] == "boss_gacha" and order[2] == "open" and action != CANCEL:
             _, _, target = tx.lookup(user, order[0], order[1])
             try:
                 gacha.capture_for(tx, user, target, None, receipt=order[0])
@@ -39,7 +38,7 @@ def _order(tx, user, action, data):
                 order = tx.bank_order(user, None)
                 continue
         return order
-    raise LookupError("no matching boss order")
+    raise LookupError("no matching order")
 
 
 def handle(db, user, action, data):
@@ -50,7 +49,8 @@ def handle(db, user, action, data):
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == BALANCE:
-            return dict(balance=TEST_BALANCE, callback="OnGetBalanceSuccess", message=str(TEST_BALANCE))
+            # Personal-server orders have no external wallet or credit.
+            return dict(balance=0, callback="OnGetBalanceSuccess", message="0")
 
         receipt, _, state = _order(tx, user, action, data)
         if action == CANCEL:

@@ -11,6 +11,20 @@
 
 ## 探索活动与操作
 
+### 双端移动、赠礼和补步复验
+
+Android 6.3.0，PazuA 用个人试玩版地图等待修复的隔离地址包，PazuB 用原等待逻辑的桥接包。两端登录同一临时 MySQL 8 实例，各自使用独立存档。以下图片与服务端记录在 `artifacts/duo19/`，原始请求不随服务发布。
+
+- 首图的告示牌 (35,101) 先请求 `quest_board`，移动上报 `obj_type=41,param1=1`。从这里、宝箱 (37,101) 和钥匙 (36,100) 走回 (36,101)，原包均将起点标记 40 当作空格，在 `quest_user_move` 后以 `obj_type=-1,param1=0` 上报 `quest_user_update`。修复前返回 2502 并阻断后续操作。现在只把这对值用于空格和起点，其他对象仍按各自类型检查。见 B98claimed、A98returnkey 和[回归](../tests/test_board_events.py)。
+- A 在宝箱先赠 B 再给自己入箱，最后确认移动。B 重新入图后以 `uid_list="[1]"` 取件，余额 50001000 → 50001020。随后踩到入图时显示 A 的钥匙格，原包同时上报 `search_point_id_list="[1,10,5]"`、`friendStepItemIdList="[1]"` 和 `friendStepItemNumList="[20]"`，余额变为 50001040，探索点 2 → 7，宝箱收件数仍为零。见 B98inbox、B98claimed、B98hello。
+- A 走完最后一步在 (36,102) 普通遇敌，确认战果后重取地图，剩余 0 步。点「残り歩数」请求 `quest_charge`，显示基础 5、额外 0。确认才发 `use_bp_quest`，沿用 `helper_id`、`help_chara_id`、`help_chara_awake`，不带 `quest_id`。随后刷新 `mypage`，剩余 5 步，斗志减少 1。见 A98threshold、A98stepquote、A98stepbuy 与 server98d.log。
+
+### 地图状态与规则
+
+起点也可能发生普通遇敌。MyPageQuestTop 在 0x6110EC 清除检查标记，CheckObj 之后的空格分支在 0x612354 置位，0x6118EC 调用 IsEncount。0x613E60 读取地形遇敌率，0x610064 取对应遭遇表。A98toGuard 从 (36,102) 返回 (36,101) 后移动已成功，紧接着 `quest_event_start(ene_encount_table_id=1)` 却收到 2502。现在以双方已核对的空格上报处理标记 40，按地形与队伍原有条件登记遭遇。无效表号、不能移动或不能遇敌的格子不会取得战斗资格。
+
+PazuB 在 server99d 的隔离定义中仅将首图起点地形的遇敌率从 10 调到 100 以稳定触发，游戏服务和正式配置不含这个调整。B99sign → B99backfight → B99backwin → B99backsettled 实测从告示牌走回起点，正常消耗两步、通关普通遇敌后得 50 両、10 经验和 5 探索点。原包分别发送 `battle_clr`、`quest_user_update_for_result`（普通战 obj_type 为 0）、`support_bonus`，再取 `quest_init` 和 `quest`。余额 50001050，剩余 3 步，探索点 7。
+
 [巴哈姆特玩家的能力整理](https://forum.gamer.com.tw/C.php?bsn=23829&snA=221)记录了以 1 斗志增加 5 步及额外步行能力。客户端 6.3.0 的 `MyPageQuestChargeTask` 119–168 行显示基础与加成步数，第 227、396 行分别涉及充能和消耗。服务端的充能请求保存一次步数预览，随后 `use_bp_quest` 复核当前队伍，在同一事务扣 1 斗志、增加基础和加成步数、注销预览。
 
 同版 `dump.cs` 52130–52233、74342–74675 给出对象、积分类型和地图字段。`MyPageQuestTop` 在 0x61179C 开门，在 0x611E18、0x612410 更新普通及符号移动，在 0x613E4C 判定遇敌。`MyPageQuestStart` 180–212 行选取普通或符号开战请求。`MyPageDirector` 1071、1382 行和 `MyPageResult` 3405 行分别涉及伤害、失败及胜利后的血量上报。`INetReqExplorerEventStart` 发送 `area_id`，没找到证明必经此入口的调用链，暂按 62004 的独立进入记录处理，不授予开战或领奖资格。
@@ -21,7 +35,23 @@
 
 6.3.0 arm64 的 MyPageResult 在 0x5EFCBC–0x5EFCD8 将单精度比例传给 INetReqQuestUserUpdateForResult。其 req 第 30–33 行写入 `set_hp_rate`。MyPageQuestStart 第 148–150 行重新读取 `quest_player.hp_rate`。GameDirector 在 0x78CE38–0x78CE3C 先用该比例乘每名武将的生命值，再向零取整。若将 1/32 存成 0.0312，3200 点生命会从 100 点变为 99 点。
 
-服务端按账号、活动及地图用浮点快照保存胜利回报的比例。地形伤害和治疗沿用万分比单位计算，中间不取整，普通移动仍不采纳客户端自报的生命值。战败回到起点并恢复满血。[守卫回归](../tests/test_quest_guard.py)覆盖重进、移动、重复战果、不同账号和下一场败退。旧存档的整数生命计数不迁移。
+服务端按账号、活动及地图用浮点快照保存胜利回报的比例。地形伤害和治疗沿用万分比单位计算，中间不取整，普通移动仍不采纳客户端自报的生命值。[守卫回归](../tests/test_quest_guard.py)覆盖重进、移动、重复战果、不同账号和下一场败退。旧存档的整数生命计数不迁移。
+
+### 退出战斗与重登续战
+
+原包暂停菜单的「諦める」说明战利品会丢弃。MyPageDirector 分别在 0x5C9574 构造守卫伤害报告、0x5C9AC4–0x5C9AF0 检查探索和战果标志、0x5C9CB8 构造普通战败报告。[玩家攻略](https://forum.gamer.com.tw/C.php?bsn=23829&snA=221)和[问卷](V63000_PLAYER_FEEDBACK.md)不足以还原撤退后的坐标和生命值。下表按原包请求区分，位置、生命和保留伤害的规则由用户指定。两种败退均不退步数、不发战利品。
+
+| 原包 6.3.0 实测 | 服务端处理 |
+| --- | --- |
+| A99normalfresh 主动退出普通遇敌，A101qdefeat 在测试存档以 2.5% 生命进入普通遇敌后耗尽生命。两者均发 `quest_user_update_for_lose(quest_id)` | 普通遇敌回起点满血，重发不重复处理。守卫战不得用这个请求回满血。 |
+| A98qquitlast 守卫主动退出和 A99afterloss 守卫耗尽生命，都只上报 `quest_user_update_symbol_encount`，随后 `quest_init`、`quest` | 伤害按开战时的生命扣一次，保留落脚格和入战前生命。在同一张图重新初始化时，仅清除已报伤害、未胜利的守卫场次和入场资格。单独报伤害、读地图、未上报或查询断线返回键都不结束战斗。 |
+| A101qreturn 强停后恢复原棋盘，没有重新取地图。胜利上报 `battle_clr`、`mission_update_battle_param`、`quest_user_update_for_result`、`support_bonus` | 结算 50 両、10 经验、5 探索点。累计 10 探索点触发 20 両里程碑邮件，重新进图剩 2 步。 |
+
+GameDirector 从 GameSaveData 读回 `_userFriendId`，未恢复 MyPageQuestHelper 和 MyPageQuestStart 设置的 `m_questFriendCharaId`、`m_questFriendCharaAwakeLv`。INetReqQuest.req 分别写出这三项。A99normalfresh 原包在续战后的下一战传入正数好友号和两个 0，旧服务误报 2502。现在仅当本账号在本次探索已验证选择同一个助战，且好友资格、当前队长编号与觉醒等级均未改变时，接受这对 0。重新选择无助战会清除记录。移动更新的账号字段是 `help_user_id`，其余接口用 `helper_id`。见[助战测试](../tests/test_quest_helper.py)。
+
+PazuA 与 PazuB 在 server101d 互为好友。A101qretreat 确认守卫退出后位于 (36,99)，剩 1 步。A101qretstep 用原包传回的 0/0 成功南移并再次遇敌，A101qretlose 退出普通战后回 (36,101)，满血、0 步。A101qempty、A101qadded 仍带 0/0 查询和使用斗志，实际扣 1 斗志、获得 5 步。为稳定触发初始地形的普通战，此次仅在隔离地图将该地形遇敌率调到 100。
+
+守卫再战复用[强敌的血条读法](CHALLENGE_BATTLES.md)。`BattleSlot.getHp` 在 0x78D574 决定上限，0x78D7C8 另读 `em_hpnow`。仅更新后者，避免将受伤后的数值显示为满血。A102qinjured 用原包和预置守卫剩 90、玩家剩 75% 的隔离存档，实际显示守卫 90/100、本人队伍 222/296。A102qdamaged 受击后为 212/296，A102qresume 重启续战仍为 212/296。A102qretreat 主动撤退后落脚格 (36,99) 剩 3 步，生命比例 0.75。A102qretry 离开再进入守卫格，显示队伍 222/296、守卫 90/100。本例为观察守卫再战，隔离库将初始地形的普通遇敌率设为 0。正式服的初始血量和遇敌率未改。
 
 ## 项目路线与推定规则
 
@@ -69,6 +99,16 @@ Android 6.3.0 在移动后由 IsFriendExist（0x613B50、0x613C14）筛选同坐
 [双六玩家记录](https://note.com/4ramak1/n/nafc99a29647f)只能证实双六有同格奖励。探索暂按项目规则，每个可见好友给 20 两（编号 1）和 2 分，可叠加钥匙。服务端按本次下发的好友坐标核对落点、数量与编号，确认后移除该格记录，再次请求地图会重新取好友位置。空列表不发奖励。外部地图没有配置同格奖励时不显示好友棋子，仍可收礼。见[签名回归](../tests/test_quest_greetings.py)。
 
 ## 安卓冷启动限制
+
+### 个人试玩版的单项修复
+
+2026-12-30 用户明确批准修正首次建图的资源等待。原 APK 和上一版个人包均保留。新版只改 6.3.0 arm64 的 OneTimeInitMap.MoveNext。状态 2 恢复时由 0x70BBCC 跳至已有的状态 1 入口 0x70BCC8，重新装载 SystemIO 并调用 RequestExist。请求仍在队列时按原协程让出一帧，完成后走原建图逻辑。没有重复提交地图、跳过错误分支、改变战斗或调整服务器步数。其他客户端更改仍受项目原有限制。
+
+同版本隔离包在 PazuA 全新安装。首次点击クエスト，单次 quest_init、map_001 GET、battle_friend_list，直接选无助战并确认后发 quest，首图显示 5 步。北行拾铜钥匙，首图守卫 21 实收伤害上报 372，胜利后正常结算。西行开门、拾取 20 両，回本阵再单击クエスト，新图请求 map_002 并显示 6 步。再拾银钥匙、击败守卫 25。两张图首次进入均未重新点入口。依据为 `artifacts/duo19` 下 A86first、A86guard1、A86door、A86nextmap、A86ice、A86icewin 及 server86d.log。没有据此宣称逐张实测了 50 张图。
+
+个人包 `Pazuani-6.3.0-personal-map.apk` 的 SHA-256 为 `35a224097f9ed72be38a9a4f849830e7c446708f39f1ff46e7de50da8bfc42b9`。构建工具见 [quest_client_wait.py](../tools/quest_client_wait.py)，独立签名后调用 verify 比对所有非签名文件。正式版沿用旧版签名证书，adb install -r 覆盖成功，firstInstallTime 保持不变。无端口转发时已验证新包从公网冷启至标题、下载教学资源和返回标题，见 A86publicold、A86publicnew、A86prodsize、A86proddone。请勿卸载安装绑定的旧版。
+
+### 原包与旧试玩版诊断
 
 首进、重复进入及好友助战的回包对照见[加载契约](QUEST_CONTRACT.md)。
 

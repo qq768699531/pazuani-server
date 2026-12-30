@@ -64,11 +64,15 @@ def _list(data, key, *, unique=True):
 
 
 def _box(tx, user, mode):
-    items = [dict(uid=uid, name="両", num=GIFT, friend_name=name, icon_id=4,
-                  isMoney=True, received_flag=False) for uid, name in tx.inbox(user, mode)]
-    if mode == "quest":
-        for item in items:
-            item["is_from_tresure_box"] = True
+    # Both 6.3.0 gift lists render name verbatim for money (0x6827D0, 0x6900E4).
+    items = []
+    for uid, name, self_sent in tx.inbox(user, mode):
+        item = dict(uid=uid, name=f"{GIFT}両", num=GIFT, friend_name=name, icon_id=4,
+                    isMoney=True, received_flag=False)
+        if mode == "quest":
+            # 0x682838 switches between a chest and the sender's name.
+            item["is_from_tresure_box"] = bool(self_sent)
+        items.append(item)
     return {mode + "_present": items, mode + "_present_num": len(items)}
 
 
@@ -164,7 +168,8 @@ def _cell(pos):
     return dict(index=pos-1, pos_id=pos, mass_id=effect, effect_id=effect,
                 effect_param1=1 if pos == BP_ONE else COINS.get(pos, 0), effect_param2=0,
                 effect_param3=money if pos == PRESENT else 0, effect_param4=0, effect_param5=0,
-                item_num=money, icon_id=4 if money else 0, item_name="両" if money else "", item_txt="")
+                item_num=money, icon_id=4 if money else 0,
+                item_name=f"{money}両" if pos == PRESENT else "両" if money else "", item_txt="")
 
 
 def _restore_bp(tx, user, pos):

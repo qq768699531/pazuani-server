@@ -111,13 +111,13 @@ def _replace_evolved_slots(inv, user, catalog, source, target):
     character_inventory.validate_formation_costs(inv, user, catalog, changed)
 
 
-def _equipment(tx, user, action, data, catalog):
+def _equipment(tx, user, action, data, catalog, *, preview=False):
     is_grace = action.startswith("grace_")
     char = number(data, "chara_id" if is_grace else "em_id")
     serial = number(data, "chara_serial_no" if is_grace else "serial_no")
     # Lock the save before any recipient or material nodes, as in synthesis.
     # Two recipients may compete for the same foxes in opposite panel order.
-    if is_grace and not tx.save_exists(user):
+    if not tx.save_exists(user):
         raise LookupError("player save unavailable")
     inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
     unit = inv.synthesis_character(user, char, serial)
@@ -130,9 +130,18 @@ def _equipment(tx, user, action, data, catalog):
         row = catalog[char]
         if model and model not in stock_actions.costume_models(row):
             raise LookupError("unknown costume")
+        if action == "costume_change_bill":
+            if model != row.get("costume_model_id") or model == unit.get("costume_change_id"):
+                raise LookupError("no changeable appearance")
+            if preview:
+                return char, serial, model - 1
         unit["costume_change_id"] = model
     inv.synthesis_update_character(user, char, serial, unit)
     return {}
+
+
+def costume_order(tx, user, data, catalog, *, apply):
+    return _equipment(tx, user, "costume_change_bill", data, catalog, preview=not apply)
 
 
 def handle(db, user, action, data, catalog, *, resources=None):

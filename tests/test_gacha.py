@@ -28,6 +28,25 @@ from . import fixtures
 
 
 class GachaTests(unittest.TestCase):
+    def test_new_server_free_order_lineups_and_one_current_medal_type(self):
+        expected = {"sengoku": {7993: 5, 8220: 5, 8221: 6, 8900: 7, 9190: 6, 9220: 6, 9221: 7},
+                    "stepup": {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 9547: 7}}
+        catalog = {key: {"star_level": stars, "model_id": key, "param": {"rarity_id": stars},
+                         "awake_param": {}} for roster in (*gacha.GUIDE_POOLS.values(), *expected.values())
+                   for key, stars in roster.items()}
+        gacha.seed_guide_pools(self.db, catalog, startup=True)
+        configs = database.gacha.configs(self.db)
+        for kind, roster in {**expected, "sengoku10": expected["sengoku"],
+                             **{k: gacha.GUIDE_POOLS[k] for k in ("rare", "wonder", "tough_medal")}}.items():
+            self.assertTrue(configs[kind].enabled, kind)
+            entries = database.gacha.pools_for(self.db, kind)["entries"]
+            self.assertEqual({row["id"]: row["weight"] for row in entries}, dict.fromkeys(roster, 1))
+        self.assertTrue(configs["rare_10"].enabled)
+        self.assertFalse(configs["medal"].enabled)
+        self.assertFalse(configs["box"].enabled)
+        self.assertFalse(configs["absolute"].enabled)
+        self.assertEqual([r["id"] for r in database.gacha.pools_for(self.db, "friend")["entries"]], [7])
+
     def test_guide_rosters_require_complete_definitions_and_preserve_edits(self):
         catalog = {key: {"star_level": stars, "model_id": key, "param": {}, "awake_param": {}}
                    for roster in gacha.GUIDE_POOLS.values() for key, stars in roster.items()}

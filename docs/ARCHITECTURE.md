@@ -11,7 +11,7 @@
 
 - 原版 6.3.0 的 dump.cs 第 66704–66739、71022 行区分 INetCheckSaveData 和 INetCreateSaveData。检查读取 SavedataCheckResponse.result 判断存档是否存在，创建携带选择与邀请码。v63000 的 routes.json 单列两条请求。签名路径按处理组唯一登记，开放表独立控制。未知路径维持 HTTP 404，已登记未开放维持签名错误 400。已放行却无处理逻辑属于服务端配置故障，返回 HTTP 503，不查询存档。
 - 服务启动时读取持久配置，游戏、资源与后台共用同一监听地址和来源范围。后台邮件详情和编辑按相同顺序计算版本，uid 不参与版本。玩家分区写入仅核对目标及必要依赖，保留事务和冲突检查。这些是项目内部约束。
-- 原版 dump.cs 第 66205–66244、71431–71454 行的 INetReqBossGachaParam 与 INetReqBillBossGacha 区分面板与召唤，面板读取价格、库存和展示角色，召唤读取 get_chara、first_flag 和 boss_get。四条首领线路共用库存启用检查，不依赖其他抽取的测试开关。免费请求仍按原请求键校验目标，付费仍按订单与收据兑现。重放先于新抽取，不更改卡池、费用或历史记录。
+- 原版 dump.cs 第 66205–66244、71431–71454 行的 INetReqBossGachaParam 与 INetReqBillBossGacha 区分面板与召唤，面板读取价格、库存和展示角色，召唤读取 get_chara、first_flag 和 boss_get。四条首领线路共用库存启用检查，不依赖其他抽取的测试开关。免费请求仍按原请求键校验目标，需建单的入口按[本服免费订单与收据](SHOP_LIVE.md)兑现。重放先于新抽取，不更改卡池、费用或历史记录。
 
 ### 002 武将升级经验表
 
@@ -21,7 +21,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　Android 6.3.0 的 [187 条签名 POST 中开放 175 条](V63000_ROUTES.md)。各路径仍校验模式、配置和存档。新档可以从[教程](FIRST_PLAY.md)进入[普通合战和物语](BATTLE_LIVE.md)。[曜日限定合战](WEEKDAY_BATTLES.md)、[讨伐与挑战](CHALLENGE_BATTLES.md)、[探索与双六](BOARD_EVENTS.md)、[任务](SECONDARY_LIVE.md)和[商店](SHOP_LIVE.md)各自校验活动状态、资源和结算资格。排期、掉率和部分成长数值包含项目推断。
+> **当前开放范围**　Android 6.3.0 的 [187 条签名 POST 中开放 185 条](V63000_ROUTES.md)。各路径仍校验模式、配置和存档。新档可以从[教程](FIRST_PLAY.md)进入[普通合战和物语](BATTLE_LIVE.md)。[曜日限定合战](WEEKDAY_BATTLES.md)、[讨伐与挑战](CHALLENGE_BATTLES.md)、[探索与双六](BOARD_EVENTS.md)、[任务](SECONDARY_LIVE.md)和[商店](SHOP_LIVE.md)各自校验活动状态、资源和结算资格。排期、掉率和部分成长数值包含项目推断。
 
 启动与安全配置见[服务操作说明](SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
@@ -68,7 +68,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - [教程首战](FIRST_PLAY.md)使用区域和背景 ID 1、四波单敌及 6×5 引导盘面。助战沿用初选武将。候选排除初选后按 ID 升序排列，以初选武将 ID 加从零开始的波次对候选数取模选敌。波次、敌人数值和引导盘面含项目推断。无候选返回 503，无有效存档返回 409。
 - 无消除任务的战斗返回 `puzzle_mission: null`。v63000 的 LitJson 对列表类型保留空引用（0x7269B4）。非空引用会让 `CPuzzleMission.writeInit` 固定读取 30 项（0x6F7C30、0x6F7CB0），`GameDirector.update_puzzle_mission` 在必杀结算时也按当前任务索引读取（0x791D2C、0x791DA0）。空数组会导致越界。首领战和活动战重试仅调整响应中的无效任务列表，保留原战斗和扣费状态。
 - `request_battle_compo.php` 按当前编队槽位返回五个武将实例或空槽，统帅等级由存档经验计算。v63000 的 GameDirector 在 0x78C594 检查列表长度并在 0x78C5E8 判断空槽，教程在 0x78EC70 分支自行添加支援。普通战和首领战按 `help` 选取好友或内置助战当前队长作为第六槽，使用其实际统帅等级。未选择助战时不追加槽位，助战等级取 0 是项目约定。缺失队伍或无效助战会拒绝请求。
-- [教程重播](FIRST_PLAY.md)按插入下标组队，响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前编队、波次和棋盘按服务端签名接口验收，未操作客户端。
+- [教程重播](FIRST_PLAY.md)按插入下标组队，`firstTeamList` 提供五个位置，`stockCharaList` 提供本次演示队长和四个 `char_id=-1` 空槽。原包自行添加第六格助战。模拟器以弁丸存档改选五右衛門打完四波后返回本阵，存档初选和库存不变。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
 - 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
 - 物品列表未找到物品时客户端返回数量零；邮件数量声明为整数 `notOpenNum`；BP 响应声明整数 `m_bp_rec_all`，其原版语义未确认。剧情播放的 `event_type` 是播放类型（0 至 3），不是剧情事件编号。

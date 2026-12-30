@@ -12,14 +12,6 @@ from urllib.parse import urlsplit
 NEWS_PATH = "/news"
 HTML_ROOT = "/~app03/HTML/"
 SUGOROKU_REWARD_PATH = HTML_ROOT + "sugoroku/reward.php"
-_CLOSED = frozenset("""
-rare_gacha_table_v49100 rare_10_gacha_table_v49100 boss_gacha_table
-stepup_gacha_table_v45000 stepup_gacha_index_v42000 select_stepup_gacha_page
-absolute_gacha_table_v49100 wonder_gacha_index_v49100 rare_sengoku_gacha_table_v49100
-rare_sengoku_10_gacha_table_v49100 sengoku_special_prize_information box_gacha_index
-gold_gacha_index_v53000 silver_gacha_index_v53000 black_gacha_index_v53000
-sengoku_lucky_bag_contents
-""".split())
 
 
 @dataclass(frozen=True)
@@ -133,12 +125,9 @@ def route(method: str, target: str) -> Response | None:
     elif name == "capture":
         title = "総大将獲得ガチャ"
         text = "総大将獲得ガチャを回すと一定確率で総大将を獲得することができるぞ！"
-    elif name in ("friend_gacha_index_v57000", "campaign_gacha"):
-        title = "無料ガチャ"
-        text = "図鑑に表示されるモデル設定済みの武将が対象です。各武将の出現確率は同じです。重複して獲得できます。"
     elif name == "gacha_end_web_view":
         title, text = "ガチャ", "この画面を閉じてゲームに戻ってください。"
-    elif name in _CLOSED or re.fullmatch(r"mission/reward_chara_[0-9]+", name):
+    elif re.fullmatch(r"mission/reward_chara_[0-9]+", name):
         title, text = "開催情報", "現在、このイベントは開催されていません。"
     else:
         return None

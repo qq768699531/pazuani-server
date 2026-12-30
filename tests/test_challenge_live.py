@@ -170,6 +170,45 @@ class ChallengeTests(SignedRequestCase):
                               [(u["char_id"], u["serial_no"], u["lv"], u["exp"]) for u in stock])
                 self.assertFalse(self.post("request_mypage_battle_start", **args)["area_param"]["gacha_free"])
 
+    def test_missed_boss_returns_to_the_same_captive_then_only_orders_can_retry(self):
+        # B94: MyPageBossGet re-reads the offer immediately after a miss.
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "battle.clear.2025", 1)
+        args = dict(area_id=2026, cam_mode=False)
+        offer = dict(area_id=2026, chara_id=142)
+        target = dict(**offer, chara_lv=27)
+        self.post("request_mypage_battle_start", **args)
+        self.post("request_battleSeq", **args, help_user_id=0)
+        self.post("request_useStamina", **args, use_stamina=-1)
+        self.post("request_battle_clr", btlclr_json=json.dumps({"area_id": 2026}))
+        count = self.post("request_num_stock_chara")["num"]
+        self.assertEqual(self.post("request_boss_get_gacha_param", **offer)["cost"], 0)
+        with patch("game.gacha.random.choices", side_effect=[[149], [156], [142]]) as choose:
+            first = self.post("request_boss_gacha", **target)
+            self.assertFalse(first["boss_get"])
+            self.post("request_adv_part_chara_get", chara_id_list=[149])
+            self.assertEqual(self.post("request_boss_get_gacha_param", **offer)["cost"], 120)
+            self.post("request_boss_gacha", **target, expected=400)
+            self.post("create_bill_boss_gacha", **dict(target, chara_lv=28), expected=400)
+            self.post("create_bill_boss_gacha", **dict(target, area_id=2025), expected=400)
+            receipt = self.post("create_bill_boss_gacha", **target)["id"]
+            self.assertEqual(self.post("create_bill_boss_gacha", **target)["id"], receipt)
+            second = self.post("apply_bill_boss_gacha", transaction_id=receipt)
+            self.assertFalse(second["boss_get"])
+            self.assertEqual(self.post("request_boss_get_gacha_param", **offer)["cost"], 120)
+            next_receipt = self.post("create_bill_boss_gacha", **target)["id"]
+            self.assertNotEqual(next_receipt, receipt)
+            self.assertEqual(self.post("apply_bill_boss_gacha", transaction_id=receipt), second)
+            third = self.post("apply_bill_boss_gacha", transaction_id=next_receipt)
+            self.assertTrue(third["boss_get"])
+            self.assertEqual(third["get_chara"]["lv"], 27)
+            self.assertEqual(self.post("apply_bill_boss_gacha", transaction_id=next_receipt), third)
+            self.post("request_boss_get_gacha_param", **offer, expected=400)
+            self.post("create_bill_boss_gacha", **target, expected=400)
+            self.assertEqual(choose.call_count, 3)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], count + 3)
+
     def test_persuasion_is_bound_to_the_paid_boss_and_consumes_one_item_and_one_attempt(self):
         fixtures.open_pool(self.db, "boss", [142])
         with database.activities.transaction(self.db) as tx:

@@ -4,10 +4,12 @@ from game.news import NEWS_PATH, route
 
 
 class NewsServiceTests(unittest.TestCase):
-    def test_startup_and_topics_show_the_quest_reentry_steps_before_the_other_tips(self):
+    def test_startup_and_topics_reserve_quest_reentry_for_older_builds(self):
         for path in ("/news?device_os=Android&ver_code=v63000", "/~app03/HTML/topics.php"):
             page = route("GET", path).body.decode()
-            self.assertIn("クエスト → 助っ人選択 → もう一度クエスト", page)
+            self.assertIn("クエスト → 助っ人選択 → 戦場へ行く", page)
+            self.assertNotIn("助っ人選択 → もう一度クエスト", page)
+            self.assertIn("旧版", page)
             self.assertLess(page.index("クエスト"), page.index("加護合成"))
 
     def test_help_and_capture_distinguish_morale_from_boss_acquisition(self):
@@ -17,8 +19,7 @@ class NewsServiceTests(unittest.TestCase):
             self.assertIn(term, content)
 
     def test_original_webview_pages_are_exact_and_do_not_echo_arguments(self):
-        for page in ("topics", "help", "friend_gacha_index_v57000", "gold_gacha_index_v53000",
-                     "mission/reward_chara_11", "capture"):
+        for page in ("topics", "help", "gacha_end_web_view", "mission/reward_chara_11", "capture"):
             result = route("GET", "/~app03/HTML/" + page + ".php?token=hidden-value")
             self.assertEqual(result.status, 200)
             self.assertNotIn(b"hidden-value", result.body)
@@ -38,6 +39,7 @@ class NewsServiceTests(unittest.TestCase):
         self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
         self.assertNotIn("ローカル".encode(), response.body)
         self.assertIn("加護宝珠合成".encode(), response.body)
+        self.assertIn("課金は発生しません".encode(), response.body)
         self.assertNotIn(b"http://", response.body.lower())
         self.assertNotIn(b"https://", response.body.lower())
 

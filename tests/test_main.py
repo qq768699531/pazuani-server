@@ -5,6 +5,7 @@ import logging
 import socket
 import tempfile
 import unittest
+from ctypes import c_float
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
@@ -380,8 +381,14 @@ class MainServerTests(unittest.TestCase):
                     stock = character_inventory.stock(
                         server.db, payload["user_id"], server.character_catalog)["stock_array"]
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
-                    expected_param = server.character_catalog[character_id]["param"]
-                    self.assertEqual(stock[0]["param"], expected_param)
+                    source = server.character_catalog[character_id]["param"]
+                    expected = dict(source)
+                    for prefix in ("em_hp", "em_at", "em_re"):
+                        rate = stock[0]["param"][prefix + "rate"]
+                        gain = int(c_float(rate * (source["em_maxlv"] - 1)).value)
+                        self.assertEqual(source[prefix + "mini"] + gain, source[prefix + "max"])
+                        expected[prefix + "rate"] = rate
+                    self.assertEqual(stock[0]["param"], expected)
                     self.assertEqual(server.character_catalog[character_id]["collection_no"],
                                      (1, 5, 9)[selection])
                     preview = self.signed_request(server, service.TUTORIAL_CHARACTER_PATH, {
@@ -391,8 +398,9 @@ class MainServerTests(unittest.TestCase):
                     decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                       server.original_config[0]).decode()
                     team = json.loads(decoded.split("\n", 2)[2])
-                    self.assertEqual(team["firstTeamList"], [0])
-                    self.assertEqual([row["char_id"] for row in team["stockCharaList"]], [character_id])
+                    self.assertEqual(team["firstTeamList"], [0, 1, 2, 3, 4])
+                    self.assertEqual([row["char_id"] for row in team["stockCharaList"]],
+                                     [character_id, -1, -1, -1, -1])
                     for path, extra in (
                             (service.MY_PAGE_PATH, {}),
                             (service.CHARACTER_LIST_PATH, {"chara_id_list": "[32000,1,32000]"})):
@@ -538,7 +546,7 @@ class MainServerTests(unittest.TestCase):
                     replay = service.tutorial_replay(
                         {**payload, "select_chara_no": (selection + 1) % 3},
                         server.character_catalog, server.tutorial_definitions, db=server.db)
-                    self.assertEqual(replay["firstTeamList"], [0])
+                    self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
                     self.assertEqual(replay["stockCharaList"][0]["char_id"], starter_ids[(selection + 1) % 3])
                     self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(

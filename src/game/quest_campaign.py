@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 from database.evolution_materials import BY_NAME
-from game import puzzle_rules, server_clock
+from game import event_boards, puzzle_rules, server_clock
 from game.quest_map_assets import MAP_IDS
 
 CURRENT_MAP = "quest.current_map"
@@ -153,7 +153,8 @@ def course(grid, map_id):
         obj(1, 40, start), obj(2, 13+color, key, key_name, (1, 0, 0, 0, 0)),
         obj(3, 8+color, gate), obj(4, 19, money, "両", (20, 0, 0, 0, 0), 4),
         obj(5, 29+color, symbol, name, (char, 1, 100, 100, 0)),
-        obj(6, 1, gift, "両", (0, 0, 20, 0, 0), 4), obj(7, 41, board, values=(map_id, 0, 0, 0, 0)),
+        obj(6, 1, gift, f"{event_boards.GIFT}両", (0, 0, event_boards.GIFT, 0, 0), 4),
+        obj(7, 41, board, values=(map_id, 0, 0, 0, 0)),
     ]
     points = {1: 1, 2: 5, 5: 2, 7: 2, 8: 10, 9: 20, 10: 2, 11: 2}
     player = dict(pos_id_x=start[0], pos_id_y=start[1], hp_rate=1.0, remaining_step_num=5, search_point=0,

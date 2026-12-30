@@ -183,7 +183,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     })
     data.update({
         **summary, "numEquipTable": table_count,
-        "shop_items": shop_catalog.items(), "medal_boost_text": "",
+        "medal_boost_text": "",
         "now_unix_time": now,
     })
     return data
@@ -234,6 +234,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
         activities = database.activities.Activities(reader)
         data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"], assets))
         limits = shop_limits.saved_limits(activities, user_id)
+        data["shop_items"] = shop_catalog.items(reader)
         chara_id = leader["char_id"]
         # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector
         # after request_new_tutorial. Only the first run needs it here.

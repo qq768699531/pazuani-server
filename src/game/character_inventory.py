@@ -400,6 +400,11 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
                 projected["param"]["book_no"] = source["book_no"]
+                # UICommonCharaList mode 12 (0x743E40–0x743E94) grays
+                # unawakened "first" forms. Project the selectable form
+                # here, leaving acquisition receipts and first_flag intact.
+                if definition.get("costume_model_id"):
+                    projected["is_first"] = False
                 character_definitions.project_awake_model(projected["awake_param"], definition)
                 projected["param"]["cost"] = source["cost"]
                 projected["param"].update(character_growth.player_rates(source))
