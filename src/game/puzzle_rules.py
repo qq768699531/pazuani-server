@@ -456,7 +456,15 @@ def _hunt_bonus(rates, index, skill):
     name, _, suffix = skill.get("em_cnatname", "").partition("LV")
     rank = min(10, int(suffix)) if suffix.isdecimal() else 1
     # 拟定每级调整 10% 相对权重、5 个百分点转换率，同效果只取最高档。
-    if index == 40:
+    if (index, name) in ((21, "討伐の達人"), (80, "あに玉集めの達人")):
+        key = "ticket" if index == 21 else "orb"
+        rates[key] = max(rates.get(key, 0), 10000 + rank * 1000)
+    elif index == 81 and name == "あに玉集めの名人":
+        rates["orb_count"] = max(rates.get("orb_count", 0), rank)
+    elif index == 40:
+        if name in ("炎＋の出会い", "氷＋との出会い", "魔＋の出会い"):
+            key = "plus" + name[0]
+            rates[key] = max(rates.get(key, 0), rank * 10)
         for char in _HUNT_TARGETS.get(name, ()):
             key = ("avoid" if "除け" in name else "attract") + str(char)
             rates[key] = max(rates.get(key, 0), rank * 10)
@@ -472,7 +480,7 @@ def reward_rates(tx, user, catalog, *, ally_skills=()):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}
     for index, skill in _reward_abilities(tx, user, catalog, ally_skills):
-        if index in (40, 117, 120):
+        if index in (21, 40, 80, 81, 117, 120):
             _hunt_bonus(rates, index, skill)
         rule = _REWARD_FIELDS.get(index)
         if rule:

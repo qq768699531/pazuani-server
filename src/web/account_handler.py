@@ -357,6 +357,10 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def original_response(self, body):
         self.send_response(200)
+        token = getattr(self, "bundle_token", None)
+        if token:
+            from resources.resource_catalog import ROOT_PATH
+            self.send_header("Set-Cookie", f"bundle={token}; HttpOnly; Path={ROOT_PATH}/")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")

@@ -29,10 +29,11 @@ def dispatch(self, payload):
     elif self.path == service.ROOT_FLAG_UPDATE_PATH:
         data = {}
     elif self.path == service.ASSET_UPDATE_PATH:
-        # 0x70C404 skips RequestDownLoad when val01 is zero. The switch
-        # applies to the entire manifest, so only opt in for explicit maps.
+        # 0x70C404 skips persistent RequestDownLoad when val01 is zero.
         assets = getattr(self.server, "resource_catalog", None)
-        data = {"val01": int(assets is not None and assets.preload_quest_maps),
+        cache = getattr(assets, "cache", None)
+        self.bundle_token = cache.issue(payload.get("user_id"), payload.get("device_id")) if cache else None
+        data = {"val01": int(bool(self.bundle_token) or (assets is not None and assets.preload_quest_maps)),
                 "val02": 0, **shop_limits.startup_limits()}
     elif self.path == service.FINISH_ASSET_UPDATE_PATH:
         if (not all(isinstance(payload.get(name), str)

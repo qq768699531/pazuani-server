@@ -7,7 +7,7 @@ from tools.character_data import skill_balance
 
 COLORS = dict(zip("炎氷嵐聖魔", ("red", "blue", "green", "yellow", "purple")))
 ALIASES = str.maketrans("火水風光闇", "炎氷嵐聖魔")
-RACES = {"羅刹": 2, "巨人": 3, "幻獣": 4, "神": 5, "竜": 6, "妖": 7}
+RACES = {"梨族": 20, "黒猫族": 21, "羅刹": 2, "巨人": 3, "幻獣": 4, "神": 5, "竜": 6, "妖": 7}
 # 同族技能和 PuzzleSkillType 对照，未命中的类型不启用。
 KINDS = {
     "闘気攻化": 76, "武闘気血気": 76, "士気鼓舞": 36, "連激の名手": 74,

@@ -10,7 +10,7 @@ from database import core
 from database.activities import Activities
 from game import (
     battle_drops, battles, cat_battles, challenge_battles, character_definitions, counters, event_battles,
-    friends, gacha, grace_battles, normal_battles, player, puzzle_rules, server_clock, stage_rewards,
+    friends, gacha, grace_battles, normal_battles, player, puzzle_rules, server_clock, special_hunts, stage_rewards,
     story_progress, tutorial_catalog, weekday_battles,
 )
 from game import tutorial as tutorial_rules
@@ -148,7 +148,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                     return _confirm_tutorial(tx, user, replay, payload)
         paid = tx.snapshot(user, "normal.battle")
         road = area in grace_battles.AREAS
-        if (road or area in cat_battles.AREAS) and action != "battle_clr" and not payload["cam_mode"]:
+        if (road or area in cat_battles.AREAS or area in special_hunts.AREAS) and action != "battle_clr" and not payload["cam_mode"]:
             raise LookupError("campaign required")
         if area in weekday_battles.AREAS and action != "battle_clr":
             if not payload["cam_mode"] or (
@@ -399,6 +399,13 @@ def handle(db, user, action, payload, catalog):
                     rows = grace_battles.rows(catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
+            if payload["stage_id"] == special_hunts.STAGE:
+                with core.transaction(db, Activities) as tx:
+                    rows = special_hunts.rows(catalog)
+                    if not rows:
+                        raise LookupError("missing special hunts")
+                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] == cat_battles.STAGE:
                 with core.transaction(db, Activities) as tx:
                     rows = cat_battles.rows(catalog)
@@ -454,7 +461,7 @@ def handle(db, user, action, payload, catalog):
     if action == "battle_clr" and (payload.get("b_survival") or payload.get("b_sugoroku")):
         raise LookupError("unsupported battle mode")
     if (area in normal_battles.KEY_AREAS or area in weekday_battles.AREAS
-            or area in grace_battles.AREAS or area in cat_battles.AREAS):
+            or area in grace_battles.AREAS or area in cat_battles.AREAS or area in special_hunts.AREAS):
         return _ordinary_battle(db, user, action, payload, catalog, area)
     if payload.get("cam_mode") is True or action == "battle_clr" and area in story_progress.STORY_IDS:
         rows = story_progress.parts(db)

@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from game import story_progress
-from resources.resource_catalog import ROOT_PATH, MESSAGE_TIMESTAMP_PATH
+from resources.resource_catalog import ROOT_PATH, MESSAGE_TIMESTAMP_PATH, ANDROID_LIST
 from . import account_handler
 from .http_content import send_content
 
@@ -58,6 +58,10 @@ class ResourceHandler(account_handler.AccountHandler):
 
     def send_resource(self, path, body, content_type):
         # MessageTimeStamp is a freshness probe with a client-supplied query.
+        cache = self.server.resource_catalog.cache
+        cookie = self.headers.get("Cookie", "")
+        if cache and path == ANDROID_LIST:
+            body = cache.extend(cookie, body)
         digest = None
         if path != MESSAGE_TIMESTAMP_PATH:
             digest = hashlib.sha256(body).hexdigest()
@@ -66,4 +70,7 @@ class ResourceHandler(account_handler.AccountHandler):
                 self.error_reason = "resource_changed_since_startup"
                 self.respond(503, {"error": "resource changed since startup"})
                 return
-        send_content(self, body, content_type, digest=digest)
+        headers = [("Vary", "Cookie")] if cache and path == ANDROID_LIST else ()
+        send_content(self, body, content_type, digest=digest, headers=headers)
+        if cache:
+            cache.record(cookie, path)

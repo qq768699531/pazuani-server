@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from database import core
 from database.activities import Activities
 import database.campaigns
+from game import special_hunts
 from game import (
     battle_drops, battles, cat_battles, character_inventory, counters, gacha, gifts, grace_battles, player,
     puzzle_rules, server_clock, stage_rewards, story_progress, tutorial_catalog, weekday_battles,
@@ -146,6 +147,7 @@ def campaign(tx, user, catalog):
         cats, = listing(tx, user, rows)
         cats.update(cam_end_date=rows[cat_battles.AREAS[0]]["ends"])
         stages.append(cats)
+    stages.extend(listing(tx, user, special_hunts.rows(catalog)))
     today, end = weekday_battles.today()
     try:
         rows = weekday_rows(tx, today, catalog)
@@ -307,6 +309,7 @@ def validate_schedule(db, raw, catalog):
                 or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
                 or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
                 or area in grace_battles.AREAS or area in cat_battles.AREAS
+                or area in special_hunts.AREAS or stage == special_hunts.STAGE
                 or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
                 or names.setdefault(stage, identity) != identity
                 or not isinstance(row["requires"], list)
@@ -366,6 +369,9 @@ def battle_area(db, tx, user, catalog, area, *, roll_hunt, rates=None):
         row = grace_battles.flower_battle(tx, user, catalog)
     elif area in grace_battles.REGULAR:
         row = grace_battles.rows(catalog)[area]
+    elif area in special_hunts.AREAS:
+        row = (special_hunts.encounter(tx, user, area, catalog, rates) if roll_hunt
+               else special_hunts.row(area, catalog))
     elif area in cat_battles.AREAS:
         row = cat_battles.rows(catalog)[area]
     elif area in weekday_battles.AREAS:
@@ -470,6 +476,8 @@ def sequence(row, catalog, key):
         for position, enemy in enumerate(_formation(leader)):
             char = enemy["chara_id"]
             param = _enemy_param(enemy, catalog)
+            if row["area_id"] in special_hunts.AREAS:
+                special_hunts.balance(param, char, number)
             # GameCockpit (0x7B35EC、0x7B3618) 逐敌读取両和经验、应用技能并截断。
             # 普通关和活动关共用结算，基础奖励集中到末波主将，避免逐个取整产生差额。
             final_leader = number == len(row["enemies"]) and position == 0

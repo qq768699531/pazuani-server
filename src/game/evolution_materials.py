@@ -11,3 +11,8 @@ BY_NAME = {
     for group, attribute in enumerate(("炎", "嵐", "氷", "魔", "聖"))
     for index, (suffix, icon) in enumerate(_KINDS, 1)
 }
+# FC2 收录嵐の神酒＋。同系名称、图标与 ID 按项目拟定，不改变既有进化配方。
+PLUS_MATERIALS = {
+    attribute + "の神酒＋": (1008 + group * 10, 66 + group, group + 1, 1, 0, "")
+    for group, attribute in enumerate(("炎", "嵐", "氷", "魔", "聖"))
+}

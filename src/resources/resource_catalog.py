@@ -6,11 +6,13 @@ import pathlib
 import re
 
 from resources import avatars
+from resources.bundle_cache import BundleCache
 from resources.resource_versions import ResourceVersions
 from resources.quest_map_assets import MAP_IDS
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
+ANDROID_LIST = f"{ROOT_PATH}/AssetList_android.txt"
 MESSAGE_TIMESTAMP_NAME = "Message/MessageTimeStamp.txt"
 MESSAGE_TIMESTAMP_PATH = f"{ROOT_PATH}/Android/{MESSAGE_TIMESTAMP_NAME}"
 NAME = re.compile(r"[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\Z", re.ASCII)
@@ -68,6 +70,7 @@ def _record_disabled_resource(self, name, disabled):
 
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None, *, version_path=None):
+        self.cache = None
         self.preload_digests = {}
         self.preload_quest_maps = False
         self.configured = source_root is not None and lists is not None
@@ -160,6 +163,25 @@ class ResourceCatalog:
             # v63000 MessageManager splits on LF and defaults missing timestamps
             # to zero. Index 0 is reserved for SYSTEM, indices 1..4 are parsed.
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
+        if version_path and tutorial in lists and ANDROID_LIST in self.manifests:
+            base = self.manifests[ANDROID_LIST]
+            names = {row.split(b",")[1].decode() for row in base.splitlines()}
+            rows = {}
+            revisions = []
+            for url, file in sorted(self.files.items()):
+                name = url.removeprefix(ROOT_PATH + "/Android/").removesuffix(".assetbundle")
+                if name in names or not (MODEL_BUNDLE.fullmatch(name) or name in QUEST_BUNDLES):
+                    continue
+                category = 134217728 if name in QUEST_BUNDLES else 32768 if name.startswith(AVATARS) else 0
+                version, size, self.preload_digests[url] = versions.register(name, file)
+                line = f"{category},{name},1,{version},{size}\n".encode("ascii")
+                # Already cached files no longer generate GETs after a server restart.
+                if version:
+                    revisions.append(line)
+                else:
+                    rows[url] = line
+            self.manifests[ANDROID_LIST] = base + b"".join(revisions)
+            self.cache = BundleCache(rows)
         versions.publish()
 
     def _available(self, url):

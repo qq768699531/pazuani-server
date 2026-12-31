@@ -10,6 +10,7 @@ from game.domain.numeric_rules import is_client_int
 
 BIG_BOSS_TICKET = 10
 BIG_BOSS_TICKET_ICON = 54
+ANITAMA_ICON = 183
 
 
 DARUMA_N, DARUMA_R, DARUMA_SR = 1, 2, 3
@@ -55,7 +56,7 @@ def rate(row, wave, *, material=False):
     # One preview field per kind and wave. Show the chance of at least one hit.
     misses = total = 1
     for drop in row.get("drops", []):
-        if drop["wave"] == wave and key in drop:
+        if drop["wave"] == wave and (key in drop or material and "currency" in drop):
             misses *= 100 - drop["chance"]
             total *= 100
     return (total - misses) / total
@@ -92,6 +93,7 @@ def apply_rates(row, rates):
     drops = []
     for drop in row.get("drops", []):
         kind = "daruma" if "char_id" in drop else "material"
+        kind = drop.get("currency", kind)
         chance = min(100, drop["chance"] * rates.get(kind, 10000) // 10000)
         drops.append(dict(drop, chance=chance))
     return dict(row, drops=drops)
@@ -103,7 +105,12 @@ def prepare(tx, user, row, sequence, catalog, *, rates=None):
     drops = row.get("drops", [])
     materials = _materials(tx) if any("material_id" in d for d in drops) else {}
     for drop in drops:
-        if "char_id" in drop:
+        if drop.get("currency") == "ticket":
+            item = dict(type=BIG_BOSS_TICKET_ICON, slot=drop["slot"])
+        elif drop.get("currency") == "orb":
+            # GameCockpit 0x7B3E50 accumulates DropInfo.val2.
+            item = dict(type=ANITAMA_ICON, slot=drop["slot"], val1=0, val2=1 + (rates or {}).get("orb_count", 0))
+        elif "char_id" in drop:
             char = drop["char_id"]
             item = dict(type=_daruma(catalog, char), slot=drop["slot"], val1=char, val2=1)
         else:
@@ -148,7 +155,7 @@ def debit(tx, user, area):
 
 def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
     drops = [d for wave in sequence["battle_sequence"] for d in wave["drop_array"]]
-    needs_items = bonus_material is not None or any(d["type"] not in (*DARUMA, BIG_BOSS_TICKET_ICON) for d in drops)
+    needs_items = bonus_material is not None or any(d["type"] not in (*DARUMA, BIG_BOSS_TICKET_ICON, ANITAMA_ICON) for d in drops)
     materials = _materials(tx) if needs_items else {}
     rewards = []
     items = {}
@@ -159,6 +166,11 @@ def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
             if not props or props[0] != BIG_BOSS_TICKET or props[-1] != BIG_BOSS_TICKET_ICON:
                 raise LookupError("missing raid ticket definition")
             rewards.append(dict(kind="item", id=BIG_BOSS_TICKET, amount=1))
+            continue
+        if drop["type"] == ANITAMA_ICON:
+            if not is_client_int(drop.get("val2"), 1):
+                raise LookupError("invalid orb amount")
+            rewards.append(dict(kind="anitama", id=0, amount=drop["val2"]))
             continue
         key = drop["val1"]
         if drop["type"] in DARUMA:
@@ -198,6 +210,8 @@ def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=N
             gifts.grant_item(tx, user, key, reward["amount"], definitions[key])
         else:
             gifts.grant(tx, user, reward, batch, definitions, materials, server_clock.unix_seconds())
+            if reward["kind"] == "anitama":
+                continue
             category, icon, price, _, name, description = materials[key]
             items.append(dict(ctgry_id=category, icon_id=icon, price=price, evolveitem_name=name,
                               evolveitem_message=description, got_flag=True))
