@@ -24,6 +24,25 @@ SHINY = {0: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 4, 7: 2}
 BOUNDS = {0: (1, 2), 2: (2, 5), 3: (3, 12), 4: (5, 16), 5: (9, 20), 6: (12, 30), 7: (21, 33)}
 
 
+# character_sources.json 图鉴 2387 实测魔女娲 43，其他四属性按同形态拟定。
+# FC2 1419、1422 和图鉴 2794、2797 分别给出青龍 19→29、玄武 21→31。
+# 朱雀、白虎沿用 +10，麒麟以四只六星神兽的中位数 20 为起点。仅用于缺值。
+FAMILY_COST = {
+    200015: 43, 200016: 43, 200017: 43, 200018: 43,
+    1665: 30, 1669: 30, 1670: 20, 1671: 30,
+}
+
+
+def _family_estimate(model, star, name):
+    if model not in FAMILY_COST:
+        return None
+    row = reference.records()[model]
+    if (reference.reviewed(row) and (star is None or int(row["Rarity"]) == star)
+            and (name is None or name == row["Japanese"])):
+        return FAMILY_COST[model]
+    return None
+
+
 @cache
 def _series_costs():
     groups = defaultdict(dict)
@@ -72,8 +91,13 @@ def team_costs(cards, routes, names=None):
         low, high = BOUNDS[cards[model][0]]
         costs[model] = max(low, min(high, int(value + 0.5)))
 
+    for model, (star, cost) in cards.items():
+        if cost == 100:
+            estimate = _family_estimate(model, star, names[model] if names else None)
+            if estimate is not None:
+                costs[model] = estimate
     for model, values in anchors.items():
-        if model not in known:
+        if model not in costs:
             fill(model, median(values))
     for shiny, base in pairs.items():
         if base not in costs and shiny in known:
@@ -119,6 +143,11 @@ def initialize(data):
     for row in table["rows"]:
         key = row[0]
         if key not in stars:
+            # 种子里的占位名尚无星级，按已核过的模型资料补 COST，不改身份字段。
+            if row[team] == 100 and not is_artwork_only(key, {"model_id": models[key]}):
+                estimate = _family_estimate(models[key], None, None)
+                if estimate is not None:
+                    row[team] = estimate
             continue
         if key in playable:
             row[team] = costs[models[key]]
