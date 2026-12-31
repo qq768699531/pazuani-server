@@ -1602,8 +1602,8 @@ class SimulationTests(SignedRequestCase):
         self.post("request_sugoroku", "2")
         offer = dict(sugoroku_id=1, friend_id=2, em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
         self.post("request_sugoroku_user_add_present", **offer, expected=2501)
-        self._roll_board(5)
-        self.post("request_sugoroku_user_update", sugoroku_id=1, pos_id=6, mass_id=10, add_lap_num=0,
+        self._roll_board([4, 4])
+        self.post("request_sugoroku_user_update", sugoroku_id=1, pos_id=121, mass_id=10, add_lap_num=0,
                   move_cnt=0, friendStepItemIdList="[]")
         self.post("request_sugoroku_user_add_present", **dict(offer, em_num=50000), expected=2501)
         self.post("request_sugoroku_user_add_present", **offer)
@@ -1628,28 +1628,28 @@ class SimulationTests(SignedRequestCase):
         self.post("request_sugoroku_event_start", em_sugoroku_id=board["sugoroku_id"], area_id=area,
                   help_user_id=-1, cam_mode=True)
         self.post("request_use_bp_sugoroku")
-        with mock.patch("game.event_boards.secrets.randbelow", return_value=face - 1):
+        faces = [face] if isinstance(face, int) else face
+        with mock.patch("game.event_boards.throw", return_value=faces):
             self.post("request_battle_clr", btlclr_json=json.dumps(dict(area_id=area)), b_survival=0,
                       b_sugoroku=1, sugoroku_id=1, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
-        self.assertEqual(self.post("request_sugoroku")["dice_no_table"], [face])
+        self.assertEqual(self.post("request_sugoroku")["dice_no_table"], faces)
         return board
 
     def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         board = self.post("request_sugoroku")
         cells = board["map_param"]
-        size = board["yoko_mass_max"] * board["tate_mass_max"]
-        self.assertEqual([cell["pos_id"] for cell in cells], list(range(1, size + 1)))
-        self.assertEqual([cell["index"] for cell in cells], list(range(size)))
+        self.assertEqual([cell["index"] for cell in cells], list(range(49)))
         self.assertEqual(board["start_pos_id"], cells[0]["pos_id"])
         self.assertEqual(cells[0]["effect_id"], 1)
-        self.assertEqual((cells[5]["item_name"], cells[5]["item_num"]), ("20両", 20))
+        self.assertEqual((cells[8]["item_name"], cells[8]["item_num"]), ("20両", 20))
         self.assertEqual(board["sugoroku_player"]["pos_id"], board["start_pos_id"])
-        for position, face in ((6, 5), (size, 2), (1, 1)):
-            self._roll_board(face)
-            move = dict(sugoroku_id=1, mass_id=cells[position-1]["mass_id"], add_lap_num=int(position == 1),
+        for index, faces in ((16, [6, 5, 5]), (32, [6, 5, 5]), (0, [6, 6, 5])):
+            self._roll_board(faces)
+            position = cells[index]["pos_id"]
+            move = dict(sugoroku_id=1, mass_id=cells[index]["mass_id"], add_lap_num=int(index == 0),
                         move_cnt=0, friendStepItemIdList="[]")
-            for invalid in (0, size + 1):
+            for invalid in (0, 4, 183):
                 self.post("request_sugoroku_user_update", **move, pos_id=invalid, expected=2501)
             self.post("request_sugoroku_user_update", **move, pos_id=position)
             player = self.post("request_sugoroku")["sugoroku_player"]
@@ -1659,7 +1659,7 @@ class SimulationTests(SignedRequestCase):
     def test_coin_square_only_credits_once(self):
         self._roll_board(2)
         before = wallet.balance(self.db, "1")["money"]
-        move = dict(sugoroku_id=1, pos_id=3, mass_id=4, add_lap_num=0, move_cnt=0, friendStepItemIdList="[]")
+        move = dict(sugoroku_id=1, pos_id=68, mass_id=6, add_lap_num=0, move_cnt=0, friendStepItemIdList="[]")
         receipt = self.post("request_sugoroku_user_update", **move)
         self.assertEqual(self.post("request_sugoroku_user_update", **move), receipt)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
@@ -1669,12 +1669,13 @@ class SimulationTests(SignedRequestCase):
         self.post("request_quest_user_move", quest_id=1, map_id=1, expected=2502)
         self.post("request_quest_open_door", pos_id_x=2, pos_id_y=0, obj_type=7, expected=2502)
         self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=0, expected=2502)
-        for pos, face in ((6, 5), (2, 4)):
+        for pos, face in ((17, [6, 5, 5]), (33, [6, 5, 5]), (1, [6, 6, 5])):
             board = self._roll_board(face)
             old = wallet.balance(self.db, "1")["money"]
             self.post("request_sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
-            move = dict(sugoroku_id=1, pos_id=pos, mass_id=board["map_param"][pos-1]["mass_id"],
-                        add_lap_num=int(pos == 2), move_cnt=0, friendStepItemIdList="[]")
+            move = dict(sugoroku_id=1, pos_id=board["map_param"][pos-1]["pos_id"],
+                        mass_id=board["map_param"][pos-1]["mass_id"],
+                        add_lap_num=int(pos == 1), move_cnt=0, friendStepItemIdList="[]")
             receipt = self.post("request_sugoroku_user_update", **move)
             self.assertEqual(self.post("request_sugoroku_user_update", **move), receipt)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)

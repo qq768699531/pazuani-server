@@ -148,6 +148,8 @@ def _start(db, tx, user, action, data, catalog):
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
                support=support, skill_rates=friends.battle_rates(tx, user, catalog, support))
+    if mode == "sugoroku":
+        run["dice_bonuses"] = event_boards.dice_bonuses(tx, user, catalog, support)
     if not run["paid"]:
         run["lineup"] = battles.lineup(tx, user)
     tx.store(user, "board.battle", run)
@@ -200,7 +202,7 @@ def clear(tx, user, payload, catalog):
     if mode in event_views.AWAKE:
         units, materials = battle_drops.grant(tx, user, run["response"]["battleSeq"], catalog)
     elif mode == "sugoroku":
-        event_boards.roll(tx, user)
+        event_boards.roll(tx, user, run["dice_bonuses"])
     else:
         quest_maps.win(tx, user, run)
         if run["encounter"]["material"]:

@@ -61,7 +61,7 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         self.act("quest_user_add_present", quest_id=1, send_user_id=7, obj_uid=6, **gift)
         self.quest_step(37, 101, 1)
         self.assertEqual(self.counters(), (1, 0))
-        self.land(self.roll(5), 6)
+        self.land(self.roll([4, 4]), 9)
         self.act("sugoroku_user_add_present", sugoroku_id=1, friend_id=8, **gift)
         self.assertEqual(self.counters(), (1, 1))
         self.assertEqual(self.counters("7"), (1, 0))

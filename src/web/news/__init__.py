@@ -70,18 +70,20 @@ dd {{ overflow-wrap:anywhere }}
 def _sugoroku_help() -> Response:
     from game import event_boards as board
 
-    effects = {board.BP_ONE: "闘志を1回復", board.BP_FULL: "闘志を全回復",
-               board.AGAIN: "無料でもう一度振る", board.PRESENT: f"フレンドに{board.GIFT}両を贈る"}
+    effects = {board.BP_ONE: "闘志を1回復", board.BP_FULL: "闘志を全回復"}
+    effects.update({i: "無料でもう一度振る" for i in board.AGAIN})
+    effects.update({i: "3マス進む" for i in board.FORWARD})
+    effects.update({i: f"フレンドに{board.GIFT}両を贈る" for i in board.PRESENT})
     effects.update({pos: f"{amount}両を獲得" for pos, amount in board.COINS.items()})
     cells = "".join(f"<div><dt>{pos}マス目</dt><dd>{effect}</dd></div>" for pos, effect in sorted(effects.items()))
     return event_page("すごろくの遊び方", f"""
 <section><h2>自分のコマをタップ</h2>
 <p>武将の顔をタップし、助っ人を選んで出陣します。合戦には闘志を使います。</p></section>
 <section><h2>勝利してサイコロを振ろう</h2>
-<p>出た目（1～{board.DIE_SIDES}）の数だけ進みます。スタートを含む{board.SIZE}マスで1周です。</p></section>
-<dl><div><dt>スタート</dt><dd>通過すると周回報酬が届く</dd></div>{cells}</dl>
+<p>最大9個のサイコロ（1～{board.DIE_SIDES}）を振り、合計の数だけ進みます。疾風の羽織で追加のサイコロが出ます。スタートを含む{board.SIZE}マスで1周です。</p></section>
+<dl><div><dt>スタート</dt><dd>通過すると周回報酬が届く</dd></div><div><dt>壺</dt><dd>20両・40両・60両のいずれかを獲得</dd></div>{cells}</dl>
 <section><h2>フレンドと同じマスに止まると</h2>
-<p>マスの効果に加えて、{board.FRIEND_STEP["num"]}両を獲得できます。</p></section>""")
+<p>マスの効果に加えて、{board.FRIEND_STEP["name"]}を獲得できます。</p></section>""")
 
 
 def sugoroku_rewards(db) -> Response:
@@ -91,8 +93,8 @@ def sugoroku_rewards(db) -> Response:
             for lap, name in board.lap_keys(db)]
     return event_page("すごろくの周回報酬", f"""
 <section><h2>スタートを通過するたびに</h2>
-<p>周回報酬がメールで届きます。下の表にある周は鍵を、それ以外の周は{board.LAP_MONEY}両を獲得できます。</p></section>
-<dl>{"".join(rows)}</dl>
+<p>周回報酬がメールで届きます。下の表にない周は{board.LAP_MONEY}両を獲得できます。</p></section>
+<dl>{"".join(rows)}<div><dt>68周目</dt><dd>幻玉×900</dd></div></dl>
 <section><h2>受け取り方</h2><p>本陣に戻り、メールを開いて報酬を受け取ってください。</p></section>""")
 
 

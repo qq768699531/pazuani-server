@@ -27,7 +27,7 @@ class SugorokuPages(unittest.TestCase):
 
     def test_help_identifies_the_player_piece_and_free_roll(self):
         body = self.page("help")
-        for text in ("自分のコマ", "闘志", "8マス", "1～6", "もう一度", "20両", "60両"):
+        for text in ("自分のコマ", "闘志", "49マス", "あに玉50個", "3マス進む", "1～6", "もう一度", "20両", "60両"):
             self.assertIn(text, body)
 
     def test_rewards_show_live_key_names_without_rendering_their_markup(self):
@@ -37,6 +37,7 @@ class SugorokuPages(unittest.TestCase):
             for lap, color in ((2, "銅"), (5, "銀"), (20, "銀"), (40, "金"), (55, "金")):
                 self.assertIn(f"<dt>{lap}周目</dt><dd>{color}ダルマの鍵×1</dd>", page)
             self.assertIn("100両", page)
+            self.assertIn("幻玉×900", page)
             self.assertIn("メール", page)
             row = next(r for r in admin_items.catalog(db)["items"] if r["item_id"] == 25)
             admin_items.save(db, 25, dict(row["values"], name="<i>鍵&</i>"), row["revision"])

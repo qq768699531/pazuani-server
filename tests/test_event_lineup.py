@@ -42,24 +42,24 @@ class EventLineupTests(BoardEventCase):
         together(lambda user: self.act("use_bp_sugoroku", user))
         for user, key in zip(players, keys):
             self.assertTrue(self.act("battle_return_check", user, return_key=key)["battle"])
-        with patch("game.event_boards.secrets.randbelow", return_value=4):
+        with patch("game.event_boards.throw", return_value=[4, 4]):
             results = together(lambda user: self.clear(62003, user=user))
         for user, key, result in zip(players, keys, results):
             self.assertFalse(self.act("battle_return_check", user, return_key=key)["battle"])
-            die, = self.act("sugoroku", user)["dice_no_table"]
+            dice = self.act("sugoroku", user)["dice_no_table"]
             self.assertEqual(self.clear(62003, user=user), result)
-            self.assertEqual(die, 5)
-            self.assertEqual(self.act("sugoroku", user)["dice_no_table"], [die])
+            self.assertEqual(dice, [4, 4])
+            self.assertEqual(self.act("sugoroku", user)["dice_no_table"], dice)
 
         def land(user):
-            cell = boards[user]["map_param"][5]
+            cell = boards[user]["map_param"][8]
             return self.act("sugoroku_user_update", user, sugoroku_id=1, pos_id=cell["pos_id"],
                             mass_id=cell["mass_id"], move_cnt=0, add_lap_num=0, friendStepItemIdList="[]")
 
         receipts = together(land)
         if borrow:
             def send(user, expected=0):
-                cell = boards[user]["map_param"][5]
+                cell = boards[user]["map_param"][8]
                 return self.act("sugoroku_user_add_present", user, sugoroku_id=1, friend_id=8 if user == "7" else 7,
                                 em_item_type=cell["effect_param1"], em_id=cell["effect_param2"],
                                 em_num=cell["effect_param3"], em_level=cell["effect_param4"],
@@ -71,7 +71,7 @@ class EventLineupTests(BoardEventCase):
                 send(user, expected=2501)
                 self.assertEqual(self.act("sugoroku", user)["sugoroku_present_num"], 1)
         for user in players:
-            self.assertEqual(self.act("sugoroku", user)["sugoroku_player"]["pos_id"], 6)
+            self.assertEqual(self.act("sugoroku", user)["sugoroku_player"]["pos_id"], 121)
 
     def test_sugoroku_reentry_uses_the_current_team_before_but_not_after_bp_debit(self):
         unit = character_definitions.stock_character(self.catalog, 5, db=self.db)

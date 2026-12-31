@@ -40,11 +40,10 @@ class SilverBattleTests(test_board_events.BoardEventCase):
     def test_fifth_lap_mail_opens_hunt_and_paid_run_survives_timeout(self):
         now = server_clock.unix_seconds()
         with patch("game.server_clock.unix_seconds") as clock:
-            for turn in range(1, 8):
-                clock.return_value = now + turn * 3600
-                board = self.roll(6)
-                old = board["sugoroku_player"]["pos_id"]
-                result = self.land(board, (old + 5) % 8 + 1, int(old + 6 > 8))
+            for turn in range(15):
+                clock.return_value = now + (turn + 1) * 3600
+                faces, target = (([6, 5, 5], 17), ([6, 5, 5], 33), ([6, 6, 5], 1))[turn % 3]
+                result = self.land(self.roll(faces), target, int(target == 1))
             self.assertIn("銀ダルマの鍵", result["goal_reward_name"])
             silver = self.stage()
             self.assertEqual((silver["stage_name"], silver["used_key_type"], silver["used_key_num"],

@@ -1,34 +1,43 @@
 """Signed v63000 board rolls and friend presents."""
-# 第 71 回玩家记录确认同格奖励和免费重掷，金额与重试规则由项目设定。
+# 第 71 回玩家记录确认同格奖励和免费重掷，录像见 docs/SUGOROKU_VIDEO.md。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
 import secrets
 from datetime import datetime, timezone
 
 from database import core, gift_store
-from game import battles, character_inventory, counters, friends, numeric_rules, server_clock, wallet
-from game.automatic_rewards import deliver_mail
+from game import character_inventory, counters, friends, numeric_rules, server_clock, wallet
+from game.automatic_rewards import credit, deliver_mail
 
-COINS = {3: 20, 5: 40, 7: 60}
+# docs/SUGOROKU_VIDEO.md。drawInit 用 pos_id 查网格，GetNextPosId 按 index 行走。
+WIDTH, HEIGHT = 14, 13
+ROUTE = (26, 40, 68, 82, 81, 80, 79, 93, 121, 135, 149, 163, 177, 178, 180, 182,
+         168, 154, 153, 152, 151, 147, 146, 144, 142, 128, 114, 100, 101, 102, 104,
+         76, 62, 61, 60, 59, 58, 57, 29, 15, 1, 2, 3, 17, 18, 20, 22, 24, 25)
+SIZE = len(ROUTE)
+# 存储和结算使用从 1 起的路线序号。未显示的奖励按项目拟定。
+AGAIN = {2, 23}
+PRESENT = {9, 10, 11, 12, 13, 17, 26, 27, 28, 34, 36, 38, 49}
+FORWARD = {14, 45}
+BP_ONE, BP_FULL = 5, 8
+COINS = {39: 10_000_000, 40: 1_000_000, 41: 5_000_000}
 GIFT = 20
-SIZE = 8
 DIE_SIDES = 6
-AGAIN = 4
-PRESENT = 6
-BP_ONE, BP_FULL = 2, 8
 DICE = "sugoroku.die"
+FACES = "sugoroku.faces"
+BONUSES = "sugoroku.bonuses"
 LANDING = "sugoroku.landing"
 FRIEND_CELLS = "sugoroku.friend_cells"
-FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
+FRIEND_STEP = dict(uid=1, num=50, name="あに玉50個", isAnitama=True, isMoney=False)
 # 71st Sugoroku player log, October 2024.
 KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
 LAP_MONEY = 100
 
 
-def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
+def mail_prize(tx, user, uid, title, body, amount, *, item_id=None, item_num=1):
     # v63000 mypage_msg 892–893 and 960–961 distinguish mail prizes from instant pickups.
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    deliver_mail(tx, user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
+    deliver_mail(tx, user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=item_num if item_id is not None else 0)
 
 
 def lap_keys(db):
@@ -45,11 +54,13 @@ def _key_name(items, key):
 
 
 def _lap_prize(tx, lap):
+    if lap == 68:
+        return "幻玉×900", 0, 18, 900
     key = KEY_LAPS.get(lap)
     if key is None:
-        return f"{LAP_MONEY}両", LAP_MONEY, None
+        return f"{LAP_MONEY}両", LAP_MONEY, None, 0
     name = _key_name(gift_store.items(tx), key)
-    return f"{name}×1", 0, key
+    return f"{name}×1", 0, key, 1
 
 
 def number(data, key, default=None):
@@ -156,29 +167,94 @@ def social(transaction, user, mode, catalog, prefix):
             for field in ("pos_id_x", "pos_id_y", "search_point"):
                 other[field] = tx.value(friend, prefix + field)
         else:
-            other.update(pos_id=tx.value(friend, "sugoroku.pos", 1), lap_num=tx.value(friend, "sugoroku.laps"))
+            other.update(pos_id=ROUTE[tx.value(friend, "sugoroku.pos", 1)-1], lap_num=tx.value(friend, "sugoroku.laps"))
         others.append(other)
     return {**_box(transaction, user, mode), mode+"_friend": others, "friend_step_param": []}
 
 
-def roll(tx, user):
-    # GetPlayerMoveNum sums the complete array, so a single die is a single value.
+def _cloak(unit):
+    # 第 71 回玩家记录。按实际武将而非换装头像判定，普通与觉醒能力只计最高一级。
+    levels = {f"疾風の羽織LV{i}": i for i in range(1, 6)}
+    rank = max((levels.get(skill["em_cnatname"], 0) for skill in unit["skill"]), default=0)
+    model = unit["param"]["model_id"]
+    if model in (9171, 9491) and unit["awake_param"]["lv"] >= 99:
+        return 5
+    if model == 9013:
+        return max(4, rank)
+    if model == 9314:
+        return max(2, rank)
+    return rank
+
+
+def dice_bonuses(tx, user, catalog, support):
+    party = friends.party_from_equipment(character_inventory.equip_data_in_transaction(tx, user, catalog))
+    if support and support.get("account"):
+        party.append(friends.helper_leader(tx, support["account"], catalog))
+    return [rank for member in party if (rank := _cloak(member))]
+
+
+def throw(bonuses):
+    # 录像只确认 9 颗和 7 颗。普通骰数量的累积概率为拟定值，给技能骰预留位置。
+    chance = secrets.randbelow(100)
+    count = 1 + sum(chance >= cutoff for cutoff in (65, 85, 93, 95, 96, 97, 98, 99))
+    faces = [secrets.randbelow(DIE_SIDES) + 1 for _ in range(min(count, 9 - len(bonuses)))]
+    for rank in bonuses:
+        if rank == 1 and secrets.randbelow(2) == 0:
+            continue
+        low, high = {1: (1, 1), 2: (1, 1), 3: (1, 2), 4: (2, 2), 5: (2, 3)}[rank]
+        faces.append(low + secrets.randbelow(high - low + 1))
+    return faces
+
+
+def roll(tx, user, bonuses):
+    faces = throw(bonuses)
+    # 免费重掷请求不携带落点，无法区分连续重掷与网络重发。避免同段移动再停重掷格。
+    if tx.value(user, "sugoroku.again") and tx.value(user, "sugoroku.pos") + sum(faces) in AGAIN:
+        faces[0] = faces[0] % DIE_SIDES + 1
     tx.store(user, LANDING, None)
-    counters.put(tx, user, DICE, secrets.randbelow(DIE_SIDES)+1)
+    tx.store(user, BONUSES, bonuses)
+    tx.store(user, FACES, faces)
+    counters.put(tx, user, DICE, sum(faces))
+    return faces
 
 
 def _cell(pos):
-    effect = {1: 1, AGAIN: 7, PRESENT: 10, BP_ONE: 8, BP_FULL: 9}.get(pos, 4 if pos in COINS else 0)
-    money = GIFT if pos == PRESENT else COINS.get(pos, 0)
-    return dict(index=pos-1, pos_id=pos, mass_id=effect, effect_id=effect,
-                effect_param1=1 if pos == BP_ONE else COINS.get(pos, 0), effect_param2=0,
-                effect_param3=money if pos == PRESENT else 0, effect_param4=0, effect_param5=0,
+    money = COINS.get(pos, 20 * (1 + pos % 3))
+    if pos in PRESENT:
+        effect, money = 10, GIFT
+    elif pos in AGAIN:
+        effect, money = 7, 0
+    elif pos in FORWARD:
+        effect, money = 2, 0
+    elif pos in (1, BP_ONE, BP_FULL):
+        effect, money = {1: 1, BP_ONE: 8, BP_FULL: 9}[pos], 0
+    else:
+        effect = 4 if pos in COINS else 6
+    return dict(index=pos-1, pos_id=ROUTE[pos-1], mass_id=effect, effect_id=effect,
+                effect_param1={2: 3, 4: money, 8: 1}.get(effect, 0), effect_param2=0,
+                effect_param3=money if effect in (6, 10) else 0, effect_param4=0, effect_param5=0,
                 item_num=money, icon_id=4 if money else 0,
-                item_name=f"{money}両" if pos == PRESENT else "両" if money else "", item_txt="")
+                item_name=f"{money}両" if money else "", item_txt="")
+
+
+def _destination(pos, step):
+    end = pos + step
+    while (end - 1) % SIZE + 1 in FORWARD:
+        end += 3
+    return (end - 1) % SIZE + 1, end > SIZE
+
+
+def _pickup(tx, user, lap, pos, *, money=0, anitama=0):
+    # 千万两格可能超出客户端钱包上限，沿用活动奖励转邮件的处理。
+    for kind, amount in (("money", money), ("anitama", anitama)):
+        if amount:
+            credit(tx, user, kind, amount, uid=f"sugoroku-1-{lap}-{pos}-{kind}",
+                   title="すごろくマス報酬", timestamp=datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc))
 
 
 def _restore_bp(tx, user, pos):
     # Settle elapsed time first and leave any over-cap balance intact.
+    from game import battles
     battles.spend(tx, user)
     stamina, anchor, bp, bp_anchor, *policy = tx.read(user)
     maximum = policy[2]
@@ -198,7 +274,7 @@ def _friend_step(tx, user, data, pos, left):
     if not ids:
         return 0
     cells = tx.snapshot(user, FRIEND_CELLS) or []
-    current = not left and pos in cells
+    current = not left and ROUTE[pos-1] in cells
     # The UID list is cleared after user_update, not after a free throw.
     previous = tx.value(user, "sugoroku.again_friend")
     if len(ids) > previous + int(current) or any(uid != FRIEND_STEP["uid"] for uid in ids):
@@ -221,52 +297,57 @@ def handle(tx, user, action, data, catalog, area):
         # MassKind 7 goes straight to CreateDiceThrowTask(true) (0x641FC8),
         # bypassing user_update. Validate and commit that landing here.
         if not tx.value(user, "sugoroku.again"):
-            if not step or pos + step != AGAIN:
+            target, crossed = _destination(pos, step)
+            if not step or crossed or target not in AGAIN:
                 raise LookupError("no free roll")
-            on_friend = AGAIN in (tx.snapshot(user, FRIEND_CELLS) or [])
+            on_friend = ROUTE[target-1] in (tx.snapshot(user, FRIEND_CELLS) or [])
             if on_friend:
-                wallet.change(tx, user, money=FRIEND_STEP["num"])
+                _pickup(tx, user, laps, target, anitama=FRIEND_STEP["num"])
             counters.put(tx, user, "sugoroku.again_friend", int(on_friend))
-            counters.put(tx, user, "sugoroku.pos", AGAIN)
+            counters.put(tx, user, "sugoroku.pos", target)
             counters.put(tx, user, "sugoroku.left", 0)
             counters.put(tx, user, "sugoroku.again", 1)
-            roll(tx, user)
-        return {"dice_no_table": [tx.value(user, DICE)]}
+            roll(tx, user, tx.snapshot(user, BONUSES))
+        return {"dice_no_table": tx.snapshot(user, FACES)}
     if action == "sugoroku_user_update":
         # NetworkManager.retryNetRequest can resend this exact landing after
         # the die has been spent, including a partial move across the start.
         fields = ("sugoroku_id", "pos_id", "mass_id", "move_cnt", "add_lap_num")
         request = {key: number(data, key) for key in fields}
-        new = request["pos_id"]
+        new = ROUTE.index(request["pos_id"]) + 1
         request["friendStepItemIdList"] = data.get("friendStepItemIdList")
         previous = tx.snapshot(user, LANDING)
         if previous and previous["request"] == request:
             return previous["response"]
-        goal = pos + step > SIZE
-        destination = (pos + step - 1) % SIZE + 1
-        # Some clients report the start square separately before using remaining steps.
-        left = destination - 1 if goal and new == 1 else 0
-        if (not step or new == AGAIN or new != destination - left or request["move_cnt"] != left
+        destination, goal = _destination(pos, step)
+        # 6.3.0 经过起点先结算圈奖，再走完剩余点数。一次最多九骰，可能跨两圈。
+        left = pos + step - SIZE - 1 if goal else 0
+        if (not step or new in AGAIN or new != (1 if goal else destination) or request["move_cnt"] != left
                 or request["add_lap_num"] != int(goal) or request["mass_id"] != _cell(new)["mass_id"]):
             raise LookupError("invalid landing")
-        coins = COINS.get(new, 0) + _friend_step(tx, user, data, new, left)
+        bonus = _friend_step(tx, user, data, new, left)
+        cell = _cell(new)
+        coins = cell["item_num"] if cell["effect_id"] in (4, 6) else 0
+        tx.store(user, FACES, None)
+        if not left:
+            tx.store(user, BONUSES, None)
         counters.put(tx, user, DICE, 0)
         counters.put(tx, user, "sugoroku.left", left)
         counters.put(tx, user, "sugoroku.pos", new)
         counters.put(tx, user, "sugoroku.again", 0)
         counters.put(tx, user, "sugoroku.again_friend", 0)
-        if new == PRESENT:
+        if new in PRESENT:
             tx.store(user, "sugoroku.gift", dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0))
-        if coins:
-            wallet.change(tx, user, money=coins)
+        if coins or bonus:
+            _pickup(tx, user, laps + int(goal), new, money=coins, anitama=bonus)
         if new in (BP_ONE, BP_FULL):
             _restore_bp(tx, user, new)
         name = ""
         if goal:
             laps = counters.add(tx, user, "sugoroku.laps", 1)
-            name, money, key = _lap_prize(tx, laps)
+            name, money, key, amount = _lap_prize(tx, laps)
             mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬\n{name}",
-                       money, item_id=key)
+                       money, item_id=key, item_num=amount)
         response = dict(lap_num=laps, is_goal_reward=goal, goal_reward_name=name)
         tx.store(user, LANDING, dict(request=request, response=response))
         return response
@@ -274,7 +355,7 @@ def handle(tx, user, action, data, catalog, area):
         raise LookupError("invalid board action")
     counters.put(tx, user, "sugoroku.joined", 1)
     identity = player(tx, user, catalog)
-    identity.update(pos_id=pos, dice_throw_flag=bool(dice), lap_num=laps, move_cnt=tx.value(user, "sugoroku.left"))
+    identity.update(pos_id=ROUTE[pos-1], dice_throw_flag=bool(dice), lap_num=laps, move_cnt=tx.value(user, "sugoroku.left"))
     board = social(tx, user, "sugoroku", catalog, "sugoroku.")
     cells = sorted({friend["pos_id"] for friend in board["sugoroku_friend"]})
     tx.store(user, FRIEND_CELLS, cells or None)
@@ -283,11 +364,11 @@ def handle(tx, user, action, data, catalog, area):
         board["friend_step_param"] = [FRIEND_STEP]
     return dict(board,
                 sugoroku_id=1, end_time=server_clock.week_end(), area_id=[area],
-                dice_no_table=[dice] if dice else [], start_pos_id=1, yoko_mass_max=SIZE, tate_mass_max=1,
-                # UI_sugoroku: use the right overhang minus one UI unit for
-                # rounding across the full row (6.3.0 drawInit, UpdateBG).
-                map_move_rate_x=((1088 - 640) / 2 + 4 - 1) / (94 * (SIZE - 1)),
-                map_move_rate_y=1.0, map_move_end_left=0.0, map_move_end_right=0.0,
+                dice_no_table=tx.snapshot(user, FACES) if dice else [], start_pos_id=ROUTE[0],
+                yoko_mass_max=WIDTH, tate_mass_max=HEIGHT,
+                # 6.3.0 drawInit 每行向左偏移 20，格距 94。背景保留一像素余量。
+                map_move_rate_x=227 / (94 * (WIDTH - 1)),
+                map_move_rate_y=0.1, map_move_end_left=0.0, map_move_end_right=0.0,
                 map_move_end_up=0.0, map_move_end_down=0.0, sugoroku_player=identity,
                 map_param=[_cell(p) for p in range(1, SIZE+1)], is_outside_period=False,
-                is_goal_reward=False, goal_reward_name=_lap_prize(tx, laps+1)[0])
+                is_goal_reward=True, goal_reward_name=_lap_prize(tx, laps+1)[0])

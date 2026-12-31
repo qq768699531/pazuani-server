@@ -19,7 +19,7 @@ class BoardKeys(test_board_events.BoardEventCase):
     def milestone(self, lap):
         with core.transaction(self.db, Activities) as tx:
             tx.put("7", "sugoroku.laps", lap-1)
-            tx.put("7", "sugoroku.pos", 8)
+            tx.put("7", "sugoroku.pos", 49)
         board = self.roll(1)
         result = self.land(board, 1, 1)
         self.assertEqual(self.land(board, 1, 1), result)
@@ -41,12 +41,11 @@ class BoardKeys(test_board_events.BoardEventCase):
         now = server_clock.unix_seconds()
         with patch("game.server_clock.unix_seconds") as clock:
             # Fix die faces and allow natural BP recovery. No direct inventory or lap setup.
-            for turn in range(1, 55):
-                clock.return_value = now + turn*3600
-                board = self.roll(6)
-                old = board["sugoroku_player"]["pos_id"]
-                land = self.land(board, (old+5) % 8+1, int(old+6 > 8))
-                self.assertEqual(land["lap_num"], turn*6//8)
+            for turn in range(120):
+                clock.return_value = now + (turn + 1)*3600
+                faces, target = (([6, 5, 5], 17), ([6, 5, 5], 33), ([6, 6, 5], 1))[turn % 3]
+                land = self.land(self.roll(faces), target, int(target == 1))
+                self.assertEqual(land["lap_num"], (turn + 1)//3)
             self.assertEqual(self.act("mail_num")["notOpenNum"], 40)
             stages = self.act("mypage_stage", cam_mode=True, adv_event_mode=False)["stage_array"]
             stage, = (s for s in stages if s["stage_name"] == "加護の花道")

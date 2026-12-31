@@ -134,7 +134,8 @@ class BoardEvents(BoardEventCase):
                          [(0, 0), (result["get_money"], result["get_exp"])])
 
     def roll(self, face):
-        with patch("game.event_boards.secrets.randbelow", return_value=face-1):
+        faces = [face] if isinstance(face, int) else face
+        with patch("game.event_boards.throw", return_value=faces):
             seq = self.start("sugoroku")
             self.assertEqual(len(seq["m_battle_sequence"]["battle_sequence"]), 2)
             self.assertEqual(len(seq["m_area_param"]["battle_array"]), 2)
@@ -144,11 +145,11 @@ class BoardEvents(BoardEventCase):
             self.assertEqual(self.clear(62003), result)
         board = self.act("sugoroku")
         self.assertTrue(board["sugoroku_player"]["dice_throw_flag"])
-        self.assertEqual(board["dice_no_table"], [face])
+        self.assertEqual(board["dice_no_table"], faces)
         return board
 
     def land(self, board, pos, lap=0, **kwargs):
-        return self.act("sugoroku_user_update", sugoroku_id=1, pos_id=pos,
+        return self.act("sugoroku_user_update", sugoroku_id=1, pos_id=board["map_param"][pos-1]["pos_id"],
                         mass_id=board["map_param"][pos-1]["mass_id"], add_lap_num=lap,
                         move_cnt=0, friendStepItemIdList="[]", **kwargs)
 
@@ -165,6 +166,8 @@ class BoardEvents(BoardEventCase):
         self.land(board, 3, 1, expected=2501)
         self.assertEqual(self.money(), money+20)
         self.assertFalse(self.act("sugoroku")["sugoroku_player"]["dice_throw_flag"])
+        with core.transaction(self.db, Activities) as tx:
+            tx.put("7", "sugoroku.pos", 44)
         board = self.roll(6)
         money = self.money()
         self.land(board, 3, expected=2501)
@@ -177,33 +180,33 @@ class BoardEvents(BoardEventCase):
 
     def test_dice_again_only_once_on_special_cell(self):
         self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
-        self.roll(3)
+        self.roll(1)
         before = self.bp()
         with patch("game.event_boards.secrets.randbelow", return_value=2):
             dice = self.act("sugoroku_dice_throw_again", sugoroku_id=1)
         self.assertEqual(dice["dice_no_table"], [3])
         self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1), dice)
         board = self.act("sugoroku")
-        self.assertEqual(board["sugoroku_player"]["pos_id"], 4)
+        self.assertEqual(board["sugoroku_player"]["pos_id"], 40)
         self.assertTrue(board["sugoroku_player"]["dice_throw_flag"])
         self.assertEqual(board["dice_no_table"], [3])
         self.assertEqual(self.bp(), before)
-        self.land(board, 7)
+        self.land(board, 5)
         self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
 
     def test_bp_recovery_cells_restore_only_after_valid_landing(self):
         before = self.bp()
-        board = self.roll(1)
-        self.assertEqual(board["map_param"][1]["effect_id"], 8)
-        self.assertEqual(board["map_param"][1]["effect_param1"], 1)
+        board = self.roll(4)
+        self.assertEqual(board["map_param"][4]["effect_id"], 8)
+        self.assertEqual(board["map_param"][4]["effect_param1"], 1)
         self.land(board, 8, expected=2501)
         self.assertEqual(self.bp(), before-1)
-        result = self.land(board, 2)
+        result = self.land(board, 5)
         self.assertEqual(self.bp(), before)
-        self.assertEqual(self.land(board, 2), result)
+        self.assertEqual(self.land(board, 5), result)
         self.assertEqual(self.bp(), before)
-        self.land(self.roll(1), 3)
-        board = self.roll(5)
+        self.land(self.roll(1), 6)
+        board = self.roll(2)
         self.assertEqual(board["map_param"][7]["effect_id"], 9)
         self.assertEqual(self.bp(), before-2)
         self.land(board, 8)

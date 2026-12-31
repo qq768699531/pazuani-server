@@ -3,6 +3,9 @@
 import json
 from unittest.mock import patch
 
+from database import core
+from database.activities import Activities
+from game import wallet
 from tests import test_board_events
 
 
@@ -21,7 +24,7 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         with patch("game.event_boards.secrets.randbelow", return_value=1):
             self.clear(62003, user="8")
         self.act("sugoroku", "8")
-        self.act("sugoroku_user_update", "8", sugoroku_id=1, pos_id=3, mass_id=4,
+        self.act("sugoroku_user_update", "8", sugoroku_id=1, pos_id=68, mass_id=6,
                  move_cnt=0, add_lap_num=0, friendStepItemIdList="[]")
 
     def test_friend_piece_presents_one_bonus_in_addition_to_the_square(self):
@@ -29,51 +32,52 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         self.move_friend_to_three()
         board = self.roll(2)
         friend, = board["sugoroku_friend"]
-        self.assertEqual((friend["user_id"], friend["pos_id"]), (8, 3))
+        self.assertEqual((friend["user_id"], friend["pos_id"]), (8, 68))
         self.assertEqual(board["friend_step_param"],
-                         [dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)])
+                         [dict(uid=1, num=50, name="あに玉50個", isAnitama=True, isMoney=False)])
         before, other = self.money(), self.money("8")
-        landing = dict(sugoroku_id=1, pos_id=3, mass_id=4, move_cnt=0, add_lap_num=0,
+        landing = dict(sugoroku_id=1, pos_id=68, mass_id=6, move_cnt=0, add_lap_num=0,
                        friendStepItemIdList=json.dumps([board["friend_step_param"][0]["uid"]]))
         first = self.act("sugoroku_user_update", **landing)
         self.assertEqual(self.act("sugoroku_user_update", **landing), first)
         self.act("sugoroku_user_update", **dict(landing, friendStepItemIdList="[]"), expected=2501)
-        self.assertEqual(self.money(), before + 40)
+        self.assertEqual(self.money(), before + 20)
         self.assertEqual(self.money("8"), other)
-        self.assertEqual(self.act("sugoroku")["sugoroku_player"]["pos_id"], 3)
+        self.assertEqual(self.act("sugoroku")["sugoroku_player"]["pos_id"], 68)
 
     def test_intermediate_start_and_wrong_or_duplicate_uid_never_pay(self):
         self.add_friend()
         self.act("sugoroku", "8")
-        self.land(self.roll(6), 7)
-        board = self.roll(5)
-        self.assertEqual(board["sugoroku_friend"][0]["pos_id"], 1)
-        before = self.money()
-        start = dict(sugoroku_id=1, pos_id=1, mass_id=1, move_cnt=3, add_lap_num=1)
+        with core.transaction(self.db, Activities) as tx:
+            tx.put("7", "sugoroku.pos", 48)
+        board = self.roll(3)
+        self.assertEqual(board["sugoroku_friend"][0]["pos_id"], 26)
+        before = wallet.balance(self.db, "7")["anitama"]
+        start = dict(sugoroku_id=1, pos_id=26, mass_id=1, move_cnt=1, add_lap_num=1)
         self.act("sugoroku_user_update", **start, friendStepItemIdList="[1]", expected=2501)
         goal = self.act("sugoroku_user_update", **start, friendStepItemIdList="[]")
         self.assertEqual(self.act("sugoroku_user_update", **start, friendStepItemIdList="[]"), goal)
-        self.assertEqual(self.act("sugoroku")["sugoroku_player"]["move_cnt"], 3)
-        self.assertEqual(self.money(), before)
-        self.land(board, 4, expected=2501)
-        with patch("game.event_boards.secrets.randbelow", return_value=4):
-            self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1)["dice_no_table"], [5])
-        final = dict(start, move_cnt=0)
+        self.assertEqual(self.act("sugoroku")["sugoroku_player"]["move_cnt"], 1)
+        self.assertEqual(wallet.balance(self.db, "7")["anitama"], before)
+        self.land(board, 2, expected=2501)
+        with patch("game.event_boards.secrets.randbelow", return_value=1):
+            self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1)["dice_no_table"], [2])
+        final = dict(start, pos_id=82, mass_id=6, add_lap_num=0, move_cnt=0)
         for value in ("[1,1]", "[2]", "[true]", "null", [1]):
             self.act("sugoroku_user_update", **final, friendStepItemIdList=value, expected=2501)
-        self.act("sugoroku_user_update", **final, friendStepItemIdList="[1]")
-        self.assertEqual(self.money(), before + 20)
+        self.act("sugoroku_user_update", **final, friendStepItemIdList="[]")
+        self.assertEqual(wallet.balance(self.db, "7")["anitama"], before)
 
     def test_no_friend_or_wrong_square_cannot_claim_a_friend_step(self):
         self.move_friend_to_three()
         self.assertEqual(self.roll(2)["sugoroku_friend"], [])
-        move = dict(sugoroku_id=1, add_lap_num=0, move_cnt=0, pos_id=3, mass_id=4)
+        move = dict(sugoroku_id=1, add_lap_num=0, move_cnt=0, pos_id=68, mass_id=6)
         self.act("sugoroku_user_update", **move, friendStepItemIdList="[1]", expected=2501)
         self.add_friend()
         board = self.act("sugoroku")
         self.land(board, 3)
         self.roll(2)
-        self.act("sugoroku_user_update", **dict(move, pos_id=5), friendStepItemIdList="[1]", expected=2501)
+        self.act("sugoroku_user_update", **dict(move, pos_id=81, mass_id=8), friendStepItemIdList="[1]", expected=2501)
         self.land(board, 5)
 
     def test_reroll_commits_friend_landing_once_even_if_uid_reaches_next_update(self):
@@ -81,16 +85,16 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         self.act("sugoroku", "8")
         self.act("sugoroku_event_start", "8", area_id=62003, cam_mode=True, help_user_id=-1, em_sugoroku_id=1)
         self.act("use_bp_sugoroku", "8")
-        with patch("game.event_boards.secrets.randbelow", return_value=2):
+        with patch("game.event_boards.secrets.randbelow", return_value=0):
             self.clear(62003, user="8")
             self.act("sugoroku_dice_throw_again", "8", sugoroku_id=1)
-        board = self.roll(3)
-        self.assertEqual(board["sugoroku_friend"][0]["pos_id"], 4)
-        before = self.money()
-        with patch("game.event_boards.secrets.randbelow", return_value=2):
+        board = self.roll(1)
+        self.assertEqual(board["sugoroku_friend"][0]["pos_id"], 40)
+        before = wallet.balance(self.db, "7")["anitama"]
+        with patch("game.event_boards.secrets.randbelow", return_value=0):
             again = self.act("sugoroku_dice_throw_again", sugoroku_id=1)
         self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1), again)
-        self.assertEqual(self.money(), before + 20)
-        self.act("sugoroku_user_update", sugoroku_id=1, pos_id=7, mass_id=4,
+        self.assertEqual(wallet.balance(self.db, "7")["anitama"], before + 50)
+        self.act("sugoroku_user_update", sugoroku_id=1, pos_id=68, mass_id=6,
                  move_cnt=0, add_lap_num=0, friendStepItemIdList="[1]")
-        self.assertEqual(self.money(), before + 80)
+        self.assertEqual(wallet.balance(self.db, "7")["anitama"], before + 50)
