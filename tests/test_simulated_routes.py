@@ -1583,6 +1583,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_boss_gacha", chara_id=73)
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
+    @mock.patch("game.event_boards.draw_reward", lambda _: 40)
     def test_friend_gifts_and_support(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_request_friend", tgt_id=2)
@@ -1635,6 +1636,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_sugoroku")["dice_no_table"], faces)
         return board
 
+    @mock.patch("game.event_boards.draw_reward", lambda _: 40)
     def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         board = self.post("request_sugoroku")
@@ -1656,6 +1658,7 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(player["pos_id"], position)
         self.assertEqual((player["lap_num"], player["move_cnt"]), (1, 0))
 
+    @mock.patch("game.event_boards.draw_reward", lambda _: 40)
     def test_coin_square_only_credits_once(self):
         self._roll_board(2)
         before = wallet.balance(self.db, "1")["money"]
@@ -1664,6 +1667,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_sugoroku_user_update", **move), receipt)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
+    @mock.patch("game.event_boards.draw_reward", lambda _: 40)
     def test_boards(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.post("request_quest_user_move", quest_id=1, map_id=1, expected=2502)

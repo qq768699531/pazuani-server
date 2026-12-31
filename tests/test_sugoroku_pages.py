@@ -27,7 +27,7 @@ class SugorokuPages(unittest.TestCase):
 
     def test_help_identifies_the_player_piece_and_free_roll(self):
         body = self.page("help")
-        for text in ("自分のコマ", "闘志", "49マス", "あに玉50個", "3マス進む", "1～6", "もう一度", "20両", "60両"):
+        for text in ("自分のコマ", "闘志", "49マス", "あに玉50個", "3マス進む", "1～6", "もう一度", "20両", "60両", "金たぬき", "銅ダルマの鍵", "召集令状"):
             self.assertIn(text, body)
 
     def test_rewards_show_live_key_names_without_rendering_their_markup(self):

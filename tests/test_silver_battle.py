@@ -37,6 +37,7 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             commander_state.edit_progress(tx, "7", dict(experience=str(xp), stamina=40, bp=tx.read("7")[2]),
                                           {"experience", "stamina"})
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_fifth_lap_mail_opens_hunt_and_paid_run_survives_timeout(self):
         now = server_clock.unix_seconds()
         with patch("game.server_clock.unix_seconds") as clock:

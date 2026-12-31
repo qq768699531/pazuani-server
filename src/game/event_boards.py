@@ -4,10 +4,11 @@
 
 import secrets
 from datetime import datetime, timezone
+from secrets import randbelow as draw_reward
 
 from database import core, gift_store
-from game import character_inventory, counters, friends, numeric_rules, server_clock, wallet
-from game.automatic_rewards import credit, deliver_mail
+from game import character_inventory, counters, friends, gifts, numeric_rules, server_clock, wallet
+from game.automatic_rewards import CHARACTER_ATTACHMENT, credit, deliver_mail
 
 # docs/SUGOROKU_VIDEO.md。drawInit 用 pos_id 查网格，GetNextPosId 按 index 行走。
 WIDTH, HEIGHT = 14, 13
@@ -49,7 +50,7 @@ def lap_keys(db):
 def _key_name(items, key):
     item = items.get(key)
     if not item or item[0] != key or not item[1].strip():
-        raise LookupError("missing lap key definition")
+        raise LookupError("missing board item definition")
     return item[1]
 
 
@@ -218,6 +219,69 @@ def roll(tx, user, bonuses):
     return faces
 
 
+# 6.3.0 MyPageSugorokuTop.ItemKind。玉是 GlobalWork.UserItemType.ANITAMA，
+# 不进道具背包。概率为玩家确认的项目设定，见 docs/SUGOROKU_VIDEO.md。
+POTS = "sugoroku.pots"
+POT_WEIGHTS = ((788, 20), (789, 15), (790, 5), (0, 25), (28, 15), (3, 5), (25, 10), (26, 5))
+
+
+def pot_reward(roll):
+    for key, weight in POT_WEIGHTS:
+        if roll < weight:
+            return key
+        roll -= weight
+    raise ValueError("invalid pot distribution")
+
+
+def _pot_cell(cell, key, catalog, items):
+    if key == 0:
+        return
+    if key in (788, 789, 790):
+        unit = catalog.get(key)
+        if not unit or unit.get("resource_only") or unit["model_id"] != key:
+            raise LookupError("missing sugoroku raccoon")
+        kind, amount, icon, name = 1, 1, unit["model_id"], unit["name"]
+    elif key == 28:
+        kind, amount, icon, name = 3, 50, 183, "あに玉50個"
+    elif key in (3, 25, 26):
+        name = _key_name(items, key)
+        kind, amount, icon = 3, 1, items[key][4]
+    else:
+        raise LookupError("unknown pot prize")
+    cell.update(effect_param1=kind, effect_param2=key, effect_param3=amount,
+                effect_param4=int(kind == 1), item_num=amount, icon_id=icon, item_name=name)
+
+
+def _map(tx, user, catalog):
+    cells = [_cell(p) for p in range(1, SIZE + 1)]
+    pots = tx.snapshot(user, POTS)
+    # 原包从 map_param 显示奖励。经过起点和免费重掷仍用同一张棋盘，最终落地才清除。
+    if pots is None:
+        pots = {str(c["index"]): pot_reward(draw_reward(100)) for c in cells if c["effect_id"] == 6}
+        tx.store(user, POTS, pots)
+    items = gift_store.items(tx)
+    for cell in cells:
+        if cell["effect_id"] == 6:
+            _pot_cell(cell, pots[str(cell["index"])], catalog, items)
+    return cells
+
+
+def _grant_pot(tx, user, catalog, items, cell, lap, pos):
+    key, amount = cell["effect_param2"], cell["item_num"]
+    uid = f"sugoroku-1-{lap}-{pos}-pot"
+    title = "すごろくマス報酬"
+    kind = "character" if cell["effect_param1"] == 1 else "item"
+    reward = dict(kind=kind, id=key, amount=amount, level=1)
+    if gifts.fits(tx, user, [reward], items, {}):
+        grants = character_inventory.GrantBatch(tx, user, catalog)
+        gifts.grant(tx, user, reward, grants, items, {}, server_clock.unix_seconds())
+    elif kind == "character":
+        mail_prize(tx, user, uid, title, cell["item_name"], 0)
+        counters.put(tx, user, CHARACTER_ATTACHMENT + uid, key)
+    else:
+        mail_prize(tx, user, uid, title, cell["item_name"], 0, item_id=key, item_num=amount)
+
+
 def _cell(pos):
     money = COINS.get(pos, 20 * (1 + pos % 3))
     if pos in PRESENT:
@@ -327,10 +391,24 @@ def handle(tx, user, action, data, catalog, area):
             raise LookupError("invalid landing")
         bonus = _friend_step(tx, user, data, new, left)
         cell = _cell(new)
-        coins = cell["item_num"] if cell["effect_id"] in (4, 6) else 0
+        coins = cell["item_num"] if cell["effect_id"] == 4 else 0
+        if cell["effect_id"] == 6:
+            pots = tx.snapshot(user, POTS)
+            if not pots or str(new - 1) not in pots:
+                raise LookupError("missing board prize")
+            key = pots[str(new - 1)]
+            items = gift_store.items(tx)
+            _pot_cell(cell, key, catalog, items)
+            if key == 0:
+                coins = cell["item_num"]
+            elif key == 28:
+                bonus += cell["item_num"]
+            else:
+                _grant_pot(tx, user, catalog, items, cell, laps, new)
         tx.store(user, FACES, None)
         if not left:
             tx.store(user, BONUSES, None)
+            tx.store(user, POTS, None)
         counters.put(tx, user, DICE, 0)
         counters.put(tx, user, "sugoroku.left", left)
         counters.put(tx, user, "sugoroku.pos", new)
@@ -370,5 +448,5 @@ def handle(tx, user, action, data, catalog, area):
                 map_move_rate_x=227 / (94 * (WIDTH - 1)),
                 map_move_rate_y=0.1, map_move_end_left=0.0, map_move_end_right=0.0,
                 map_move_end_up=0.0, map_move_end_down=0.0, sugoroku_player=identity,
-                map_param=[_cell(p) for p in range(1, SIZE+1)], is_outside_period=False,
+                map_param=_map(tx, user, catalog), is_outside_period=False,
                 is_goal_reward=True, goal_reward_name=_lap_prize(tx, laps+1)[0])

@@ -27,6 +27,7 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         self.act("sugoroku_user_update", "8", sugoroku_id=1, pos_id=68, mass_id=6,
                  move_cnt=0, add_lap_num=0, friendStepItemIdList="[]")
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_friend_piece_presents_one_bonus_in_addition_to_the_square(self):
         self.add_friend()
         self.move_friend_to_three()
@@ -45,6 +46,7 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         self.assertEqual(self.money("8"), other)
         self.assertEqual(self.act("sugoroku")["sugoroku_player"]["pos_id"], 68)
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_intermediate_start_and_wrong_or_duplicate_uid_never_pay(self):
         self.add_friend()
         self.act("sugoroku", "8")
@@ -80,6 +82,7 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         self.act("sugoroku_user_update", **dict(move, pos_id=81, mass_id=8), friendStepItemIdList="[1]", expected=2501)
         self.land(board, 5)
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_reroll_commits_friend_landing_once_even_if_uid_reaches_next_update(self):
         self.add_friend()
         self.act("sugoroku", "8")

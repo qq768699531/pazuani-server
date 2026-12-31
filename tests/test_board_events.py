@@ -153,6 +153,7 @@ class BoardEvents(BoardEventCase):
                         mass_id=board["map_param"][pos-1]["mass_id"], add_lap_num=lap,
                         move_cnt=0, friendStepItemIdList="[]", **kwargs)
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_dice_requires_paid_win_and_exact_landing_before_reward(self):
         before = self.bp()
         self.act("use_bp_sugoroku", expected=2501)

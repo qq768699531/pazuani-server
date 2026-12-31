@@ -37,6 +37,7 @@ class BoardKeys(test_board_events.BoardEventCase):
                              (name+"ダルマの鍵", icon, key))
         self.assertEqual(self.items(), {})
 
+    @patch("game.event_boards.draw_reward", lambda _: 40)
     def test_forty_laps_from_a_fresh_save_unlock_flower_road(self):
         now = server_clock.unix_seconds()
         with patch("game.server_clock.unix_seconds") as clock:
