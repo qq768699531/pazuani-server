@@ -217,9 +217,13 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
 
 
 def project_stats(unit, source):
-    # 库存、编队和合成响应都按当前定义显示图鉴号、编队成本、成长率与技能。
+    # 成长起点、上限和倍率必须来自同一版定义。持有实例保留等级、经验与觉醒。
     param = unit["param"]
-    param.update(book_no=source["book_no"], cost=source["cost"])
+    param.update(book_no=source["book_no"], cost=source["cost"], em_hpnow=source["em_hpnow"])
+    for _, _, prefix, _ in character_growth.PAIRS:
+        for suffix in ("mini", "max", "rate"):
+            field = prefix + suffix
+            param[field] = source[field]
     param.update(character_growth.player_rates(source))
     puzzle_rules.project_skills(unit, source)
 

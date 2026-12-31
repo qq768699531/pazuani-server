@@ -206,6 +206,18 @@ class CharacterProjectionTests(unittest.TestCase):
         param = definitions.stock_character(self.catalog, 1, db=seed_db())["param"]
         self.assertEqual((param["em_atrate"], param["em_hprate"]), (2.5, 0.))
 
+    def test_saved_stats_refresh_together_without_changing_owned_progress(self):
+        saved = copy.deepcopy(self.character)
+        values = dict(em_hpmini=3410, em_hpnow=3410, em_hpmax=5390, em_atmini=2000,
+                      em_atmax=2990, em_remini=1945, em_remax=2440)
+        self.catalog[1]["param"].update(**values, em_maxlv=100, em_hprate=1., em_atrate=1., em_rerate=1.)
+        for unit in self.read(saved, self.catalog):
+            self.assertEqual({k: unit["param"][k] for k in values}, values)
+            self.assertEqual([unit["param"][f"em_{k}rate"] for k in ("hp", "at", "re")], [20., 10., 5.])
+            self.assertEqual((unit["lv"], unit["exp"], unit["favorites"]), (7, 13, 1))
+            self.assertEqual(unit["awake_param"], self.character["awake_param"])
+        self.assertEqual(saved["param"]["em_hpmini"], 100)
+
     def test_saved_cost_is_refreshed_for_stock_and_formation(self):
         saved = definitions.stock_character(self.catalog, 1, db=seed_db())
         saved["param"]["cost"] = 27
