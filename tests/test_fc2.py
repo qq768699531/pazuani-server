@@ -365,8 +365,8 @@ class Fc2Tests(unittest.TestCase):
         self.assertNotIn(4, routes)
         self.assertNotIn(3, character_evolution.routes(paths, {**catalog, 4: dict(catalog[4], model_id=42)}))
         rules = character_synthesis.load_rules(self.db)
-        for stars, level, expected in ((3, 11, 3), (4, 1, 0), (5, 0, 0), (5, 1, 1),
-                                       (5, 81, 40), (6, 1, 1), (6, 40, 30), (6, 99, 74)):
+        for stars, level, expected in ((1, 7, 1), (2, 8, 2), (3, 11, 2), (4, 1, 0), (5, 0, 0), (5, 1, 0),
+                                       (5, 81, 40), (6, 1, 0), (6, 40, 26), (6, 99, 66)):
             result = character_evolution.awakening(dict(star_level=stars), catalog[4], level, rules)
             self.assertEqual(result["lv"], expected)
         for sn, level in ((0, 1), (1, 40)):
@@ -408,7 +408,7 @@ class Fc2Tests(unittest.TestCase):
             self.assertEqual(evolved["awake_param"], preview["awake_param"])
             self.assertTrue(set(evolved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
             self.assertEqual(len(evolved["skill"]), 2)
-            self.assertEqual(tx.wallet_balance("new")[0], 99900)
+            self.assertEqual(tx.wallet_balance("new")[0], 20000)
         entries = character_collection.from_ids(*character_collection.collection_state(paths, "new"), catalog)
         self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries],
                          [(3, True, True), (4, True, True)])

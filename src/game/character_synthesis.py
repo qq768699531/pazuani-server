@@ -119,7 +119,7 @@ def level_data(catalog, path):
             "em_getexprate": synthesis.inheritance_rate(rules, cat=star_id not in normal_ids),
             "em_base_exp": prices[star_id][0],
             "em_needmoneypu": prices[star_id][1],
-            "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",
+            "em_needmoneyev": character_evolution.fee(stars[star_id]), "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],
         "lvupNew": [
             {"em_uptableid": table, "exp_array": [xp - 1 for xp in
@@ -158,9 +158,11 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
                 raise ValueError("synthesis material is in a formation")
             if material.get("favorites"):
                 raise character_inventory.FavoriteError("favorite material")
-            if material.get("grace"):
+            # 武将长图「觉醒合成」：同形态素材可贡献觉醒和孔位，宝珠不转移。
+            duplicate = synthesis.same_form(target, material)
+            if material.get("grace") and not (duplicate and mode in ("awake", "grace")):
                 raise ValueError("synthesis material is protected")
-            if mode == "grace" and capability and material["char_id"] == target["char_id"]:
+            if mode == "grace" and capability and duplicate:
                 # The same per-definition capability drives both the material list and consumption.
                 material["isGraceSynthesis"] = True
             materials.append(material)

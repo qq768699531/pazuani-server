@@ -7,7 +7,7 @@ from database import core
 from database.activities import Activities
 from game import character_definitions, character_inventory, grace, shop_catalog, shop_limits, wallet
 
-STORAGE_LIMIT = 100
+STORAGE_LIMIT = 500
 # MyPageCharaCostumeListResponse carries a count, not a UserItemType ID.
 COSTUME_TICKET = "costume_change_ticket"
 
@@ -38,12 +38,9 @@ def _sale_price(tx, user, pair, unit):
     # 本服按卡定价，星级价为零。em_money 是击败敌人的收入，不参与手动或自动出售。
     price = unit["awake_param"]["sell"]
     base = unit["param"]["anitama"]
-    per_level = unit["param"]["anitama_awake"]
-    level = unit["awake_param"]["lv"]
-    if any(type(n) is not int or n < 0 for n in (price, base, per_level, level)):
+    if any(type(n) is not int or n < 0 for n in (price, base)):
         raise ValueError("invalid sale price")
-    # SellList.CalcSellAnitama (6.3.0 ARM64 0x752324–0x752330).
-    return price, base + per_level * level
+    return price, base
 
 
 def _update_flags(tx, user, pair, unit, action, row):
@@ -76,7 +73,7 @@ def handle(db, user, action, payload, catalog):
         # Only the configured costume is selectable alongside the base model.
         models = costume_models(catalog[key])
         return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
-                "costume_change_price": 0, "costume_change_ticket": tickets}
+                "costume_change_price": 200, "costume_change_ticket": tickets}
     rows = payload.get("chara_list")
     if not isinstance(rows, list) or not rows:
         raise ValueError("empty character list")

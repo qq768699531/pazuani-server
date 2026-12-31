@@ -212,7 +212,7 @@ def _select(ids, current, required):
     raise LookupError("unavailable grace selection")
 
 
-def equip(tx, user, unit, action, data, ids):
+def equip(tx, user, unit, action, data, ids, catalog):
     if any(type(i) is not int or not -1 <= i < 2**31 for i in ids):
         raise ValueError("invalid grace id")
     if len(ids) != unit["grace_num"] or len(ids) > 2:
@@ -231,6 +231,14 @@ def equip(tx, user, unit, action, data, ids):
         unit["grace"] = _select(chosen, current, foxes.values())
         for key in foxes:
             tx.delete_character(user, *key)
+        # 玩家武将长图「加护宝珠合成」：黑→金→银，银狐才耗尽。新序号防止旧请求重复使用。
+        grants = character_inventory.GrantBatch(tx, user, catalog)
+        for (char, _), effects in foxes.items():
+            if char != FOX_IDS[0]:
+                lower = FOX_IDS[FOX_IDS.index(char) - 1]
+                fox = grants.grant(lower, level=1)
+                fox.update(grace_num=1, grace=effects)
+                tx.update_character(user, lower, fox["serial_no"], character_inventory.encode_character(fox))
     else:
         available = current + pending["options"] if matches else current
         unit["grace"] = _select(chosen, available, ())

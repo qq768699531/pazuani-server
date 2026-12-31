@@ -78,7 +78,7 @@ class BattleDropTests(SignedRequestCase):
         self.post("request_battle_clr", **self.clear, expected=400)
         self.assertEqual([u["awake_param"]["lv"] for u in result["chara_array"]], [1, 1])
         self.assertEqual(wallet.balance(self.db, "1"),
-                         dict(money=before["money"]+93+2*234, anitama=before["anitama"]+16))
+                         dict(money=before["money"]+93+2*234, anitama=before["anitama"]+6))
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
         found = next(row for row in self.post("request_dukan")["chara_array"] if row["param"]["em_id"] == 73)
         self.assertTrue(found["find_flag"])

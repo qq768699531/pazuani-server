@@ -1,4 +1,4 @@
-"""Signed sale receipts include the per-awakening anitama component."""
+"""Signed sale receipts keep the same anitama value after awakening."""
 
 import json
 
@@ -9,7 +9,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class AwakenedSaleTests(SignedRequestCase):
     setUp = test_campaign_protocol.CampaignProtocolTests.setUp
 
-    def test_bulk_sale_pays_each_units_awakening_bonus_once(self):
+    def test_bulk_sale_pays_only_base_anitama_once(self):
         units = []
         for _ in range(4):
             args = dict(area_id=2001, cam_mode=False)
@@ -20,13 +20,13 @@ class AwakenedSaleTests(SignedRequestCase):
         recipe = dict(units[0], material=units[1:3])
         unit = self.post("request_awake_synth", synth_json=json.dumps(recipe))["new_param"]
         self.assertEqual(unit["awake_param"]["lv"], 2)
-        self.assertEqual((unit["param"]["anitama"], unit["param"]["anitama_awake"]), (100, 100))
+        self.assertEqual((unit["param"]["anitama"], unit["param"]["anitama_awake"]), (100, 0))
         rows = json.dumps([dict(chara_id=u["char_id"], serial_no=u["serial_no"])
                            for u in (units[0], units[3])])
         before = self.post("request_exchange_anitama", exchange_type=0)["m_user_anitama"]
         receipt = self.post("request_stock_sell", chara_list=rows)
-        self.assertEqual(receipt["anitama"], 400)
-        self.assertEqual(receipt["new_anitama"], before + 400)
+        self.assertEqual(receipt["anitama"], 200)
+        self.assertEqual(receipt["new_anitama"], before + 200)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(self.post("request_exchange_anitama", exchange_type=0)["m_user_anitama"],
-                         before + 400)
+                         before + 200)

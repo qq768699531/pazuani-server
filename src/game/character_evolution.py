@@ -6,8 +6,11 @@ from database import definitions, gift_store
 from game import gifts, grace
 from game.domain.synthesis import awakening_bonus
 
-# Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
-FEE = 100
+
+def fee(stars):
+    # MyPageUICharaEvolutionConfirm 读取进化前 Rarity.em_needmoneyev。
+    # 长图「パズあに学園・教師」为五星，其余档沿用项目费率。
+    return 80000 if stars == 5 else 100
 
 
 def routes(db, catalog):
@@ -66,17 +69,17 @@ def consume(tx, user, recipe, materials):
 
 
 def awakening(source, target, level, rules):
-    """FC2 覚醒合成. Attribute gains use the server's provisional synthesis rate."""
+    """武将长图给出扣减比例，保留值向下取整。"""
     maximum = rules["awakening_max_level"]
     if type(level) is not int or not 0 <= level <= maximum:
         raise ValueError("invalid evolution awakening")
     stars = source["star_level"]
-    if stars <= 4:
-        retained = level // 3
+    if 1 <= stars <= 4:
+        retained = level // 4
     elif stars == 5:
-        retained = max(1, level // 2) if level else 0
+        retained = level // 2
     elif stars == 6:
-        retained = max(1, level * 3 // 4) if level else 0
+        retained = level * 2 // 3
     else:
         raise ValueError("unsupported evolution")
     awake = dict(target["awake_param"])

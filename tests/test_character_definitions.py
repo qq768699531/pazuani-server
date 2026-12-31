@@ -406,6 +406,14 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 definitions.stock_character(catalog, unknown, db=seed_db())
 
 class CharacterDefinitionTests(unittest.TestCase):
+    def test_guide_cards_project_cost_and_awakening_fee(self):
+        db = seed_db()
+        catalog = definitions.load(db)
+        for model in (2943, 7558):
+            unit = definitions.stock_character(catalog, model, db=db)
+            self.assertEqual((unit["param"]["model_id"], unit["param"]["cost"]), (model, 20))
+        self.assertEqual(unit["awake_param"]["cost"] * 2, 1000)
+
     def test_video_card_and_level_99_are_projected_to_inventory(self):
         db = seed_db()
         catalog = definitions.load(db)

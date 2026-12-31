@@ -132,6 +132,7 @@ def build_catalog(records, indexes, skills):
             param["em_spat"] = {**param["em_spat"], **override}
         puzzle_rules.project_awakening(param, awakening)
         param = _parameters(param)
+        param["anitama_awake"] = 0
         character_growth.validate(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
         # v63000 CharacterParamResponse.cost (0x2c) 与 rarity_id 独立，按定义原值返回。
@@ -219,7 +220,8 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
 def project_stats(unit, source):
     # 成长起点、上限和倍率必须来自同一版定义。持有实例保留等级、经验与觉醒。
     param = unit["param"]
-    param.update(book_no=source["book_no"], cost=source["cost"], em_hpnow=source["em_hpnow"],
+    # 长图「売却」：觉醒不增加玉。CalcSellAnitama (0x752324) 仍会读取库存里的每级增量。
+    param.update(anitama_awake=0, book_no=source["book_no"], cost=source["cost"], em_hpnow=source["em_hpnow"],
                  em_maxlv=source["em_maxlv"])
     for _, _, prefix, _ in character_growth.PAIRS:
         for suffix in ("mini", "max", "rate"):

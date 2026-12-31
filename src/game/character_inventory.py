@@ -16,7 +16,7 @@ from game.domain.numeric_rules import (
 
 
 # MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
-# Fifteen is the player's recollection ([G02](../../docs/V63000_PLAYER_FEEDBACK.md)).
+# 原版编队视频和武将攻略长图均显示「部隊 1/20」。
 FORMATION_TABLES = 20
 
 

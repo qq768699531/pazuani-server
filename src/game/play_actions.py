@@ -60,7 +60,7 @@ def _evolution(tx, user, action, data, catalog):
         raise ValueError("evolution requires maximum level")
     awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
     character_evolution.consume(tx, user, recipe, _array(data, "material_array"))
-    balance = wallet.change(tx, user, money=-character_evolution.FEE)
+    balance = wallet.change(tx, user, money=-character_evolution.fee(row["star_level"]))
     tx.delete_character(user, src, source_sn)
     evolved = character_inventory.GrantBatch(tx, user, catalog).grant(dst, level=1)
     evolved["favorites"] = unit["favorites"]
@@ -105,7 +105,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
     if not unit or char not in catalog or char in grace.FOX_IDS:
         raise LookupError("missing or ineligible unit")
     if is_grace:
-        grace.equip(tx, user, unit, action, data, _array(data, "grace_id_array"))
+        grace.equip(tx, user, unit, action, data, _array(data, "grace_id_array"), catalog)
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]

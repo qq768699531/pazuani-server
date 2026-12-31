@@ -60,6 +60,20 @@ class GraceTests(SignedRequestCase):
             self.synth([4101, -1], left=fox, expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
         self.assertEqual(self.stock(), before)
 
+    def test_black_fox_keeps_its_orb_through_gold_and_silver_until_consumed(self):
+        source = self.fox(33, 4041)
+        for next_id in (4040, 4039, None):
+            self.synth([33, -1], left=source)
+            stock = self.stock()
+            self.assertNotIn(source, stock)
+            self.assertEqual(stock[1, 0]["grace"][0], ability(33))
+            if next_id:
+                source, = set(stock) - {(1, 0)}
+                self.assertEqual(source[0], next_id)
+                self.assertEqual(stock[source]["grace"], [ability(33)])
+            else:
+                self.assertEqual(set(stock), {(1, 0)})
+
     def test_one_fox_in_second_panel_and_empty_padding_round_trip(self):
         fox = self.fox(33)
         self.synth([33, -1], right=fox)
@@ -151,7 +165,7 @@ class GraceTests(SignedRequestCase):
         self.assertEqual(self.stock(), before)
         self.synth([4, 3], left, right)
         self.synth([4, 3], left, right, expected=400)
-        self.assertEqual(set(self.stock()), {(1, 0), favorite})
+        self.assertEqual(set(self.stock()), {(1, 0), favorite, (4039, 1)})
         self.assertEqual(self.stock()[1, 0]["grace"], [ability(4), ability(3)])
 
     def test_decline_use_on_wrong_unit_stale_offer_and_fox_change(self):
@@ -235,7 +249,7 @@ class GraceTests(SignedRequestCase):
             results = list(workers.map(spend, (0, 1)))
         self.assertCountEqual(results, [0, 400])
         stock = self.stock()
-        self.assertEqual(set(stock), {(1, 0), (1, 1)})
+        self.assertEqual(set(stock), {(1, 0), (1, 1), (4039, 1)})
         winner = results.index(0)
         self.assertEqual(stock[1, winner]["grace"], [ability(3 + winner), ability(4 - winner)])
         self.assertEqual([g["em_grace_id"] for g in stock[1, 1 - winner]["grace"]], [-1, -1])

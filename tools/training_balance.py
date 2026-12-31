@@ -142,6 +142,13 @@ def initialize(data):
                         if row[0] in playable}, data["evolution_routes"]["rows"], names)
     for row in table["rows"]:
         key = row[0]
+        # 玩家武将长图：教师进化页、小児科医觉醒页均显示 COST 20，后者合计 +2 收 1000 两。
+        if models[key] in (2943, 7558):
+            row[team] = 20
+            if models[key] == 7558:
+                row[awake] = 500
+            if key in playable:
+                costs[models[key]] = row[team]
         if key not in stars:
             # 种子里的占位名尚无星级，按已核过的模型资料补 COST，不改身份字段。
             if row[team] == 100 and not is_artwork_only(key, {"model_id": models[key]}):

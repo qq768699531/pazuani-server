@@ -62,7 +62,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         self.assertEqual(draw("sell"), sale)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before["money"] + 360)
         self.assertEqual([c["awake_param"]["lv"] for c in sale], [1, 1, 1])
-        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 24)
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 9)
         awake = draw("awake")
         self.assertEqual([c["auto_sell_awake_ret"] for c in awake], [True] * 3)
         only, = self.post("request_stock")["stock_array"]
@@ -79,6 +79,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         inventory_fixtures.grant(self.db, "1", unit)
         target = dict(em_id=key, serial_no=0)
         options = self.post("request_chara_costume_list", **target, awake=0)
+        self.assertEqual(options["costume_change_price"], 200)
         self.assertEqual(options["modelIdList"], [5378, 305378])
         self.give_costume_tickets()
         self.post("request_costume_change", **target, costume_change_id=305378)

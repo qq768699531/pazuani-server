@@ -80,16 +80,21 @@ class CampaignEvolutionTests(SignedRequestCase):
         # 初级关每场固定掉落足轻。每组六只合成一只，分两次喂给主将。
         start = server_clock.unix_seconds()
         clock = self.enterContext(patch("game.server_clock.unix_seconds", return_value=start))
+        # 初始士气只有 15，每次出战前等待自然恢复。
+        def recruit():
+            clock.return_value += 3600
+            return self.clear(2001)["chara_array"][0]
+
         materials = []
         for _ in range(8):
             clock.return_value += 86400
-            recruits = [self.clear(2001)["chara_array"][0] for _ in range(6)]
+            recruits = [recruit() for _ in range(6)]
             self.assertEqual({u["char_id"] for u in recruits}, {21})
             trained = self.reinforce(*recruits)
             self.assertEqual(trained["exp"], 750)
             materials.append(trained)
         clock.return_value += 86400
-        surplus = [self.clear(2001)["chara_array"][0] for _ in range(5)]
+        surplus = [recruit() for _ in range(5)]
         self.post("request_stock_sell", chara_list=json.dumps([
             dict(chara_id=u["char_id"], serial_no=u["serial_no"]) for u in surplus]))
         starter = self.reinforce(starter, *materials[:3])

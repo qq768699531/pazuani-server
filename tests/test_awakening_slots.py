@@ -38,6 +38,20 @@ class AwakeningSlotTests(SignedRequestCase):
             owned, = [u for u in self.post("request_stock")["stock_array"] if u["char_id"] == char]
             self.assertEqual(owned, unit)
 
+    def test_duplicate_with_orb_only_passes_awakening_and_slots(self):
+        from game import grace
+        target, material = self.recruit(), self.recruit()
+        with core.transaction(self.db, Activities) as tx:
+            unit = character_inventory.stock_instance(tx, "1", material["char_id"], material["serial_no"])
+            unit.update(grace_num=1, grace=[grace.ability(1, 12)])
+            tx.update_character("1", material["char_id"], material["serial_no"], unit)
+        recipe = json.dumps(dict(target, material=[material]))
+        self.post("request_synth", synth_json=recipe, expected=400)
+        result = self.post("request_grace_synth", synth_json=recipe)["new_param"]
+        self.assertEqual((result["awake_param"]["lv"], result["grace_num"]), (1, 2))
+        self.assertEqual([g["em_grace_id"] for g in result["grace"]], [-1, -1])
+        self.post("request_grace_synth", synth_json=recipe, expected=400)
+
     def test_awakening_with_slotted_duplicate_opens_two_slots(self):
         target, material, extra = [self.recruit() for _ in range(3)]
         first = self.post("request_grace_synth", synth_json=json.dumps(dict(material, material=[extra])))
