@@ -39,9 +39,24 @@ def _awake_level(character):
     return value
 
 
+def training_rates(rules, rarity):
+    # 原包 Rarity.CalcPowerUpExp 与 CalcCompositionMoney 分别按素材和底卡的 rarity_id 取值。
+    if type(rarity) is not int or str(rarity) not in rules["training_percent"]:
+        raise ValueError("missing training rates for rarity")
+    exp, money = rules["training_percent"][str(rarity)]
+    return (rules["material_base_experience"] * exp // 100,
+            rules["powerup_money_per_material"] * money // 100)
+
+
+def awakening_bonus(level, rules):
+    # 项目拟定每 20 级降低一点，最少一点。递减依据 https://app.famitsu.com/20130419_154266/
+    base = rules["awakening_attribute_per_level"]
+    return sum(max(min(base, 1), base - i // 20) for i in range(level))
+
+
 def _material_exp(material, target, rules):
     cat = training_cats.base_experience(material["char_id"], material["param"])
-    base = rules["material_base_experience"] if cat is None else cat
+    base = training_rates(rules, material["param"]["rarity_id"])[0] if cat is None else cat
     value = base + int(
         single_precision(single_precision(material["exp"]) * single_precision(rules["material_experience_rate"])))
     if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
@@ -58,12 +73,12 @@ def _apply_awakening(target, materials, rules, current, material_levels, updated
     if current >= maximum:
         raise ValueError("character awakening is at maximum")
     new_level = min(maximum, current + sum(level + 1 for level in material_levels))
+    gain = awakening_bonus(new_level, rules) - awakening_bonus(current, rules)
     for key in ("hp_up", "atk_up", "rec_up"):
         value = target["awake_param"].get(key)
         if type(value) is not int or not 0 <= value <= MAX_INT:
             raise ValueError("invalid awakening attribute")
-        updated["awake_param"][key] = value + (
-            new_level - current) * rules["awakening_attribute_per_level"]
+        updated["awake_param"][key] = value + gain
         if updated["awake_param"][key] > MAX_INT:
             raise OverflowError("awakening attribute exceeds client range")
     updated["awake_param"]["lv"] = new_level
@@ -108,8 +123,9 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         updated["exp"] = experience
         updated["lv"] = numeric_rules.character_level_for_total_experience(
             experience, progression, maximum)
-        cost = (rules["powerup_money_per_material"] * len(materials)
-                * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1)))
+        _, fee = training_rates(rules, target["param"]["rarity_id"])
+        # ARM64 0x751128–0x75113C 先截断单张价格，再乘张数。
+        cost = int(fee * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1))) * len(materials)
         if campaign_active:
             # 6.3.0 ARM64 0x75113C–0x7511A4 applies one sale to the whole batch.
             cost = math.ceil(single_precision(single_precision(cost) * single_precision(SALE_RATE)))

@@ -132,7 +132,7 @@ _PRICE = 50
 _TICKET_DRAWS = {3: 1, 4: 11, 14: 1, 15: 1, 22: 1, 24: 3, 29: 11}
 _MATERIAL_BASE = 1_000_000
 _ITEM_BASE = 2_000_000
-_EXCHANGE_ITEMS = (0, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 17, 18, 19, 22, 24, 25, 29, 37)
+_EXCHANGE_ITEMS = (0, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 17, 22, 24, 25, 29, 37)
 _EXCHANGE_PICTURES = {
     7628: "character_37", 7632: "character_39", 7634: "character_43",
     8155: "character_44", 8412: "character_49", 8642: "character_50",

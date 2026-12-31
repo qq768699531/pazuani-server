@@ -132,7 +132,7 @@ class SynthesisTests(unittest.TestCase):
     def test_level_awakening_and_persistence(self):
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
         self.assertEqual((result["new_param"]["lv"], result["new_param"]["exp"], result["new_ryo"]),
-                         (2, 150, 99900))
+                         (5, 600, 99900))
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
         awake = result["new_param"]["awake_param"]
         self.assertEqual((awake["lv"], awake["hp_up"], awake["atk_up"], awake["rec_up"]), (1, 5, 5, 5))
@@ -153,7 +153,9 @@ class SynthesisTests(unittest.TestCase):
     def test_grace_limits_are_valid_for_client_detail_and_persist_after_reload(self):
         enabled = {key: row["param"]["em_grace_max"] for key, row in self.catalog.items()
                    if row["param"]["em_grace_max"]}
-        self.assertEqual(enabled, dict.fromkeys(range(1, 41), 2))
+        self.assertTrue(all(enabled[key] == 2 for key in range(1, 41)))
+        self.assertEqual((enabled[41], enabled[2968]), (1, 2))
+        self.assertFalse(enabled.keys() & {424, 425, 426, 788, 789, 790, 791, 1381, 1385, 3091, 4039, 4040, 4041})
         detail = admin.character_detail(self.path, 1)
         for invalid in (-1, 3, 100, True, 1.5):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):

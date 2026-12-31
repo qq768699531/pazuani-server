@@ -124,7 +124,7 @@ class CatBattleTests(SignedRequestCase):
         stock = {u["char_id"]: u["param"] for u in self.post("request_stock")["stock_array"]}
         stored = {u["char_id"]: u["param"] for u in character_inventory.stock(self.db, "1")}
         total = 0
-        for key, base in ((4, 100), (425, 3000), (426, 9000), (424, 27000)):
+        for key, base in ((4, 1350), (425, 3000), (426, 9000), (424, 27000)):
             star = stored[key]["rarity_id"]
             self.assertEqual(star, self.catalog[key]["star_id"])
             self.assertEqual(screen[key]["rarity_id"], stock[key]["rarity_id"])

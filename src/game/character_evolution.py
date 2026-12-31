@@ -4,6 +4,7 @@ from collections import Counter
 
 from database import definitions, gift_store
 from game import gifts, grace
+from game.domain.synthesis import awakening_bonus
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
 FEE = 100
@@ -79,8 +80,9 @@ def awakening(source, target, level, rules):
     else:
         raise ValueError("unsupported evolution")
     awake = dict(target["awake_param"])
+    bonus = awakening_bonus(retained, rules) - awakening_bonus(awake["lv"], rules)
     for field in ("hp_up", "atk_up", "rec_up"):
-        value = awake[field] + (retained - awake["lv"]) * rules["awakening_attribute_per_level"]
+        value = awake[field] + bonus
         if not 0 <= value < 2**31:
             raise ValueError("invalid evolution attribute")
         awake[field] = value

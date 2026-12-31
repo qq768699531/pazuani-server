@@ -14,7 +14,7 @@ from database.character import CharacterInventoryTransaction
 import database.core
 import game.player
 from game import character_definitions, character_evolution, character_inventory, tutorial_catalog, wallet
-from tests import fixtures
+from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -400,6 +400,8 @@ class GrowthLiveTests(SignedRequestCase):
         self.assertFalse(any(x["evo_item_num"] for x in self.post("request_evo_item_stock")["item_array"]))
 
     def test_grace_growth_requires_configured_slots_and_eligible_material(self):
+        with database.core.connect(self.db) as db, db:
+            db.execute("DELETE FROM character_grace_capabilities WHERE char_id=41")
         self.grant(41, 1, isGraceSynthesis=True)
         self.synth("grace_synth", (41, 0), (41, 1), expected=400)
         with database.core.connect(self.db) as db, db:
@@ -419,3 +421,70 @@ class GrowthLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_evo_item_stock")["item_array"][0]["evo_item_num"], 1)
         self.assertEqual(self.post("request_update_money"),
                          dict(money=receipt["new_money"], anitama=receipt["new_anitama"]))
+
+
+class TrainingBalanceTests(SignedRequestCase):
+    setUp = test_campaign_protocol.CampaignProtocolTests.setUp
+    grant = GrowthLiveTests.grant
+    money = GrowthLiveTests.money
+    synth = GrowthLiveTests.synth
+
+    @patch("game.character_synthesis.randbelow", return_value=99)
+    def test_seven_star_training_and_duplicate_match_inventory_preview(self, roll):
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", money=10000)
+        for serial in range(3):
+            self.grant(2968, serial)
+        preview = self.post("request_mypage_chara")
+        unit = next(u for u in preview["stockCharaList"] if u["char_id"] == 2968)
+        self.assertEqual((unit["param"]["cost"], unit["param"]["em_grace_max"],
+                          unit["isGraceSynthesis"], unit["awake_param"]["cost"]), (28, 2, True, 200))
+        rates = {r["rarity_id"]: r for r in self.post("request_lvup_param")["rarity"]}
+        self.assertEqual((rates[7]["em_base_exp"], rates[7]["em_needmoneypu"]), (2000, 200))
+        money = self.money()
+        upgraded = self.synth("synth", (2968, 0), (2968, 1))
+        self.assertEqual((upgraded["new_param"]["exp"], upgraded["new_ryo"]), (3000, money - 200))
+        opened = self.synth("grace_synth", (2968, 0), (2968, 2))
+        self.assertEqual(opened["new_ryo"], money - 400)
+        saved, = [u for u in self.post("request_stock")["stock_array"] if u["char_id"] == 2968]
+        self.assertEqual((saved["awake_param"]["lv"], saved["grace_num"]), (1, 1))
+
+    @patch("game.character_synthesis.randbelow", lambda _: 99)
+    def test_colored_cats_share_rarity_rates_without_changing_normal_materials(self):
+        for key in (1381, 1385, 3091):
+            self.grant(key, 0)
+        owned = {u["char_id"]: u["param"] for u in self.post("request_stock")["stock_array"]}
+        rates = {r["rarity_id"]: r for r in self.post("request_lvup_param")["rarity"]}
+        for key, rarity, exp in ((1381, 105, 9000), (1385, 103, 1000), (3091, 106, 27000)):
+            self.assertEqual(owned[key]["rarity_id"], rarity)
+            self.assertEqual(rates[rarity]["em_base_exp"], exp)
+        self.assertEqual(rates[3]["em_base_exp"], 400)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", money=1000)
+        updated = self.synth("synth", (1, 0), (1385, 0))
+        self.assertEqual(updated["new_param"]["exp"], 1500)
+
+    def test_preview_and_charge_follow_current_awakening_price(self):
+        self.grant(1, 1)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", money=1000)
+        with core.connect(self.db) as db, db:
+            db.execute("UPDATE character_parameters SET awake_cost=125 WHERE id=1")
+        self.catalog = character_definitions.load(self.db)
+        preview = self.post("request_mypage_chara")["stockCharaList"]
+        self.assertEqual({u["awake_param"]["cost"] for u in preview}, {125})
+        before = self.money()
+        result = self.synth("grace_synth", (1, 0), (1, 1))
+        self.assertEqual((result["new_ryo"], result["new_param"]["awake_param"]["cost"]), (before - 125, 125))
+
+    @patch("game.character_synthesis.randbelow", lambda _: 99)
+    def test_level_ten_preview_matches_deduction_without_changing_sale_rate(self):
+        self.grant(2968, 0, lv=10, exp=1500)
+        self.grant(7993, 0)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", money=1000)
+        page = self.post("request_mypage_chara")
+        self.assertEqual((page["ryo_cost_rate"], page["ryo_lv_rate"]), (0.25, 1.0))
+        before = self.money()
+        result = self.synth("synth", (2968, 0), (7993, 0))
+        self.assertEqual(result["new_ryo"], before - 650)

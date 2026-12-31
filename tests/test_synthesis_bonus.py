@@ -60,4 +60,5 @@ class SynthesisBonusTests(SignedRequestCase):
             clock.return_value += 172800
             self.assertFalse(self.post("request_syn_cam")["enableFlag"])
             full_price = self.feed(3)
-            self.assertEqual(full_price["new_ryo"], before - 152 - 101 * result["new_param"]["lv"])
+            # 450 经验达到 4 级，单张 101 × 1.75 截断为 176。
+            self.assertEqual(full_price["new_ryo"], before - 152 - 176)

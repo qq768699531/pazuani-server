@@ -475,6 +475,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 # here, leaving acquisition receipts and first_flag intact.
                 if definition.get("costume_model_id"):
                     projected["is_first"] = False
+                projected["awake_param"]["cost"] = definition["awake_param"]["cost"]
                 character_definitions.project_awake_model(projected["awake_param"], definition)
                 character_definitions.project_stats(projected, source)
                 return projected

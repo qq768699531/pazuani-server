@@ -361,10 +361,21 @@ class ShopLiveTests(SignedRequestCase):
         self.assertEqual(sum("new_anitama" in r for r in results), 1)
         self.assertEqual(self.count(row["em_item_id"]), 1)
 
+    def test_medals_are_not_for_sale_even_with_a_saved_exchange_id(self):
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=500)
+        before = wallet.balance(self.db, "1"), self.count(18), self.count(19)
+        offers = self.post("request_exchange_anitama", exchange_type=2)["m_exchange_list"]
+        self.assertFalse({18, 19} & {row["em_item_id"] for row in offers})
+        for key in (2000018, 2000019):
+            self.post("request_exchange_anitama_execute", em_id=key,
+                      expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
+        self.assertEqual((wallet.balance(self.db, "1"), self.count(18), self.count(19)), before)
+
     def test_new_save_can_exchange_a_real_expansion_or_campaign_ticket_and_consume_it(self):
         rows = {row["em_item_id"]: row for row in
                 self.post("request_exchange_anitama", exchange_type=2)["m_exchange_list"]}
-        self.assertTrue({2, 5, 6, 7, 11, 12, 14, 15, 17, 18, 19, 25, 37} <= rows.keys())
+        self.assertTrue({2, 5, 6, 7, 11, 12, 14, 15, 17, 25, 37} <= rows.keys())
         self.assertEqual([rows[k]["icon_id"] for k in (2, 11, 12, 14, 15, 17, 25)],
                          [47, 55, 56, 57, 58, 140, 180])
         with core.transaction(self.db, Activities) as tx:

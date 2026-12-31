@@ -10,7 +10,7 @@ from game.evolution_materials import BY_NAME
 from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
-from tools import initial_data
+from tools import initial_data, training_balance
 
 
 # 武将初始值取[同形态资料](character_data/character_sources.json)，缺失的成长端点沿用项目配置。
@@ -29,6 +29,7 @@ def seed_data():
     data = json.loads(SEED.read_bytes())
     if data.keys() != TABLES:
         raise ValueError("unexpected seed tables")
+    training_balance.initialize(data)
     return data
 
 

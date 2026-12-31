@@ -18,8 +18,9 @@ def _add_synthesis_data(self, user_id, data):
     data.update({
         "synCamData": campaign,
         "awakeRaccoonDog": synthesis_rules["awakening_materials"],
-        "ryo_cost_rate": 1.0,
-        "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
+        # MyPageChara 0x549BE8 将响应 0x28/0x30 分别复制给强化和出售倍率。
+        "ryo_cost_rate": synthesis_rules["powerup_level_cost_rate"],
+        "ryo_lv_rate": 1.0,
     })
 
 

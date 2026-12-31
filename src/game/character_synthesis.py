@@ -37,12 +37,23 @@ def load_rules(path):
     rules = definition_database.read_rules(path,
                                            "character_synthesis_rules")
     integer_fields = ("material_base_experience", "material_experience_rate",
-                      "powerup_money_per_material", "powerup_level_cost_rate",
+                      "powerup_money_per_material",
                       "awakening_max_level", "awakening_attribute_per_level")
-    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | {"awakening_materials"}
+    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | {
+            "awakening_materials", "training_percent", "powerup_level_cost_rate"}
+            or type(rules["powerup_level_cost_rate"]) not in (float, int)
+            or not 0 <= rules["powerup_level_cost_rate"] <= MAX_INT
             or any(type(rules[k]) is not int or not 0 <= rules[k] <= MAX_INT for k in integer_fields)
             or not 1 <= rules["awakening_max_level"] <= 99):
         raise ValueError("invalid synthesis rules")
+    rates = rules["training_percent"]
+    if not isinstance(rates, dict) or not rates:
+        raise ValueError("missing training rates")
+    for key, pair in rates.items():
+        if (not key.isascii() or not key.isdecimal() or not isinstance(pair, list) or len(pair) != 2
+                or any(type(v) is not int or not 0 < v <= MAX_INT for v in pair)
+                or any(v > MAX_INT for v in synthesis.training_rates(rules, int(key)))):
+            raise ValueError("invalid training rates")
     materials = rules["awakening_materials"]
     # This list is also returned as the original client `awakeRaccoonDog`
     # payload, so each item keeps the protocol key `rarity` for its star limit.
@@ -90,22 +101,23 @@ def level_data(catalog, path):
     # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
     experience = [character_cumulative_experience_for_level(
         level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
-    materials = {}
+    prices = {key: synthesis.training_rates(rules, key) for key in stars}
+    normal_ids = set(stars)
     for key in training_cats.PROFILES.keys() & catalog.keys():
         unit = catalog[key]
         base = training_cats.base_experience(key, unit["param"])
         if base is not None:
             special = training_cats.RARITY_OFFSET + unit["star_id"]
-            if special in stars:
+            if special in normal_ids or (special in prices and prices[special][0] != base):
                 raise ValueError("duplicate material star definition")
             stars[special] = unit["star_level"]
-            materials[special] = base
+            prices[special] = base, prices[unit["star_id"]][1]
     return {
         "rarity": [{
             "rarity_id": star_id, "em_uptableid": 0, "em_sell": 0,
             "em_getexprate": rules["material_experience_rate"],
-            "em_base_exp": materials.get(star_id, rules["material_base_experience"]),
-            "em_needmoneypu": rules["powerup_money_per_material"],
+            "em_base_exp": prices[star_id][0],
+            "em_needmoneypu": prices[star_id][1],
             "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],
         "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
@@ -126,6 +138,8 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         rules = load_rules(definitions)
         progression = numeric_rules.load_character_progression(definitions)
         target = _read_character(transaction, user_id, target_id)
+        if catalog is not None:
+            target["awake_param"]["cost"] = catalog[target["char_id"]]["awake_param"]["cost"]
         capability = transaction.grace_capability(target["char_id"])
         starter_id = transaction.starter_character(user_id)[0]
         materials = []

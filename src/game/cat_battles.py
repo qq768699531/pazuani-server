@@ -21,7 +21,8 @@ def deadline(catalog):
     remaining = 12 * 3600 - now % 86400
     if not 0 < remaining <= 3600 or not catalog:
         return None
-    for key, (model, book, star, _) in training_cats.PROFILES.items():
+    for key in {enemy[0] for tier in _FINALS for enemy in tier}:
+        model, book, star, _ = training_cats.PROFILES[key]
         unit = catalog.get(key)
         if (not gifts.available(key, unit)
                 or (unit["model_id"], unit["collection_no"], unit.get("star_id")) != (model, book, star)
