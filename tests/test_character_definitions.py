@@ -314,7 +314,8 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         # 同形态的属性有独立记录，不依赖三围是否齐全。
         self.assertEqual(catalog[445]["param"]["em_attribute"], 4)
         self.assertEqual(catalog[5046]["param"]["em_attribute"], 1)
-        for key in (2005, 10080):
+        self.assertTrue(definitions.stock_character(catalog, 2005, db=seed_db())["skill"])
+        for key in (5181, 10080):
             card = definitions.stock_character(catalog, key, db=seed_db())
             self.assertEqual(card["param"]["em_spat"]["em_geo"], 0)
             self.assertEqual(card["skill"], [])

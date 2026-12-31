@@ -11,12 +11,12 @@ from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
 from tools import initial_data, training_balance
-from tools.character_data import level_balance, stat_balance, video_923
+from tools.character_data import level_balance, skill_balance, stat_balance, video_923
 
 
 # 武将初始值取[同形态资料](character_data/character_sources.json)，缺失的成长端点沿用项目配置。
 # 属性另核对[纪念版记录](character_data/character_reference.csv)与[配对](character_data/shiny.csv)。
-# 无记录的技能用「なし」，原包 v63000 以 em_geo=0 和未定能力类型表示无技能。
+# 明确无技能的形态用「なし」，原包 v63000 以 em_geo=0 和未定能力类型表示无技能。
 # v63000 ARM64 的 AwakeParam (0x6D6AFC) 清零 sp_up。BattleSlot.getDf (0x6D7A40)
 # 会叠加防御成长，敌方防御、回合与击破奖励由关卡提供，不从玩家卡片继承。
 SEED = Path(__file__).with_name("seed.json")
@@ -34,6 +34,7 @@ def seed_data():
     stat_balance.initialize(data)
     level_balance.initialize(data)
     video_923.initialize(data)
+    skill_balance.initialize(data)
     return data
 
 

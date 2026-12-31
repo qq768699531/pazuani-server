@@ -276,7 +276,9 @@ def skill_text(skill):
 def add_skills(db, records, entries):
     next_id = 1 + max(item["id"] for group in records[2:4] for item in group)
     effects = {entry["id"]: entry["param"] for entry in records[3]}
-    existing = {entry["name"]: entry for entry in records[2] if entry["kind"] == "skill"}
+    # 后续找到原始记录时独立导入，不复用或覆盖补录的推算效果。
+    existing = {entry["name"]: entry for entry in records[2]
+                if entry["kind"] == "skill" and not entry["description"].endswith("（推定）")}
     assigned = {}
     for skill in entries:
         name = skill_name(skill)

@@ -20,6 +20,11 @@ class GroupTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         folder = temporary.name
         paths = test_db(folder)
+        # 没有原图数值的字段应保留导入前的成长配置。
+        with core.connect(paths) as db:
+            prior = {m: stats for m, *stats in db.execute(
+                "SELECT model_id,em_hpmax,em_atmax,em_remax,em_remini FROM character_parameters "
+                "JOIN character_models USING(id) WHERE model_id IN (3434,3435,4793)")}
         restore_characters.restore(paths, commit=True)
         restore_characters.restore(paths, artwork=True, commit=True)
         restore_posters.restore(paths, True)
@@ -66,11 +71,11 @@ class GroupTests(unittest.TestCase):
                     JOIN character_models m ON c.id=m.id JOIN character_skills k ON c.id=k.id
                     JOIN specials s ON k.special_id=s.id JOIN skills a ON k.skill_1=a.id
                     JOIN skills b ON k.skill_2=b.id WHERE m.model_id=%s""", (model,)).fetchone())
-            self.assertEqual(panel(3434)[1:4], (100, 100, 100))
+            self.assertEqual(panel(3434)[1:4], tuple(prior[3434][:3]))
             self.assertEqual(panel(3435)[1:4], (2682, 3440, 136))
             self.assertEqual(db.execute("SELECT em_remini FROM character_parameters JOIN character_models USING(id) WHERE model_id=3435")
-                             .fetchone()[0], 100)
-            self.assertEqual(panel(4793), (5, 100, 100, 100, "極楽激", "神気血気・嵐LV2", "嵐の召喚"))
+                             .fetchone()[0], prior[3435][3])
+            self.assertEqual(panel(4793), (5, *prior[4793][:3], "極楽激", "神気血気・嵐LV2", "嵐の召喚"))
             self.assertEqual(panel(4794)[:5], (6, 1923, 2133, 1043, "極楽激"))
             self.assertNotIn("skills", reviewed["4794"])
             self.assertEqual(panel(5139)[5:], ("螺旋突き", "なみのり"))
