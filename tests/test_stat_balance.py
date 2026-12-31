@@ -42,7 +42,10 @@ class StatBalanceTests(unittest.TestCase):
         for old, new in zip(table["rows"], data["character_parameters"]["rows"], strict=True):
             key = old[0]
             art = is_artwork_only(key, {"model_id": models[key]})
+            flat = all(old[i] == old[j] for i, j in zip(cols[:3], cols[3:]))
             for index in cols + [hp]:
+                if not art and flat and index in cols[3:]:
+                    continue
                 if art or old[index] != 100:
                     self.assertEqual(old[index], new[index], key)
             if not art:
@@ -61,3 +64,49 @@ class StatBalanceTests(unittest.TestCase):
         self.assertLess(sum(stats[2296][:3]), sum(stats[2297][:3]))
         self.assertLess(sum(stats[2271][:3]), sum(stats[2297][:3]))
         self.assertEqual(cards[2296], [100] * 6)
+
+    def test_flat_growth_keeps_reported_caps_and_reaches_each_endpoint(self):
+        from game.character_growth import player_rates
+        from game.domain.numeric_rules import single_precision
+        data = seed_data()
+        table = data["character_parameters"]
+        models = {key: model for key, model, *_ in data["character_models"]["rows"]
+                  if not is_artwork_only(key, {"model_id": model})}
+        rows = {models[r[0]]: dict(zip(table["columns"], r)) for r in table["rows"] if r[0] in models}
+        fixed = set()
+        for model, row in rows.items():
+            low, high = (tuple(row[k] for k in cols)
+                         for cols in (stat_balance.COLUMNS[:3], stat_balance.COLUMNS[3:]))
+            if low == high:
+                fixed.add(model)
+            rates = row | player_rates(row)
+            for i, stat in enumerate(("hp", "at", "re")):
+                gain = single_precision(rates[f"em_{stat}rate"] * (row["em_maxlv"] - 1))
+                self.assertEqual(low[i] + int(gain), high[i], (model, stat))
+        self.assertEqual(fixed, {5027, 10018})
+        self.assertEqual(rows[173]["em_remax"], 194)
+        self.assertGreater(rows[173]["em_hpmax"], 2855)
+        self.assertEqual(rows[84]["em_hpmax"], 1122)
+        self.assertGreater(rows[45]["em_atmax"], 31)
+        for model in range(200015, 200019):
+            for k in stat_balance.COLUMNS:
+                self.assertEqual(rows[model][k], rows[200019][k])
+
+    def test_growth_respects_manual_rates_and_keeps_shiny_and_evolution_order(self):
+        data = json.loads(SEED.read_bytes())
+        table = data["character_parameters"]
+        rows = {r[0]: r for r in table["rows"]}
+        cols = table["columns"]
+        rows[45][cols.index("em_hprate")] = 0.5
+        for key in ("em_atmini", "em_atmax"):
+            rows[49][cols.index(key)] = 777
+        old = [rows[k][:] for k in (45, 49)]
+        stat_balance.initialize(data)
+        self.assertEqual(old, [rows[k] for k in (45, 49)])
+
+        def total(model):
+            return sum(rows[model][cols.index(k)] for k in stat_balance.COLUMNS[3:])
+
+        for base, stronger in ((61, 62), (716, 732), (717, 733), (872, 877), (882, 887)):
+            self.assertLess(total(base), total(stronger))
+        self.assertLess(rows[887][cols.index("em_hpmax")], 2 * rows[882][cols.index("em_hpmax")])

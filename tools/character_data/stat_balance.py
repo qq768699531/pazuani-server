@@ -204,6 +204,98 @@ def complete(cards, routes):
     return result
 
 
+# 未能直接对应原图的旧模板，只处理核对过的初值。浅井三姊妹的星级缺失，
+# 参照同名、同为 Lv60 且初值接近的 1222 分组，不修改实际星级。
+FLAT_TEMPLATES = {
+    387: (889, 824, 542), 664: (896, 816, 240), 1294: (1083, 1053, 168),
+    1949: (872, 624, 213), 2331: (1011, 1358, 125),
+    8529: (500, 20, 150), 8530: (800, 30, 200), 8531: (1000, 40, 250),
+}
+
+
+def growth_caps(cards, routes):
+    """仅为两端重复的模板补满级值。配对样本只取原始记录，估值不向下传播。"""
+    facts = reported()
+    levels = samples()[0]
+    pairs = ref.shiny_pairs()
+    adjacent = _links(routes, cards)
+    ratios = {}
+    pools = defaultdict(list)
+    for (m, j), low in facts.items():
+        high = facts.get((m, j + 3))
+        if m in MATERIALS or j >= 3 or not low or not high or high <= low:
+            continue
+        star, _, series = groups()[m]
+        ratios[m, j] = high / low
+        if series:
+            pools[star, series, j].append((high / low, high - low))
+
+    def factor(m, j, value):
+        star, _, series = groups()[1222 if m == 1294 else m]
+        base = pairs[m][0] if m in pairs else m
+        if (base, j) in ratios and groups()[base][0] == star:
+            # 闪光初值可能偏科，以普通版增量和同星倍率约束单项极端放大。
+            gain = facts[base, j + 3] - facts[base, j]
+            return median((ratios[base, j], 1 + gain / value, levels[star, j]))
+        family = pools[star, series, j]
+        typical = levels[star, j]
+        if len(family) >= 3:
+            factors, gains = zip(*family)
+            typical = median((typical, median(factors), 1 + median(gains) / value))
+        # 进化前后用相对各自星级的成长偏差，避免直接套用低星倍率。
+        related = [levels[star, j] * ratios[n, j] / levels[groups()[n][0], j]
+                   for n in adjacent[m] | adjacent[base] if (n, j) in ratios]
+        return (typical + median(related)) / 2 if related else typical
+
+    bonuses = defaultdict(list)
+    for shiny, (base, _) in pairs.items():
+        if all((k, j) in facts for k in (base, shiny) for j in range(3, 6)):
+            total = sum(facts[base, j] for j in range(3, 6))
+            bonuses[groups()[base][0]].append(sum(facts[shiny, j] for j in range(3, 6)) / total)
+
+    result = {}
+    for m, values in cards.items():
+        if values[:3] != values[3:]:
+            continue
+        source = VARIANTS.get(m, ref.research_data.portrait_matches.get(str(m), {}).get("source", m))
+        low = tuple(values[:3])
+        if low != FLAT_TEMPLATES.get(source, tuple(facts.get((source, j)) for j in range(3))):
+            continue
+        # FC2 No.153 的恢复及 No.814 的三围均有相同的初值和满级记录。
+        result[m] = []
+        for j, v in enumerate(low):
+            cap = facts.get((m, j + 3), facts.get((source, j + 3)))
+            if cap is None:
+                cap = max(v + 1, round(v * factor(source, j, v)))
+                # 二星素浪人只有初值，避免低星样本把生命推到下一阶初值的两倍。
+                if source in (61, 65, 69):
+                    cap = min(cap, facts[source + 1, j])
+            result[m].append(cap)
+
+    # 普通版与闪光版的强项可能不同。总和倒挂时仅缩放缺失的增量，保留各自初值。
+    for shiny, (base, _) in pairs.items():
+        if not (base in result or shiny in result) or base not in cards or shiny not in cards:
+            continue
+        star = groups()[base][0]
+        if len(bonuses[star]) < 3 or groups()[shiny][0] != star:
+            continue
+        normal = sum(result.get(base, cards[base][3:]))
+        special = sum(result.get(shiny, cards[shiny][3:]))
+        if special >= normal:
+            continue
+        m = shiny if shiny in result else base
+        if any((m, j) in facts for j in range(3, 6)):
+            continue
+        bonus = median(bonuses[star])
+        target = normal * bonus if m == shiny else special / bonus
+        low = cards[m][:3]
+        gain = sum(result[m]) - sum(low)
+        if gain > 0 and target > sum(low):
+            scale = (target - sum(low)) / gain
+            result[m] = [a + max(1, round((b - a) * scale)) for a, b in zip(low, result[m])]
+    return result
+
+
 def initialize(data):
     models = {key: m for key, m, *_ in data["character_models"]["rows"]
               if not is_artwork_only(key, {"model_id": m})}
@@ -214,7 +306,20 @@ def initialize(data):
     if len(rows) != len(models):
         raise ValueError("missing or duplicate stat model")
     cards = {m: [r[i] for i in cols] for m, r in rows.items()}
-    for m, values in complete(cards, data["evolution_routes"]["rows"]).items():
+    routes = data["evolution_routes"]["rows"]
+    cards = complete(cards, routes)
+    rates = [table["columns"].index(f"em_{stat}rate") for stat in ("hp", "at", "re")]
+    level = table["columns"].index("em_maxlv")
+    for m, high in growth_caps(cards, routes).items():
+        row = rows[m]
+        if row[level] <= 1 or any(row[i] != 1.0 for i in rates):
+            continue
+        cards[m][3:] = high
+        if cards[m][:3] == high:
+            # player_rates 对三项都固定的卡保留原始倍率，模板 1 会导致每级多加一点。
+            for i in rates:
+                row[i] = 0.0
+    for m, values in cards.items():
         row = rows[m]
         if row[hp] == row[cols[0]]:
             row[hp] = values[0]
