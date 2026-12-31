@@ -9,7 +9,7 @@ from game import (
     character_definitions, character_evolution, character_inventory, grace, numeric_rules,
     puzzle_rules, server_clock,
 )
-from game.domain import synthesis, training_cats
+from game.domain import numeric_rules as growth, synthesis, training_cats
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, character_cumulative_experience_for_level
 
 
@@ -36,11 +36,13 @@ def parameters(path, user):
 def load_rules(path):
     rules = definition_database.read_rules(path,
                                            "character_synthesis_rules")
-    integer_fields = ("material_base_experience", "material_experience_rate",
+    rate_fields = ("material_experience_rate", "cat_experience_rate")
+    integer_fields = ("material_base_experience",
                       "powerup_money_per_material",
                       "awakening_max_level", "awakening_attribute_per_level")
-    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | {
+    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | set(rate_fields) | {
             "awakening_materials", "training_percent", "powerup_level_cost_rate"}
+            or any(type(rules[k]) not in (int, float) or not 0 <= rules[k] <= 1 for k in rate_fields)
             or type(rules["powerup_level_cost_rate"]) not in (float, int)
             or not 0 <= rules["powerup_level_cost_rate"] <= MAX_INT
             or any(type(rules[k]) is not int or not 0 <= rules[k] <= MAX_INT for k in integer_fields)
@@ -99,8 +101,6 @@ def level_data(catalog, path):
             raise ValueError("invalid character star definition")
     # v63000 LvupNew.getExp (0x6D6BAC) adds one at index lv-2.
     # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
-    experience = [character_cumulative_experience_for_level(
-        level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
     prices = {key: synthesis.training_rates(rules, key) for key in stars}
     normal_ids = set(stars)
     for key in training_cats.PROFILES.keys() & catalog.keys():
@@ -112,15 +112,19 @@ def level_data(catalog, path):
                 raise ValueError("duplicate material star definition")
             stars[special] = unit["star_level"]
             prices[special] = base, prices[unit["star_id"]][1]
+    tables = {star: growth.character_table(star) for star in stars}
     return {
         "rarity": [{
-            "rarity_id": star_id, "em_uptableid": 0, "em_sell": 0,
-            "em_getexprate": rules["material_experience_rate"],
+            "rarity_id": star_id, "em_uptableid": tables[star_id], "em_sell": 0,
+            "em_getexprate": synthesis.inheritance_rate(rules, cat=star_id not in normal_ids),
             "em_base_exp": prices[star_id][0],
             "em_needmoneypu": prices[star_id][1],
             "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],
-        "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
+        "lvupNew": [
+            {"em_uptableid": table, "exp_array": [xp - 1 for xp in
+                growth.character_thresholds(progression, maximum + 1, table)[1:]]}
+            for table in sorted(set(tables.values()))],
     }
 
 
@@ -172,7 +176,8 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             # Stored exp is also the next synthesis's material value. Do not
             # carry excess experience through a chain of max-level recruits.
             maximum = updated["lv"]
-            updated["exp"] = character_cumulative_experience_for_level(maximum, progression, maximum)
+            updated["exp"] = character_cumulative_experience_for_level(
+                maximum, progression, maximum, table=growth.unit_table(updated["param"]))
         wallet = transaction.wallet_balance(user_id)
         if wallet is None or wallet[0] < cost:
             raise ValueError("insufficient synthesis money")

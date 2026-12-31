@@ -54,11 +54,16 @@ def awakening_bonus(level, rules):
     return sum(max(min(base, 1), base - i // 20) for i in range(level))
 
 
+def inheritance_rate(rules, *, cat):
+    return rules["cat_experience_rate" if cat else "material_experience_rate"]
+
+
 def _material_exp(material, target, rules):
     cat = training_cats.base_experience(material["char_id"], material["param"])
     base = training_rates(rules, material["param"]["rarity_id"])[0] if cat is None else cat
-    value = base + int(
-        single_precision(single_precision(material["exp"]) * single_precision(rules["material_experience_rate"])))
+    # Rarity.CalcPowerUpExp (0x6D6C70) 先截断累计经验乘积，再加基础值并计算同属性加成。
+    rate = inheritance_rate(rules, cat=cat is not None)
+    value = base + int(single_precision(single_precision(material["exp"]) * single_precision(rate)))
     if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
         value = int(single_precision(single_precision(value) * 1.5))
     if value > MAX_INT:
@@ -122,7 +127,7 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         experience = numeric_rules.add_total_experience(target["exp"], gained)
         updated["exp"] = experience
         updated["lv"] = numeric_rules.character_level_for_total_experience(
-            experience, progression, maximum)
+            experience, progression, maximum, table=numeric_rules.unit_table(target["param"]))
         _, fee = training_rates(rules, target["param"]["rarity_id"])
         # ARM64 0x751128–0x75113C 先截断单张价格，再乘张数。
         cost = int(fee * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1))) * len(materials)

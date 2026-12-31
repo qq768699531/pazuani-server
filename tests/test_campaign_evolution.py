@@ -77,26 +77,28 @@ class CampaignEvolutionTests(SignedRequestCase):
         self.assertEqual((starter["char_id"], starter["lv"]), (1, 1))
         self.assertEqual(self.post("request_evo_item_stock")["item_array"], [])
 
-        # Three separate groups of five guaranteed recruits. All intermediates
-        # stay below their cap, and the starter consumes all three in one batch.
-        materials = []
-        # Wait a day between groups so the higher original costs come from natural recovery.
+        # 初级关每场固定掉落足轻。每组六只合成一只，分两次喂给主将。
         start = server_clock.unix_seconds()
         clock = self.enterContext(patch("game.server_clock.unix_seconds", return_value=start))
-        for _ in range(3):
+        materials = []
+        for _ in range(8):
             clock.return_value += 86400
-            trained, = self.clear(2001)["chara_array"]
-            for _ in range(4):
-                recruit, = self.clear(2001)["chara_array"]
-                self.assertEqual(recruit["char_id"], 21)
-                trained = self.reinforce(recruit, trained)
-            self.assertEqual(trained["exp"], 1218)
+            recruits = [self.clear(2001)["chara_array"][0] for _ in range(6)]
+            self.assertEqual({u["char_id"] for u in recruits}, {21})
+            trained = self.reinforce(*recruits)
+            self.assertEqual(trained["exp"], 750)
             materials.append(trained)
-        starter = self.reinforce(starter, *materials)
-        self.assertEqual((starter["lv"], starter["exp"]), (20, 5719))
+        clock.return_value += 86400
+        surplus = [self.clear(2001)["chara_array"][0] for _ in range(5)]
+        self.post("request_stock_sell", chara_list=json.dumps([
+            dict(chara_id=u["char_id"], serial_no=u["serial_no"]) for u in surplus]))
+        starter = self.reinforce(starter, *materials[:3])
+        self.assertEqual(starter["exp"], 2136)
+        starter = self.reinforce(starter, *materials[3:])
+        self.assertEqual((starter["lv"], starter["exp"]), (20, 5354))
         missing = self.post("request_evo_chara_id", em_id=1, awake_lv=0)
         before = self.materials(), self.post("request_update_money")
-        self.assertEqual(before[0], {1001: 15, 1011: 15})
+        self.assertEqual(before[0], {1001: 53, 1011: 53})
         self.evolve(starter, missing, expected=400)
         self.assertEqual((self.materials(), self.post("request_update_money")), before)
 
@@ -106,11 +108,11 @@ class CampaignEvolutionTests(SignedRequestCase):
         preview = self.post("request_evo_chara_id", em_id=1, awake_lv=0)
         self.assertEqual(preview["evo_chara_id"], 2)
         self.assertEqual([(m["item_id"], m["num"]) for m in preview["material_array"]],
-                         [(1001, 15), (1002, 1)])
+                         [(1001, 53), (1002, 1)])
         money = self.post("request_update_money")["money"]
         self.assertEqual(self.evolve(starter, preview)["ryo"], money - 100)
         self.assertEqual(self.post("request_update_money")["money"], money - 100)
-        self.assertEqual(self.materials(), {1001: 14, 1011: 15, 1021: 1})
+        self.assertEqual(self.materials(), {1001: 52, 1011: 53, 1021: 1})
         stock = self.post("request_stock")["stock_array"]
         self.assertFalse(any(c["char_id"] in (1, 21) for c in stock))
         evolved, = [c for c in stock if c["char_id"] == 2]

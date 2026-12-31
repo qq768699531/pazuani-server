@@ -241,6 +241,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual([r["serial_no"] for r in units], list(range(12)))
         self.assertEqual([r["is_first"] for r in units], [True] + [False] * 11)
         self.assertEqual([r["lv"] for r in units], [1] + [2] * 10 + [1])
+        self.assertEqual([r["exp"] for r in units], [0] + [101] * 10 + [0])
 
     def test_batch_failure_rolls_back_serials_and_discovery(self):
         from game import character_collection

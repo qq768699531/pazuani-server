@@ -119,6 +119,14 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(character_inventory.stock(self.path, "two", self.catalog), other)
         self.assertEqual(wallet.balance(self.path, "one"), previous_wallet)
 
+    def test_high_rarity_edits_use_the_same_level_and_total_experience_boundaries(self):
+        record = self.records("two")[0]
+        self.assertEqual(record["char_id"], 3)
+        for edits, level, total in ((dict(lv=2), 2, 201), (dict(exp=200), 1, 200),
+                                    (dict(lv=30), 30, 20802), (dict(exp=22022), 31, 22022)):
+            record = admin.update_instances(self.path, "two", [self.change(record, **edits)])["instances"][0]
+            self.assertEqual((record["values"]["lv"], record["values"]["exp"]), (level, total))
+
     def test_batch_is_atomic_strict_and_user_scoped(self):
         records = self.records()
         for invalid in (

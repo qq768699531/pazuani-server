@@ -1,9 +1,12 @@
 """Domain-specific validators and calculators for editable provisional game rules."""
 
 import struct
+from bisect import bisect_right
 from collections.abc import Mapping
+from functools import lru_cache
 from types import MappingProxyType
 
+from . import training_cats
 from .experience import ExperienceCurve
 
 
@@ -120,10 +123,33 @@ def _validate_commander_progression(data):
         _integer(growth["cap"], label + ".cap", minimum=growth["base"])
 
 
+def character_table(rarity):
+    # 原包 CharacterLvupResponse.getExp (0x6D6CD0) 先按 rarity_id 查 em_uptableid。
+    # [原图及缺口](../../../docs/CHARACTER_XP.md) 低星与强化猫暂共用第一张表。
+    return int(5 <= rarity < training_cats.RARITY_OFFSET)
+
+
+def unit_table(param):
+    if training_cats.base_experience(param["em_id"], param) is not None:
+        return 0
+    return character_table(param["rarity_id"])
+
+
 def _validate_character_progression(data):
-    _keys(data, ("initial_level", "initial_total_experience", "experience_formula", "breakthrough"),
+    _keys(data, ("initial_level", "initial_total_experience", "experience_tables", "breakthrough"),
           "character progression")
-    _validate_initial_experience(data, "character")
+    _keys(data["experience_tables"], ("0", "1"), "character experience tables")
+    _integer(data["initial_level"], "initial level", minimum=1, maximum=1)
+    _integer(data["initial_total_experience"], "initial experience", maximum=0)
+    for points in data["experience_tables"].values():
+        if not isinstance(points, Mapping) or "1" not in points or len(points) < 2:
+            raise ValueError("missing character experience samples")
+        previous = 0
+        for key, amount in sorted(points.items(), key=lambda pair: int(pair[0])):
+            if str(int(key)) != key or not 1 <= int(key) <= 10000:
+                raise ValueError("invalid character experience level")
+            _integer(amount, "level experience", minimum=previous + 1)
+            previous = amount
     breakthrough = data["breakthrough"]
     _keys(breakthrough, ("max_tier", "level_cap_increase_per_tier"), "character breakthrough")
     _integer(breakthrough["max_tier"], "character breakthrough max tier", minimum=1, maximum=1000)
@@ -150,21 +176,38 @@ def validate_character_level(level, progression, em_maxlv, breakthrough_tier=0):
     return level
 
 
+@lru_cache(maxsize=64)
+def _thresholds(points, maximum):
+    # 在相邻的单级经验记录间线性插值，最后一段延续斜率。正数四舍五入。
+    totals = [0]
+    index = 1
+    for level in range(1, maximum):
+        if level > points[index][0] and index + 1 < len(points):
+            index += 1
+        start, a = points[index - 1]
+        end, b = points[index]
+        gain = a + ((level - start) * (b - a) + (end - start) // 2) // (end - start)
+        totals.append(add_total_experience(totals[-1], gain))
+    return tuple(totals)
+
+
+def character_thresholds(progression, maximum, table):
+    _integer(maximum, "experience table length", minimum=1, maximum=10001)
+    points = progression["experience_tables"][str(table)]
+    return _thresholds(tuple(sorted((int(k), v) for k, v in points.items())), maximum)
+
+
 def character_cumulative_experience_for_level(level, progression, em_maxlv,
-                                              breakthrough_tier=0):
-    max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
-    if type(level) is not int or not 1 <= level <= max_level:
-        raise ValueError("character level is outside its level cap")
-    return commander_cumulative_experience_for_level(
-        level, progression["experience_formula"])
+                                              breakthrough_tier=0, *, table=0):
+    validate_character_level(level, progression, em_maxlv, breakthrough_tier)
+    return character_thresholds(progression, level, table)[-1]
 
 
 def character_level_for_total_experience(total_experience, progression,
-                                         em_maxlv, breakthrough_tier=0):
-    if type(total_experience) is not int or not 0 <= total_experience <= MAX_CLIENT_INT:
-        raise ValueError("invalid character total experience")
-    max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
-    return ExperienceCurve(**progression["experience_formula"]).level_for(total_experience, cap=max_level)
+                                         em_maxlv, breakthrough_tier=0, *, table=0):
+    _integer(total_experience, "character total experience")
+    maximum = character_max_level(progression, em_maxlv, breakthrough_tier)
+    return bisect_right(character_thresholds(progression, maximum, table), total_experience)
 
 
 def _validate_recovery(data):

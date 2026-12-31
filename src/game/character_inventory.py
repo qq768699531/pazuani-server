@@ -11,7 +11,7 @@ from game import (
 )
 from game.domain.formation import FORMATION_SLOTS, LEADER_SLOT, starter_slots
 from game.domain.numeric_rules import (
-    MAX_CLIENT_INT, character_cumulative_experience_for_level, is_client_int, validate_display_name,
+    MAX_CLIENT_INT, character_cumulative_experience_for_level, is_client_int, unit_table, validate_display_name,
 )
 
 
@@ -188,7 +188,7 @@ class GrantBatch:
             if self.progression is None:
                 self.progression = numeric_rules.load_character_progression(definition_database.shared(self.tx))
             unit["exp"] = character_cumulative_experience_for_level(
-                level, self.progression, unit["param"]["em_maxlv"])
+                level, self.progression, unit["param"]["em_maxlv"], table=unit_table(unit["param"]))
             unit["lv"] = level
         unit["is_first"] = previous is None
         add_character(self.tx, self.user, char, serial, encode_character(unit))

@@ -438,7 +438,7 @@ class TrainingBalanceTests(SignedRequestCase):
         preview = self.post("request_mypage_chara")
         unit = next(u for u in preview["stockCharaList"] if u["char_id"] == 2968)
         self.assertEqual((unit["param"]["cost"], unit["param"]["em_grace_max"],
-                          unit["isGraceSynthesis"], unit["awake_param"]["cost"]), (28, 2, True, 200))
+                          unit["isGraceSynthesis"], unit["awake_param"]["cost"]), (23, 2, True, 200))
         rates = {r["rarity_id"]: r for r in self.post("request_lvup_param")["rarity"]}
         self.assertEqual((rates[7]["em_base_exp"], rates[7]["em_needmoneypu"]), (2000, 200))
         money = self.money()
@@ -479,7 +479,7 @@ class TrainingBalanceTests(SignedRequestCase):
 
     @patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_level_ten_preview_matches_deduction_without_changing_sale_rate(self):
-        self.grant(2968, 0, lv=10, exp=1500)
+        self.grant(2968, 0, lv=10, exp=3402)
         self.grant(7993, 0)
         with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=1000)

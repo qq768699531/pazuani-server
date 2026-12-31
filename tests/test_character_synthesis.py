@@ -32,7 +32,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class SynthesisLimitTests(SignedRequestCase):
 
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
-    def test_same_attribute_chain_cannot_pass_excess_experience_through_max_level_units(self):
+    def test_same_attribute_chain_only_inherits_half_the_material_experience(self):
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "8")
@@ -55,12 +55,12 @@ class SynthesisLimitTests(SignedRequestCase):
                 experience.append(unit["exp"])
             previous = recruit["serial_no"]
 
-        # Level 10 starts at sum(100 + 10*i + i*i for i in range(9)).
-        self.assertEqual(experience, [150, 375, 712, 1218, 1464, 1464])
+        # 每次先截断一半累计经验，再叠加基础 100 和同属性加成。
+        self.assertEqual(experience, [150, 262, 346, 409, 456, 492])
         saved = self.post("request_stock", "8", session_id="resumed")["stock_array"]
         soldier, = [unit for unit in saved if unit["char_id"] == 21]
-        self.assertEqual((soldier["lv"], soldier["exp"]), (10, 1464))
-        self.assertEqual(feed((1, 0), previous)["exp"], 2346)
+        self.assertEqual((soldier["lv"], soldier["exp"]), (4, 492))
+        self.assertEqual(feed((1, 0), previous)["exp"], 519)
 
 
 class SynthesisTests(unittest.TestCase):
@@ -146,7 +146,7 @@ class SynthesisTests(unittest.TestCase):
         result = character_synthesis.synthesize(
             self.path, "one", (1, 0), [(1, 1)], "level", catalog=self.catalog)
         updated = result["new_param"]
-        self.assertEqual((updated["lv"], updated["param"]["em_maxlv"], updated["exp"]), (3, 3, 211))
+        self.assertEqual((updated["lv"], updated["param"]["em_maxlv"], updated["exp"]), (3, 3, 219))
         stock = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual({unit["param"]["em_maxlv"] for unit in stock}, {3})
         with self.assertRaisesRegex(ValueError, "maximum level"):
@@ -427,6 +427,43 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 2)
         self.assertEqual(result["new_ryo"], 99800)
         self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 2)
+
+    def test_original_experience_tables_and_material_preview(self):
+        data = character_synthesis.level_data(self.catalog, self.path)
+        tables = {r["em_uptableid"]: r["exp_array"] for r in data["lvupNew"]}
+        rates = {r["rarity_id"]: r for r in data["rarity"]}
+
+        def step(star, level):
+            values = tables[rates[star]["em_uptableid"]]
+            return values[level - 1] - (values[level - 2] if level > 1 else -1)
+
+        for star in (3, 4):
+            self.assertEqual(step(star, 1), 101)
+        for star in (5, 6, 7):
+            self.assertEqual(step(star, 1), 201)
+        self.assertEqual(step(4, 8), 220)
+        self.assertEqual(step(5, 3), 320)
+        self.assertEqual(step(5, 30), 1220)
+        self.assertEqual(step(105, 10), 270)
+        self.assertEqual(rates[5]["em_getexprate"], 0.5)
+        self.assertEqual(rates[105]["em_getexprate"], 0.1)
+        self.assertEqual(rates[105]["em_base_exp"], 9000)
+
+    @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
+    def test_leveled_cat_and_same_attribute_material_match_client_preview(self):
+        with core.transaction(self.path, CharacterInventoryTransaction) as tx:
+            grants = character_inventory.GrantBatch(tx, "one", self.catalog)
+            target = grants.grant(3, level=1)
+            cat = grants.grant(426, level=10)
+            soldier = grants.grant(21, level=4)
+        self.assertEqual((cat["exp"], soldier["exp"]), (1529, 354))
+        result = character_synthesis.synthesize(
+            self.path, "one", (3, target["serial_no"]),
+            [(426, cat["serial_no"]), (21, soldier["serial_no"])], "level", catalog=self.catalog)
+        self.assertEqual((result["new_param"]["exp"], result["new_param"]["lv"]), (9567, 18))
+        saved = next(u for u in character_inventory.stock(self.path, "one", self.catalog) if u["char_id"] == 3)
+        self.assertEqual(saved["exp"], 9567)
+        self.assertEqual(saved["lv"], 18)
 
     def test_level_table_matches_cumulative_rule(self):
         data = character_synthesis.level_data(self.catalog, self.path)

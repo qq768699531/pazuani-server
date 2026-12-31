@@ -16,17 +16,18 @@ def _edit_level(edits, current, rules, data):
         maximum = current["max_level"]
         if maximum is None:
             raise LookupError("character level definition unavailable")
+        table = numeric_rules.unit_table(data["param"])
         if "lv" in edits:
             numeric_rules.validate_character_level(edits["lv"], rules, maximum)
         if "exp" in edits:
-            level = numeric_rules.character_level_for_total_experience(edits["exp"], rules, maximum)
+            level = numeric_rules.character_level_for_total_experience(edits["exp"], rules, maximum, table=table)
             if "lv" in edits and edits["lv"] != level:
                 raise ValueError("character level and total experience disagree")
             data["exp"], data["lv"] = edits["exp"], level
         else:
             data["lv"] = edits["lv"]
             data["exp"] = numeric_rules.character_cumulative_experience_for_level(
-                data["lv"], rules, maximum)
+                data["lv"], rules, maximum, table=table)
 
 
 def _edit_instance_flags(edits, data, current):

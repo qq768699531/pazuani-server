@@ -20,9 +20,8 @@ class NumericRulesTests(unittest.TestCase):
         self.assertNotIn("level_cap", commander)
         character = loaders.load_character_progression(seed_db())
         self.assertNotIn("base_max_level", character)
-        self.assertEqual(character["experience_formula"], {
-            "base": 100, "linear": 10, "quadratic": 1,
-        })
+        self.assertEqual(character["experience_tables"]["0"]["1"], 101)
+        self.assertEqual(character["experience_tables"]["1"]["1"], 201)
         self.assertNotIn("initial_attributes", character)
         recovery = loaders.load_recovery_rules(seed_db())
         self.assertEqual(recovery["stamina_cap_formula"], {
@@ -121,7 +120,7 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual(numeric_rules.character_max_level(progression, 120), 120)
         self.assertEqual(numeric_rules.character_max_level(progression, 120, 4), 160)
         self.assertEqual(numeric_rules.character_cumulative_experience_for_level(
-            2, progression, 120), 100)
+            2, progression, 120), 101)
         self.assertEqual(numeric_rules.character_level_for_total_experience(
             0, progression, 120), 1)
         cap_exp = numeric_rules.character_cumulative_experience_for_level(
@@ -156,7 +155,7 @@ class NumericRulesTests(unittest.TestCase):
             ("character_progression_rules", loaders.load_character_progression,
              lambda data: data["breakthrough"].update(max_tier=0)),
             ("character_progression_rules", loaders.load_character_progression,
-             lambda data: data["experience_formula"].update(base=0)),
+             lambda data: data["experience_tables"]["0"].update({"1": 0})),
             ("recovery_rules", loaders.load_recovery_rules,
              lambda data: data.update(stamina_seconds_per_point=3599)),
             ("recovery_rules", loaders.load_recovery_rules,

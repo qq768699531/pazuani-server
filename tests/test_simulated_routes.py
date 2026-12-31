@@ -316,16 +316,15 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(star["em_uptableid"], table["em_uptableid"])
         thresholds = table["exp_array"]
         self.assertEqual(len(thresholds), 50)
-        total = 0
-        for offset, value in enumerate(thresholds):
-            total += 100 + 10 * offset + offset ** 2
-            self.assertEqual(value + 1, total)
+        self.assertEqual(thresholds[:3], [100, 218, 353])
+        self.assertEqual(thresholds[7] - thresholds[6], 220)
+        self.assertTrue(all(a < b for a, b in zip(thresholds, thresholds[1:])))
 
     def test_level_table_rejects_inconsistent_or_unrepresentable_configuration(self):
         action = "request_lvup_param"
         with mock.patch.dict(self.catalog[41], star_level=4):
             self.post(action, http=503)
-        with mock.patch.dict(self.catalog[41]["param"], em_maxlv=10000):
+        with mock.patch.dict(self.catalog[41]["param"], em_maxlv=10001):
             self.post(action, http=503)
         self.catalog.clear()
         self.post(action, http=503)

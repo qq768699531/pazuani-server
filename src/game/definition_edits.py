@@ -218,7 +218,8 @@ def _apply_statistics(reader, identifier, parameter, values):
         if maximum < max(progression["initial_level"], initial["initial_level"]):
             raise ValueError("character level cap is below the initial level")
         character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
-        character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
+        for table in progression["experience_tables"]:
+            character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1, table=int(table))
     param = parameter["param"]
     if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
         param["em_hpnow"] = values["em_hpmini"]
