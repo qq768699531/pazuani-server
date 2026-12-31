@@ -342,8 +342,7 @@ def validate_formation_costs(tx, user_id, catalog, changed):
     equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
     rules = numeric_rules.load_commander_progression(tx)
     level = commander_state.position(tx, user_id, rules).level
-    growth = rules["max_team_cost"]
-    limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
+    limit = commander_state.limits(level, rules)["pl_maxcost"]
     for table in equip["tbl_list"]:
         active = table["tbl_id"] == equip["equip_tbl_id"]
         if not active and table["tbl_id"] not in changed:
@@ -352,8 +351,12 @@ def validate_formation_costs(tx, user_id, catalog, changed):
         # MyPageCharaFormation 0x554EEC skips removal for the leader slot.
         if (active or units) and table["charaList"][0]["char_id"] == -1:
             raise LookupError("formation requires a leader")
-        if sum(unit["param"]["cost"] for unit in units) > limit:
-            raise LookupError("formation exceeds commander cost limit")
+        check_team_cost(units, limit)
+
+
+def check_team_cost(slots, limit):
+    if sum(unit["param"]["cost"] for unit in slots if unit["char_id"] != -1) > limit:
+        raise LookupError("formation exceeds commander cost limit")
 
 
 def replace_formation(tx, user, table, slots):

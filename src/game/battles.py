@@ -138,9 +138,7 @@ def award(tx, user, money, xp):
         threshold = commander_cumulative_experience_for_level(number + 1, curve["experience_formula"])
         level = dict(pl_lv=number, pl_nextexp=threshold,
                      pl_maxconsumption=commander_state.recovery_rules(number, resources).stamina_max)
-        for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
-            rule = curve[key]
-            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (number - 1))
+        level.update(commander_state.limits(number, curve))
         levels.append(level)
     return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
 

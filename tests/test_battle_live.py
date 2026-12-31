@@ -60,6 +60,7 @@ class LiveBattleTests(SignedRequestCase):
         result = self.post("request_battle_clr", btlclr_json='{"area_id":4}', b_survival=0,
                            b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
         levels = result["lv_param"]
+        self.assertEqual([r["pl_maxcost"] for r in levels], [50, 51, 51, 52])
         self.assertEqual([(row["pl_lv"], row["pl_nextexp"], row["pl_maxconsumption"]) for row in levels],
                          [(1, 100, 20), (2, 221, 20), (3, 365, 20), (4, 534, 25)])
         home = self.post("request_mypage")

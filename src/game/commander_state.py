@@ -18,6 +18,15 @@ def position(transaction, user_id, rules):
     return _curve(rules).gain(experience, 0)
 
 
+def limits(level, rules):
+    # docs/V63000_PLAYER_FEEDBACK.md G11 仅约束约 180 级五张七星。拟定在整倍数等级加点。
+    cost, friends = rules["max_team_cost"], rules["max_friends"]
+    return {
+        "pl_maxcost": min(cost["cap"], cost["base"] + level // cost["interval"] * cost["per_level"]),
+        "pl_maxfriend": min(friends["cap"], friends["base"] + (level - 1) * friends["per_level"]),
+    }
+
+
 def recovery_rules(level, rules):
     return recovery.Rules(
         stamina_cap_for_commander_level(level, rules),

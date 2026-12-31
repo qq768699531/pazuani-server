@@ -109,7 +109,12 @@ def _validate_commander_progression(data):
     _validate_initial_experience(data, "commander")
     for key, label in (("max_team_cost", "commander team cost"), ("max_friends", "commander friend limit")):
         growth = data[key]
-        _keys(growth, ("base", "per_level", "cap"), label)
+        fields = ("base", "per_level", "cap")
+        if key == "max_team_cost":
+            fields += ("interval",)
+        _keys(growth, fields, label)
+        if key == "max_team_cost":
+            _integer(growth["interval"], label + ".interval", minimum=1)
         _integer(growth["base"], label + ".base", minimum=1)
         _integer(growth["per_level"], label + ".per_level")
         _integer(growth["cap"], label + ".cap", minimum=growth["base"])

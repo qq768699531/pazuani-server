@@ -151,6 +151,8 @@ class NumericRulesTests(unittest.TestCase):
              lambda data: data["experience_formula"].update(base=0)),
             ("commander_progression_rules", loaders.load_commander_progression,
              lambda data: data.update(max_level=100)),
+            ("commander_progression_rules", loaders.load_commander_progression,
+             lambda data: data["max_team_cost"].update(interval=0)),
             ("character_progression_rules", loaders.load_character_progression,
              lambda data: data["breakthrough"].update(max_tier=0)),
             ("character_progression_rules", loaders.load_character_progression,

@@ -49,11 +49,8 @@ def my_friends(db, user):
 def limits(tx, user, rules):
     level = commander_state.position(tx, user, rules).level
 
-    def limit(key):
-        growth = rules[key]
-        return min(growth["cap"], growth["base"] + growth["per_level"] * (level - 1))
-
-    return level, limit("max_team_cost"), limit("max_friends")
+    values = commander_state.limits(level, rules)
+    return level, values["pl_maxcost"], values["pl_maxfriend"]
 
 
 def _summary(tx, user, rules, friend_id):

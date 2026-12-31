@@ -44,6 +44,8 @@ class SignedRequestCase(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
         self.catalog = definitions.catalog()
+        for unit in self.catalog.values():
+            unit["param"]["cost"] = 10
         fixtures.publish_rarities(self.db, self.catalog)
         for i, user in enumerate(("1", "2", "guest")):
             character_inventory.acquire_starter(self.db, user, i, (41, 73, 89)[i], self.catalog)

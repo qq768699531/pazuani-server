@@ -30,9 +30,7 @@ def _project_in_transaction(transaction, user_id, commander_rules, resource_rule
     level = {"pl_beforexp": progress.before_experience,
              "pl_nextexp": progress.next_experience,
              "pl_maxconsumption": rules.stamina_max}
-    for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
-        growth = commander_rules[key]
-        level[field] = min(growth["cap"], growth["base"] + growth["per_level"] * (progress.level - 1))
+    level.update(commander_state.limits(progress.level, commander_rules))
     if any(type(value) is not int or not 0 <= value <= MAX_INT
            for value in (*user.values(), *level.values())):
         raise OverflowError("home progress exceeds client integer range")

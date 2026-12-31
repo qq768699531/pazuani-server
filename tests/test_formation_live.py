@@ -324,6 +324,8 @@ class FormationLiveTests(SignedRequestCase):
         self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
 
     def test_invalid_save_rolls_back_every_table_and_the_restaurant_leader(self):
+        self.catalog[41]["param"]["cost"] = 26
+        self.catalog[89]["param"]["cost"] = 25
         player_fixtures.mark_tutorial_complete(self.db, "1")
         inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
@@ -363,11 +365,37 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 89)
         self.assertEqual(self.post("request_stock", session_id=session), stock)
 
+    def test_current_commander_cost_controls_save_and_existing_party(self):
+        from database.commander import CommanderTransaction
+        from game.domain.experience import ExperienceCurve
+        from game import commander_state
+
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        self.catalog[41]["param"]["cost"] = 28
+        inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
+            self.catalog, 89, 7, db=self.db))
+        team = dict(equip_tbl_id=0, tbl_id0_id0=41, tbl_id0_sn0=0, tbl_id0_id1=89, tbl_id0_sn1=7)
+        self.catalog[89]["param"]["cost"] = 23
+        self.assertEqual(self.post("request_mypage")["lv_status"]["pl_maxcost"], 50)
+        self.post("request_equip", **team, http=409)
+        self.catalog[89]["param"]["cost"] = 22
+        self.post("request_equip", **team)
+        self.catalog[89]["param"]["cost"] = 23
+        self.post("request_battle_compo", help=0, discovery=0, big_boss=False, http=409)
+        for number, limit in ((2, 51), (3, 51), (179, 139), (180, 140), (500, 298)):
+            with core.transaction(self.db, CommanderTransaction) as tx:
+                xp = ExperienceCurve(100, 20, 1).threshold(number)
+                commander_state.edit_progress(tx, "1", dict(experience=str(xp), stamina=20, bp=0), {"experience"})
+            home = self.post("request_mypage")
+            self.assertEqual((home["user_status"]["lv"], home["lv_status"]["pl_maxcost"]), (number, limit))
+            party = self.post("request_battle_compo", help=0, discovery=0, big_boss=False)
+            self.assertEqual(party["user_level"], number)
+
     def test_save_and_switch_sparse_presets_from_the_home_table_count(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.assertEqual(self.post("request_mypage")["numEquipTable"], 15)
-        self.catalog[41]["param"]["cost"] = 40
-        self.catalog[89]["param"]["cost"] = 60
+        self.catalog[41]["param"]["cost"] = 20
+        self.catalog[89]["param"]["cost"] = 30
         inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
         before = self.post("request_equip_data", "2")

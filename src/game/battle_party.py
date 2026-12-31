@@ -32,6 +32,7 @@ def compose(db, user, helper_id, discovery, big_boss, catalog):
                 or all(unit["char_id"] == -1 for unit in slots)):
             raise LookupError("invalid active formation")
 
+        character_inventory.check_team_cost(slots, commander_state.limits(level, rules)["pl_maxcost"])
         restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
 
         # GameDirector 0x78EC9C appends the tutorial ally itself. Otherwise
