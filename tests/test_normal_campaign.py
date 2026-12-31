@@ -88,7 +88,7 @@ class NormalCampaignTests(SignedRequestCase):
         self.assertEqual((area["area_id"], area["area_consumption"]), (2001, 3))
         self.request("battleSeq", area_id=2002, cam_mode=False, help_user_id=0, expected=400)
         self.request("battleSeq", area_id=1, cam_mode=False, help_user_id=0, expected=400)
-        self.assertEqual(self.request("mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.request("mypage")["user_status"]["stamina"], 15)
 
     def test_new_generals_use_their_verified_portraits_and_unscaled_recruit_stats(self):
         # Exercise the player definitions independently of the ordinary enemy stat caps.
@@ -197,7 +197,7 @@ class NormalCampaignTests(SignedRequestCase):
         publish_campaign(self.db, [])
         self.stages(expected=400)
         self.request("adv_part_data", **args, http=404)
-        self.assertEqual(self.request("mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.request("mypage")["user_status"]["stamina"], 15)
 
     def test_evening_bonus_only_credits_advertised_stages_and_follows_the_issued_sequence(self):
         campaign = ordinary(self.db)

@@ -304,7 +304,7 @@ class ShopLiveTests(SignedRequestCase):
         self.grant(0, 2)
         self.grant(11, 3)
         self.grant(12)
-        self.assertEqual(self.post("request_use_item", item_id=0, num=1)["now_stamina"], 20)
+        self.assertEqual(self.post("request_use_item", item_id=0, num=1)["now_stamina"], 15)
         self.post("request_use_item", item_id=0, num=1, expected=2002)
         self.post("request_use_item", item_id=11, num=3, expected=2002)
         self.assertEqual(self.post("request_use_item", item_id=11, num=1)["now_bp"], 2)

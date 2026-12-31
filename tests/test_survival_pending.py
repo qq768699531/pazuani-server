@@ -38,7 +38,7 @@ class SurvivalPending(SignedRequestCase):
     def test_restart_after_first_checkpoint_pays_once_and_spends_another_entry(self):
         row = self.checkpoint()
         self.restart()
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20 - 2 * row["em_need_morale"])
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15 - 2 * row["em_need_morale"])
 
     def test_expired_between_areas_mypage_pays_only_cleared_area_before_restart(self):
         now = server_clock.unix_seconds()

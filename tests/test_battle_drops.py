@@ -115,7 +115,7 @@ class BattleDropTests(SignedRequestCase):
             with self.subTest(drops=drops):
                 self.configure(drops)
                 self.post("request_mypage_battle_start", **self.start, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
 
     def test_four_and_five_star_daruma_use_distinct_icons_and_both_grant_units(self):
         self.catalog[73]["star_level"] = 4
@@ -137,7 +137,7 @@ class BattleDropTests(SignedRequestCase):
             for _ in range(98):
                 batch.grant(41)
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
         with core.transaction(self.db, Activities) as tx:
             tx.put("1", "capacity", 1)
         self.post("request_useStamina", **self.start, use_stamina=-1)
@@ -159,7 +159,7 @@ class BattleDropTests(SignedRequestCase):
         previous = self.catalog[89]["collection_no"]
         self.catalog[89]["collection_no"] = 0
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
         self.catalog[89]["collection_no"] = previous
         self.post("request_useStamina", **self.start, use_stamina=-1)
         self.catalog[89]["collection_no"] = 0
@@ -227,7 +227,7 @@ class BattleDropTests(SignedRequestCase):
         self.post("request_battleSeq", **self.start, help_user_id=0)
         self.material(icon=6)
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
         self.material()
         self.post("request_useStamina", **self.start, use_stamina=-1)
         self.material(icon=6)
@@ -241,7 +241,7 @@ class BattleDropTests(SignedRequestCase):
         self.configure([dict(wave=i, slot=0, material_id=777, chance=100) for i in (1, 2)])
         self.post("request_battleSeq", **self.start, help_user_id=0)
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
         self.post("request_sell_evo_item", evo_item_id=777, evo_item_num=1)
         self.post("request_useStamina", **self.start, use_stamina=-1)
         items = self.post("request_battle_clr", **self.clear)["evo_item_array"]

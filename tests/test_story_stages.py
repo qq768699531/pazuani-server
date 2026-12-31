@@ -49,7 +49,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         together("request_useStamina", **args, use_stamina=-1)
         results = together("request_battle_clr", btlclr_json='{"area_id":101}', b_survival=0,
                            b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
-        self.assertEqual([result["now_stamina"] for result in results], [20, 20])
+        self.assertEqual([result["now_stamina"] for result in results], [15, 15])
 
     def test_story_clear_retry_does_not_reopen_the_run_or_replace_a_mission_report(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
@@ -68,7 +68,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         with ThreadPoolExecutor(2) as pool:
             first, retry = pool.map(settle, range(2))
         self.assertEqual(retry, first)
-        self.assertEqual((first["now_stamina"], first["get_money"], first["get_exp"]), (20, 0, 0))
+        self.assertEqual((first["now_stamina"], first["get_money"], first["get_exp"]), (15, 0, 0))
         self.assertFalse(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.post("request_battle_clr", **dict(clear, puzzle_mission_clear_num=1), expected=400)
         self.post("request_battle_clr", **dict(clear, btlclr_json='{"area_id":102}'), expected=400)
@@ -110,7 +110,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
             self.assertEqual(len(seq["battle_sequence"]), 1)
             self.post("request_useStamina", **args, use_stamina=-1)
             result = self.post("request_battle_clr", btlclr_json=json.dumps({"area_id": event}))
-            self.assertEqual((result["now_stamina"], result["get_money"], result["get_exp"]), (20, 0, 0))
+            self.assertEqual((result["now_stamina"], result["get_money"], result["get_exp"]), (15, 0, 0))
             self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
         self.assertEqual(self.post("request_update_money"), before)
         self.post(play, adv_part_id=101, event_type=1)
@@ -145,7 +145,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         clear = dict(btlclr_json='{"area_id":101,"money":999}')
         self.post("request_battle_clr", "2", **clear, expected=400)
         result = self.post("request_battle_clr", **clear)
-        self.assertEqual((result["now_stamina"], result["now_bp"]), (20, 3))
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (15, 3))
         self.assertEqual((result["get_money"], result["get_exp"], result["chara_array"]), (0, 0, []))
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
         self.post("request_battle_clr", **clear, expected=400)

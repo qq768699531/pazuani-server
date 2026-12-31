@@ -23,7 +23,7 @@ class LiveBattleTests(SignedRequestCase):
             self.post("request_mypage_stage", cam_mode=cam, adv_event_mode=False, expected=400)
             self.post("request_mypage_area", cam_mode=cam, stage_id=1, expected=400)
             self.post("request_battleSeq", cam_mode=cam, area_id=1, help_user_id=0, expected=400)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
 
     def test_story_battle_resumes_same_board_and_settles_once(self):
         args = dict(cam_mode=True, area_id=101)
@@ -44,7 +44,7 @@ class LiveBattleTests(SignedRequestCase):
         clear = dict(btlclr_json='{"area_id":101,"get_money":1000000}', b_survival=0,
                      b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
         result = self.post("request_battle_clr", **clear)
-        self.assertEqual((result["now_stamina"], result["get_money"], result["get_exp"]), (20, 0, 0))
+        self.assertEqual((result["now_stamina"], result["get_money"], result["get_exp"]), (15, 0, 0))
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
         self.post("request_battle_clr", **clear, expected=400)
 
@@ -62,7 +62,7 @@ class LiveBattleTests(SignedRequestCase):
         levels = result["lv_param"]
         self.assertEqual([r["pl_maxcost"] for r in levels], [50, 51, 51, 52])
         self.assertEqual([(row["pl_lv"], row["pl_nextexp"], row["pl_maxconsumption"]) for row in levels],
-                         [(1, 100, 20), (2, 221, 20), (3, 365, 20), (4, 534, 25)])
+                         [(1, 100, 15), (2, 221, 15), (3, 365, 16), (4, 534, 16)])
         home = self.post("request_mypage")
         user = home["user_status"]
         self.assertEqual((user["lv"], user["exp"], user["stamina"], user["bp"]),
@@ -104,12 +104,12 @@ class LiveBattleTests(SignedRequestCase):
         self.assertEqual([w["slot_array"][0]["lv"] for w in seq["battle_sequence"]], [2, 5])
         self.assertEqual([(s["param"]["em_money"], s["param"]["em_exp"])
                           for w in seq["battle_sequence"] for s in w["slot_array"]], [(0, 0), (93, 21)])
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 15)
         self.post("request_battle_clr", btlclr_json='{"area_id":17}', expected=400)
         for _ in range(2):
             self.post("request_useStamina", **start, use_stamina=-1)
             self.assertEqual(self.post("request_battleSeq", **start, help_user_id=0), seq)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 16)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 11)
         key = dict(return_key=seq["return_key"])
         self.assertTrue(self.post("request_battle_return_check", **key)["battle"])
         first["money"] = 111
@@ -159,7 +159,7 @@ class LiveBattleTests(SignedRequestCase):
             for job in jobs:
                 job.result()
         other = self.post("request_battleSeq", area_id=5, cam_mode=False, help_user_id=0)
-        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 16)
+        self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 11)
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(self.post("request_battleSeq", **args, help_user_id=0), seq)
         self.post("request_battle_clr", btlclr_json='{"area_id":5}', expected=400)

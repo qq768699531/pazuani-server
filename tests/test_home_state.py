@@ -39,7 +39,7 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual({key: data["user_status"][key] for key in ("lv", "exp", "ryo", "anitama", "bp_max")}, {
             "lv": 2, "exp": 100, "ryo": 456, "anitama": 12, "bp_max": 3,
         })
-        self.assertEqual(data["lv_status"]["pl_maxconsumption"], 20)
+        self.assertEqual(data["lv_status"]["pl_maxconsumption"], 15)
         self.assertEqual(data["lv_status"]["pl_beforexp"], 100)
         self.assertEqual(data["lv_status"]["pl_nextexp"], 221)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (10, 2))
@@ -58,14 +58,14 @@ class HomeStateTests(unittest.TestCase):
         home_fixtures.update_recovery(self.db, "a", rules, resource="stamina", amount=10, now=100)
         data = self.project(now=250)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["stm_need_sec"]),
-                         (10, 30))
+                         (5, 30))
         with core.transaction(self.db, CommanderTransaction) as transaction:
             commander_state.award_in_transaction(
                 transaction, "a", 121, self.commander, self.resources, now=250)
         data = self.project(now=300)
         self.assertEqual((data["user_status"]["lv"], data["lv_status"]["pl_maxconsumption"],
                           data["user_status"]["stamina"], data["user_status"]["bp_max"]),
-                         (3, 20, 30, 3))
+                         (3, 16, 6, 3))
         self.assertEqual(data["lv_status"]["pl_maxfriend"], 50)
         self.assertEqual(data["rec_stm_h"], 20)
 

@@ -25,10 +25,12 @@ class NumericRulesTests(unittest.TestCase):
         self.assertNotIn("initial_attributes", character)
         recovery = loaders.load_recovery_rules(seed_db())
         self.assertEqual(recovery["stamina_cap_formula"], {
-            "base": 20, "levels_per_step": 3, "points_per_step": 5,
+            "base": 15, "levels_per_step": 2, "points_per_step": 1,
         })
-        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(1, recovery), 20)
-        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(100, recovery), 185)
+        for level, expected in ((1, 15), (2, 15), (5, 17), (7, 18), (9, 19), (10, 19),
+                                (102, 65), (149, 88), (156, 92), (227, 121), (235, 123),
+                                (236, 123), (325, 145), (923, 295)):
+            self.assertEqual(numeric_rules.stamina_cap_for_commander_level(level, recovery), expected, level)
         self.assertEqual(recovery["bp_cap"], 3)
         economy = loaders.load_economy_rewards(seed_db())
         self.assertEqual((economy["initial_money"], economy["initial_anitama"]), (1000, 100))

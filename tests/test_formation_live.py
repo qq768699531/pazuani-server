@@ -178,16 +178,16 @@ class FormationLiveTests(SignedRequestCase):
             self.assertEqual(len(slots), 5)
             fields = {}
             for i, unit in enumerate(slots):
-                fields[f"tbl_id14_id{i}"] = unit["char_id"]
-                fields[f"tbl_id14_sn{i}"] = unit["serial_no"]
+                fields[f"tbl_id19_id{i}"] = unit["char_id"]
+                fields[f"tbl_id19_sn{i}"] = unit["serial_no"]
             ready.wait()
             self.post("request_equip", user, **fields)
             saved = self.post("request_equip_data", user)["equipData"]
             self.assertEqual(saved["equip_tbl_id"], initial["equip_tbl_id"])
             self.assertEqual(saved["tbl_list"][-1]["charaList"], slots)
-            self.post("request_equip", user, equip_tbl_id=14)
+            self.post("request_equip", user, equip_tbl_id=19)
             active = self.post("request_equip_data", user)["equipData"]
-            self.assertEqual(active["equip_tbl_id"], 14)
+            self.assertEqual(active["equip_tbl_id"], 19)
             return active["tbl_list"][-1]["charaList"][0]["char_id"]
 
         for user in users:
@@ -334,8 +334,8 @@ class FormationLiveTests(SignedRequestCase):
         before = self.post("request_equip_data")
         for status, fields in (
                 (400, {}),
-                (400, dict(equip_tbl_id=15, tbl_id15_id0=41, tbl_id15_sn0=0)),
-                (400, dict(equip_tbl_id=0, tbl_id15_id0=41, tbl_id15_sn0=0)),
+                (400, dict(equip_tbl_id=20, tbl_id20_id0=41, tbl_id20_sn0=0)),
+                (400, dict(equip_tbl_id=0, tbl_id20_id0=41, tbl_id20_sn0=0)),
                 (400, dict(tbl_id0_id0=41, tbl_id0_sn0=0, tbl_id0_id1=41, tbl_id0_sn1=0)),
                 (409, dict(equip_tbl_id=0, tbl_id0_id0=-1, tbl_id0_sn0=0)),
                 (409, dict(tbl_id0_id0=89, tbl_id0_sn0=7, tbl_id1_id0=73, tbl_id1_sn0=0)),
@@ -382,7 +382,7 @@ class FormationLiveTests(SignedRequestCase):
         self.post("request_equip", **team)
         self.catalog[89]["param"]["cost"] = 23
         self.post("request_battle_compo", help=0, discovery=0, big_boss=False, http=409)
-        for number, limit in ((2, 51), (3, 51), (179, 139), (180, 140), (500, 298)):
+        for number, limit in ((2, 51), (3, 51), (179, 139), (180, 140), (500, 245), (923, 351)):
             with core.transaction(self.db, CommanderTransaction) as tx:
                 xp = ExperienceCurve(100, 20, 1).threshold(number)
                 commander_state.edit_progress(tx, "1", dict(experience=str(xp), stamina=20, bp=0), {"experience"})
@@ -393,16 +393,16 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_save_and_switch_sparse_presets_from_the_home_table_count(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        self.assertEqual(self.post("request_mypage")["numEquipTable"], 15)
+        self.assertEqual(self.post("request_mypage")["numEquipTable"], 20)
         self.catalog[41]["param"]["cost"] = 20
         self.catalog[89]["param"]["cost"] = 30
         inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
         before = self.post("request_equip_data", "2")
-        self.assertIsNone(self.post("request_equip", equip_tbl_id=14,
-                                    tbl_id14_id0=89, tbl_id14_sn0=7,
-                                    tbl_id14_id1=-1, tbl_id14_sn1=0,
-                                    tbl_id14_id2=41, tbl_id14_sn2=0))
+        self.assertIsNone(self.post("request_equip", equip_tbl_id=19,
+                                    tbl_id19_id0=89, tbl_id19_sn0=7,
+                                    tbl_id19_id1=-1, tbl_id19_sn1=0,
+                                    tbl_id19_id2=41, tbl_id19_sn2=0))
         session = self.post("request_token_credential", verifier="")["session_id"]
         self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 89)
         slots = self.post("request_battle_compo", session_id=session, help=0,

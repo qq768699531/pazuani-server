@@ -248,7 +248,11 @@ def stamina_cap_for_commander_level(commander_level, recovery_rules):
     if type(commander_level) is not int or commander_level < 1:
         raise ValueError("invalid commander level for stamina cap")
     formula = recovery_rules["stamina_cap_formula"]
-    steps = (commander_level - 1) // formula["levels_per_step"]
+    # docs/VIDEO_923.md：100 级重新计步，200 级后首次加点在 203 级。
+    interval = formula["levels_per_step"]
+    steps = ((min(commander_level, 100) - 1) // interval
+             + max(0, min(commander_level, 200) - 100) // interval
+             + max(0, commander_level - 199) // 4)
     cap = formula["base"] + formula["points_per_step"] * steps
     if cap > MAX_CLIENT_INT:
         raise OverflowError("stamina cap exceeds client range")

@@ -19,10 +19,13 @@ def position(transaction, user_id, rules):
 
 
 def limits(level, rules):
-    # docs/V63000_PLAYER_FEEDBACK.md G11 仅约束约 180 级五张七星。拟定在整倍数等级加点。
+    # docs/VIDEO_923.md：分段拟合，保留前 200 级原有编队预算。
     cost, friends = rules["max_team_cost"], rules["max_friends"]
+    steps = (min(level, 200) // cost["interval"]
+             + max(0, min(level, 450) - 200) // 3
+             + max(0, level - 450) // 4)
     return {
-        "pl_maxcost": min(cost["cap"], cost["base"] + level // cost["interval"] * cost["per_level"]),
+        "pl_maxcost": min(cost["cap"], cost["base"] + steps * cost["per_level"]),
         "pl_maxfriend": min(friends["cap"], friends["base"] + (level - 1) * friends["per_level"]),
     }
 

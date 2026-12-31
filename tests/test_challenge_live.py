@@ -355,6 +355,6 @@ class ChallengeTests(SignedRequestCase):
         self.post("request_support_bonus", **bonus, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + sum(
             r["em_num"] for r in row["reward_data"] if r["em_id"] == 9))
-        self.assertEqual(result["now_stamina"], 20-row["em_need_morale"])
+        self.assertEqual(result["now_stamina"], 15-row["em_need_morale"])
         self.post("request_useStamina", **confirmation, expected=400)
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])

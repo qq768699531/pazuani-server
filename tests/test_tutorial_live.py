@@ -190,7 +190,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         battle = self.post("request_new_tutorial", cam_mode=False)
         self.assertEqual(battle["friendChara"]["char_id"], 41)
         self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=-1)
-        self.assertEqual(self.post("request_battle_clr", **self.result)["now_stamina"], 20)
+        self.assertEqual(self.post("request_battle_clr", **self.result)["now_stamina"], 15)
         self.assertEqual(self.post("request_stock"), before)
         self.assertEqual(self.post("request_tutorial_progress")["progress"], 9)
 
@@ -231,7 +231,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         for _ in range(2):
             result = self.post("request_battle_clr", **self.result)
             self.assertEqual((result["get_money"], result["get_exp"], result["clr_num"]), (0, 0, 1))
-            self.assertEqual((result["now_stamina"], result["now_bp"]), (20, 3))
+            self.assertEqual((result["now_stamina"], result["now_bp"]), (15, 3))
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
         self.assertEqual(self.post("request_tutorial_progress")["progress"], 8)
         self.assertEqual(self.post("request_update_money"), before)
@@ -246,7 +246,7 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
         self.post("request_new_tutorial", cam_mode=False, session_id="resume")
         self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=-1, session_id="resume")
         retried = self.post("request_battle_clr", **self.result, session_id="resume")
-        self.assertEqual((retried["now_stamina"], retried["clr_num"]), (20, 1))
+        self.assertEqual((retried["now_stamina"], retried["clr_num"]), (15, 1))
         self.post("request_adv_part_data", adv_part_id=6, area_id=-1, session_id="resume")
         self.post("request_set_adv_part_play_flag", adv_part_id=6, event_type=2, session_id="resume")
         player_fixtures.put_item(self.db, "1", 22, 2**31 - 1, 22, "黒の巻物", "", 1, 65)

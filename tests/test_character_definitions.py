@@ -406,6 +406,23 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 definitions.stock_character(catalog, unknown, db=seed_db())
 
 class CharacterDefinitionTests(unittest.TestCase):
+    def test_video_card_and_level_99_are_projected_to_inventory(self):
+        db = seed_db()
+        catalog = definitions.load(db)
+        unit = definitions.stock_character(catalog, 9140, db=db)
+        p = unit["param"]
+        self.assertEqual((p["cost"], p["em_maxlv"], p["em_hpmax"], p["em_atmax"], p["em_remax"]),
+                         (34, 90, 3346, 3723, 1442))
+        self.assertEqual((p["em_spat"]["em_spatname"], p["em_spat"]["em_geo"]), ("神送り", 13))
+        self.assertEqual(p["em_cnat"]["em_cnatname"], "反撃の名人LV5")
+        self.assertEqual([p[f"awake_skill_{i}"] for i in (1, 2, 3)], [5, 15, 35])
+        self.assertEqual(p["em_cnat4"]["em_cnatname"], "黒たぬき寄せ盃LV3")
+        by_model = {u["param"]["model_id"]: u["param"] for u in catalog.values()}
+        for model in (8527, 7633, 7635, 7629, 200020, 200021):
+            self.assertEqual(by_model[model]["em_maxlv"], 99)
+        self.assertEqual(by_model[8527]["cost"], 40)
+        self.assertEqual(by_model[8527]["em_spat"]["em_spatname"], "極楽激")
+
     def test_catalog_roundtrips_optional_costume_without_equipping_it(self):
         hero = dict(definition(), awake_model_id=29, costume_model_id=57)
         with tempfile.TemporaryDirectory() as directory:
@@ -666,9 +683,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 self.assertRaisesRegex(KeyError, "tutorial_step"):
             request()
         committed = state()
-        self.assertEqual(committed, (20, 4000, 3, 4000))
+        self.assertEqual(committed, (15, 4000, 3, 4000))
         user = request()["user_status"]
-        self.assertEqual((user["stamina"], user["bp"]), (20, 3))
+        self.assertEqual((user["stamina"], user["bp"]), (15, 3))
         self.assertEqual(state(), committed)
 
     def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
@@ -981,7 +998,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 raise RuntimeError("reward failed")
         with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertEqual(transaction.commander_experience("user"), 0)
-        self.assertEqual(home_fixtures.update_recovery(self.db, "user", old, now=250)["stamina"], 10)
+        self.assertEqual(home_fixtures.update_recovery(self.db, "user", old, now=250)["stamina"], 5)
         with core.transaction(self.db, CommanderTransaction) as transaction:
             updated = commander_state.award_in_transaction(
                 transaction, "user", 365, commander_rules, resource_rules, now=250)
@@ -989,7 +1006,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         new = commander_state.recovery_rules(4, resource_rules)
         state = home_fixtures.update_recovery(self.db, "user", new, now=250)
         self.assertEqual((state["stamina"], state["stamina_max"], state["stamina_next"], state["bp_max"]),
-                         (10, 25, 30, 3))
+                         (5, 16, 30, 3))
 
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
         add_tutorial_soldiers(self.characters)
@@ -1123,7 +1140,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual((home["user_status"]["lv"], home["user_status"]["exp"],
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
-                          home["numStockChara"]), (20, 15, 1))
+                          home["numStockChara"]), (15, 20, 1))
         initial_home = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
         initial_home.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()

@@ -17,7 +17,7 @@ from game.domain.numeric_rules import (
 
 # MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
 # Fifteen is the player's recollection ([G02](../../docs/V63000_PLAYER_FEEDBACK.md)).
-FORMATION_TABLES = 15
+FORMATION_TABLES = 20
 
 
 class InventoryConflict(LookupError):
