@@ -139,7 +139,10 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         progression = numeric_rules.load_character_progression(definitions)
         target = _read_character(transaction, user_id, target_id)
         if catalog is not None:
-            target["awake_param"]["cost"] = catalog[target["char_id"]]["awake_param"]["cost"]
+            definition = catalog[target["char_id"]]
+            target["awake_param"]["cost"] = definition["awake_param"]["cost"]
+            # 强化前即按当前上限结算，旧库存可能仍保存发放时的上限。
+            target["param"]["em_maxlv"] = definition["param"]["em_maxlv"]
         capability = transaction.grace_capability(target["char_id"])
         starter_id = transaction.starter_character(user_id)[0]
         materials = []

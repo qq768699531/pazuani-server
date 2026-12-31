@@ -141,6 +141,19 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(stored, [result["new_param"]])
         self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)), 3)
 
+    def test_saved_inventory_and_synthesis_use_current_level_cap(self):
+        self.catalog[1]["param"]["em_maxlv"] = 3
+        result = character_synthesis.synthesize(
+            self.path, "one", (1, 0), [(1, 1)], "level", catalog=self.catalog)
+        updated = result["new_param"]
+        self.assertEqual((updated["lv"], updated["param"]["em_maxlv"], updated["exp"]), (3, 3, 211))
+        stock = character_inventory.stock(self.path, "one", self.catalog)
+        self.assertEqual({unit["param"]["em_maxlv"] for unit in stock}, {3})
+        with self.assertRaisesRegex(ValueError, "maximum level"):
+            character_synthesis.synthesize(
+                self.path, "one", (1, 0), [(1, 2)], "level", catalog=self.catalog)
+        self.assertEqual(stock, character_inventory.stock(self.path, "one", self.catalog))
+
     def test_formation_reads_updated_level_and_awakening(self):
         inventory_fixtures.save_formation(self.path, "one", 0, [{
             "tblId": 0, "slotList": [{"id": 1, "sn": 0}, None, None, None, None],

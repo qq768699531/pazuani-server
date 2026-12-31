@@ -110,3 +110,27 @@ class StatBalanceTests(unittest.TestCase):
         for base, stronger in ((61, 62), (716, 732), (717, 733), (872, 877), (882, 887)):
             self.assertLess(total(base), total(stronger))
         self.assertLess(rows[887][cols.index("em_hpmax")], 2 * rows[882][cols.index("em_hpmax")])
+
+    def test_level_caps_preserve_records_and_resolve_missing_forms(self):
+        raw = json.loads(SEED.read_bytes())
+        data = seed_data()
+        table = data["character_parameters"]
+        col = table["columns"].index("em_maxlv")
+        models = {k: m for k, m, *_ in data["character_models"]["rows"]}
+        caps = {}
+        for old, new in zip(raw["character_parameters"]["rows"], table["rows"], strict=True):
+            model = models[new[0]]
+            art = is_artwork_only(new[0], {"model_id": model})
+            if art or old[col] != 100:
+                self.assertEqual(new[col], old[col], model)
+            if not art:
+                self.assertTrue(1 < new[col] < 100, model)
+                caps[model] = new[col]
+        for model, level in {1: 20, 2: 40, 3: 60, 4: 80, 1495: 35, 1621: 50, 1349: 80,
+                             1365: 85, 479: 60, 424: 30, 1381: 15, 3091: 30,
+                             8529: 15, 8530: 20, 8531: 15, 5027: 40, 10018: 40}.items():
+            self.assertEqual(caps[model], level, model)
+        self.assertEqual(caps[8378], caps[7874])
+        self.assertEqual(caps[8378], caps[7865] + 5)
+        for model in (1665, 1667, 1669, 1671, 1673, *range(200015, 200020)):
+            self.assertEqual(caps[model], 99, model)

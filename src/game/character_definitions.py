@@ -219,7 +219,8 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
 def project_stats(unit, source):
     # 成长起点、上限和倍率必须来自同一版定义。持有实例保留等级、经验与觉醒。
     param = unit["param"]
-    param.update(book_no=source["book_no"], cost=source["cost"], em_hpnow=source["em_hpnow"])
+    param.update(book_no=source["book_no"], cost=source["cost"], em_hpnow=source["em_hpnow"],
+                 em_maxlv=source["em_maxlv"])
     for _, _, prefix, _ in character_growth.PAIRS:
         for suffix in ("mini", "max", "rate"):
             field = prefix + suffix

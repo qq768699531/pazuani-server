@@ -212,6 +212,7 @@ class CharacterProjectionTests(unittest.TestCase):
                       em_atmax=2990, em_remini=1945, em_remax=2440)
         self.catalog[1]["param"].update(**values, em_maxlv=100, em_hprate=1., em_atrate=1., em_rerate=1.)
         for unit in self.read(saved, self.catalog):
+            self.assertEqual(unit["param"]["em_maxlv"], 100)
             self.assertEqual({k: unit["param"][k] for k in values}, values)
             self.assertEqual([unit["param"][f"em_{k}rate"] for k in ("hp", "at", "re")], [20., 10., 5.])
             self.assertEqual((unit["lv"], unit["exp"], unit["favorites"]), (7, 13, 1))
