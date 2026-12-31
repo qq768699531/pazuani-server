@@ -10,7 +10,7 @@ from game.evolution_materials import BY_NAME, PLUS_MATERIALS
 from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
-from tools import initial_data, training_balance
+from tools import build_character_rules, initial_data, training_balance
 from tools.character_data import level_balance, skill_balance, skill_effect_fit, stat_balance, video_923
 
 
@@ -30,6 +30,7 @@ def seed_data():
     data = json.loads(SEED.read_bytes())
     if data.keys() != TABLES:
         raise ValueError("unexpected seed tables")
+    build_character_rules.complete_recipes(data)
     training_balance.initialize(data)
     stat_balance.initialize(data)
     level_balance.initialize(data)

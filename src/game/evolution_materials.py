@@ -4,10 +4,11 @@
 _KINDS = (
     ("丸薬", 1), ("の枝", 2), ("の般若仮面", 4), ("の家紋", 5),
     ("の魂", 6), ("の印籠", 7), ("の神酒", 8),
+    ("の木", 3),  # Keep the eight existing IDs stable, including 神酒＋.
 )
 # ID, icon, category, sale money, sale soul orbs, optional description.
 BY_NAME = {
-    attribute + suffix: (1000 + group * 10 + index, 4 + group * 8 + icon, group + 1, 1, 0, "")
+    attribute + suffix: (1000 + group * 10 + (9 if icon == 3 else index), 4 + group * 8 + icon, group + 1, 1, 0, "")
     for group, attribute in enumerate(("炎", "嵐", "氷", "魔", "聖"))
     for index, (suffix, icon) in enumerate(_KINDS, 1)
 }

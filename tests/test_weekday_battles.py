@@ -98,7 +98,8 @@ class WeekdayTests(SignedRequestCase):
         self.assertEqual(refresh, {"stockCharaList": page["stockCharaList"]})
         self.assertEqual(self.post("request_num_stock_chara")["num"], len(refresh["stockCharaList"]))
         # The sale halves the bill. Big success multiplies the new exp only.
-        for roll, bonus, xp, fee in ((99, 0, 150, 50), (0, 1, 375, 100)):
+        # LV2 的原价为 100 × 1.25，半价 62.5 按原包向上取整。
+        for roll, bonus, xp, fee in ((99, 0, 150, 50), (0, 1, 375, 63)):
             self.post("request_battleSeq", area_id=2001, cam_mode=False, help_user_id=-1)
             self.post("request_useStamina", area_id=2001, cam_mode=False, use_stamina=-1)
             unit, = self.post("request_battle_clr", btlclr_json='{"area_id":2001}')["chara_array"]

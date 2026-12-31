@@ -40,10 +40,14 @@ def rows(stage):
                 key = BY_NAME[element + suffix][0]
                 chance = 5 if suffix == "の神酒" else 75
                 drops.append(dict(wave=index, slot=0, material_id=key, chance=chance))
+        if tier == 1 and element:
+            # FC2 No.22/26 的枝和木为不同素材。追加同属性一波，保留已有掉落。
+            waves.append(dict(waves[-1]))
+            drops.append(dict(wave=len(waves), slot=0, material_id=BY_NAME[element + "の木"][0], chance=75))
         if tier == 1 and element in ("魔", "聖"):
             # Project acquisition path for the two non-tutorial starter lines.
             waves.append(dict(waves[-1], lv=waves[-1]["lv"] + 1))
-            drops.append(dict(wave=4, slot=0, char_id=17 if element == "魔" else 13, chance=33))
+            drops.append(dict(wave=len(waves), slot=0, char_id=17 if element == "魔" else 13, chance=33))
         result[area] = dict(stage_id=stage, stage_name=name, area_id=area, area_name=label,
                             adv_part_id=0, no_story=True, requires=[], area_consumption=2 * tier,
                             money=(100 if element else 500) * tier, exp=20 * tier, ends=end,

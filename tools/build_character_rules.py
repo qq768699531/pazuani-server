@@ -44,6 +44,44 @@ def evolution_pairs():
     return pairs
 
 
+def ordinary_recipes(routes):
+    """Fill only reviewed source forms. Special materials cannot be replaced by ordinary ones."""
+    sources = {(book, model, stars) for book, model, _, stars, *_ in routes}
+    result = {}
+    # FC2 No.21–27、103–119、413/420/422/423、125/216/431 同阶常见组合。
+    patterns = {1: "0", 2: "17", 3: "2233", 4: "34456", 5: "34566"}
+    suffixes = ("丸薬", "の枝", "の般若仮面", "の家紋", "の魂", "の印籠", "の神酒", "の木")
+    for row in research_data.fc2:
+        book, model, stars = row.get("number"), row.get("model"), row.get("stars")
+        if row.get("ambiguous") or (book, model, stars) not in sources:
+            continue
+        names = row.get("materials")
+        if names:
+            names = tuple(name.replace("の丸薬", "丸薬") for name in names)
+        else:
+            attr = row.get("attribute")
+            if stars not in patterns or attr not in ("炎", "氷", "嵐", "聖", "魔") or "＋" in row["name"]:
+                continue
+            pattern = patterns[stars]
+            if stars == 2 and "僧" in row["name"]:
+                pattern = "77"
+            if stars == 4 and row.get("maxLevel", 0) and row["maxLevel"] <= 40:
+                pattern = "335" if "上忍" in row["name"] else "223"
+            names = tuple(attr + suffixes[int(i)] for i in pattern)
+        if 1 <= len(names) <= 5 and all(name in BY_NAME for name in names):
+            result[book, model] = names
+    return result
+
+
+def complete_recipes(data):
+    rows = data["evolution_recipes"]["rows"]
+    existing = {(book, model) for book, model, *_ in rows}
+    for (book, model), names in sorted(ordinary_recipes(data["evolution_routes"]["rows"]).items()):
+        if (book, model) not in existing:
+            rows.extend([book, model, slot, BY_NAME[name][0], name]
+                        for slot, name in enumerate(names, 1))
+
+
 def recipes():
     return {(row["number"], row["model"]): tuple(row["materials"]) for row in research_data.fc2
             if row.get("number") and row.get("model") and row.get("materials")
