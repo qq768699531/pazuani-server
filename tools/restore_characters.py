@@ -278,7 +278,8 @@ def add_skills(db, records, entries):
     effects = {entry["id"]: entry["param"] for entry in records[3]}
     # 后续找到原始记录时独立导入，不复用或覆盖补录的推算效果。
     existing = {entry["name"]: entry for entry in records[2]
-                if entry["kind"] == "skill" and not entry["description"].endswith("（推定）")}
+                if entry["kind"] == "skill" and not entry["description"].endswith("（推定）")
+                and not entry["description"].startswith(("【生成】", "【パラメータ推定】"))}
     assigned = {}
     for skill in entries:
         name = skill_name(skill)
@@ -446,7 +447,11 @@ def restore_collection_numbers(db, rows, candidates, screens, fc2):
 
 def _restore_special(db, row, attribute, model, identifier):
     geo = row["geo"]
-    if puzzle_rules.special_text(geo, attribute) != (row["special"], row["specialText"]):
+    # 旧资料的长说明保留作来源校验，客户端用精简说明。
+    _, name, shape, rate = puzzle_rules.SPECIALS[geo - 1]
+    old = (f"総大将・助っ人限定。{puzzle_rules.ATTRIBUTES[attribute]}のブロック{shape.count('#')}個を"
+           f"図の形にそろえて敵全体を攻撃する。基本倍率×{rate:g}。")
+    if (row["special"], row["specialText"]) not in ((name, old), puzzle_rules.special_text(geo, attribute)):
         raise ValueError(f"special mismatch for {model}")
     special = db.execute("""
         SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id

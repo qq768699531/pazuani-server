@@ -25,7 +25,8 @@ def fill_shiny_skills(db, pairs, templates):
     skills, effects, _ = definitions._read_libraries(db)
     next_id = max(row["id"] for row in skills + effects) + 1
     names = {row["id"]: row["name"] for row in skills if row["kind"] == "skill"}
-    ids = {name: key for key, name in names.items()}
+    ids = {r["name"]: r["id"] for r in skills if r["kind"] == "skill"
+           and not r["description"].startswith("【生成】")}
     params = {row["id"]: row["param"] for row in effects if row["kind"] == "skill"}
     slots = {model: (key, values) for key, model, *values in db.execute(
         "SELECT id,model_id,skill_1,skill_2,skill_3,skill_4 FROM character_skills JOIN character_models USING(id)")}
@@ -133,7 +134,9 @@ def _character_defaults(db):
     rows = db.execute(select(characters.c.id, characters.c.name, skills.c.skill_1, skills.c.skill_2,
                              skills.c.skill_3, skills.c.skill_4)
                       .join(skills, skills.c.id == characters.c.id)).fetchall()
-    empty = {key for key, in db.fetch(tables.Skills, tables.Skills.id, name="なし")}
+    empty = {key for key, in db.execute(
+        select(tables.Skills.id).where((tables.Skills.name == "なし") |
+                                       tables.Skills.description.startswith("【生成】")))}
     names = {key: name for key, name, *_ in rows}
     templates = {(key, pos, skill) for key, _, *slots in rows for pos, skill in enumerate(slots) if skill in empty}
     return names, templates

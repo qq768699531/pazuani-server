@@ -48,9 +48,14 @@ _HUNT = ((425, 208, 50000, 1200, 3), (426, 209, 80000, 3200, 1),
          (788, 739, 60000, 1200, 3), (789, 740, 90000, 3200, 2), (790, 741, 100000, 3400, 2))
 
 
-def _hunt_waves(tx, user, area):
+def _hunt_waves(tx, user, area, rates):
     hard = area == _SILVER.areas[1]
     thresholds = (35, 61, 90, 99, 100) if hard else (45, 70, 96, 100, 100)
+    weights = [(end - start) * max(0, 100 + rates.get(f"attract{char}", 0) - rates.get(f"avoid{char}", 0))
+               for (char, *_), start, end in zip(_HUNT, (0, *thresholds), thresholds)]
+    total = sum(weights)
+    # 保留原来的百分位抽签，技能改变区间，不再重新抽签。
+    thresholds = [sum(weights[:i]) * 100 for i in range(1, len(weights) + 1)]
     # Freeze the five opponents with the normal reward rolls. The debit
     # clears the same slot so changing areas cannot reroll the opponents.
     slot = f"battle.rolls.{area}"
@@ -60,7 +65,7 @@ def _hunt_waves(tx, user, area):
         tx.store(user, slot, rolls)
     waves = []
     for i, roll in enumerate(rolls["hunt"]):
-        char, book, hp, atk, turns = next(enemy for limit, enemy in zip(thresholds, _HUNT) if roll < limit)
+        char, book, hp, atk, turns = next(enemy for limit, enemy in zip(thresholds, _HUNT) if roll * total < limit)
         if i == 4:
             hp = 720000
         waves.append(dict(chara_id=char, source_no=book, lv=1, turns=turns,
@@ -107,11 +112,11 @@ def _key_rows(entry, catalog, *, encounter=None):
     return rows
 
 
-def key_rows(tx, user, catalog, entry, *, area=None):
+def key_rows(tx, user, catalog, entry, *, area=None, rates=None):
     end = tx.value(user, entry.timer)
     if end <= server_clock.unix_seconds():
         raise LookupError("key required")
-    waves = _hunt_waves(tx, user, area) if area and entry == _SILVER else None
+    waves = _hunt_waves(tx, user, area, rates or {}) if area and entry == _SILVER else None
     rows = _key_rows(entry, catalog, encounter=waves)
     for row in rows.values():
         row["ends"] = end
@@ -355,7 +360,7 @@ def schedule(db, user, catalog, *, reader=None):
         raise LookupError("missing or invalid ordinary battle schedule") from exc
 
 
-def battle_area(db, tx, user, catalog, area, *, roll_hunt):
+def battle_area(db, tx, user, catalog, area, *, roll_hunt, rates=None):
     ordinary = False
     if area == grace_battles.FLOWER_AREA:
         row = grace_battles.flower_battle(tx, user, catalog)
@@ -367,7 +372,7 @@ def battle_area(db, tx, user, catalog, area, *, roll_hunt):
         row = weekday_rows(tx, area // 100, catalog)[area]
     elif area in KEY_AREAS:
         # 并行的剧情查询只确认入口，银猎场的敌阵留给战斗请求生成。
-        rows = key_rows(tx, user, catalog, KEY_AREAS[area], area=area if roll_hunt else None)
+        rows = key_rows(tx, user, catalog, KEY_AREAS[area], area=area if roll_hunt else None, rates=rates)
         row = rows[area]
     else:
         ordinary = True

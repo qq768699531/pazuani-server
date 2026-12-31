@@ -11,7 +11,7 @@ from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
 from tools import initial_data, training_balance
-from tools.character_data import level_balance, skill_balance, stat_balance, video_923
+from tools.character_data import level_balance, skill_balance, skill_effect_fit, stat_balance, video_923
 
 
 # 武将初始值取[同形态资料](character_data/character_sources.json)，缺失的成长端点沿用项目配置。
@@ -34,7 +34,10 @@ def seed_data():
     stat_balance.initialize(data)
     level_balance.initialize(data)
     video_923.initialize(data)
+    previous = {r[0]: r[1:] for r in data['character_skills']['rows']}
     skill_balance.initialize(data)
+    skill_effect_fit.initialize(data)
+    skill_balance.mark_generated(data, previous)
     return data
 
 

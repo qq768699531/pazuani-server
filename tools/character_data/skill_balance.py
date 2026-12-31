@@ -172,7 +172,9 @@ def _effect(label, types):
     elif name == "反撃の名医":
         kind = 116
     elif kind not in (38, 41, 109, 110, 111, 112, 118, 121):
-        return
+        from tools.character_data.skill_effect_fit import estimate
+        if not kind or not estimate(kind, label, ""):
+            return
     values["em_cnattypeid"] = kind
     return values
 
@@ -285,3 +287,60 @@ def initialize(data):
                 else:
                     rules.append(["model", m, slot, current, limit])
     return counts
+
+
+def mark_generated(data, previous):
+    """按补录前的每个栏位判定来源，不能给同名的实证技能一起打标。"""
+    groups = stat_balance.groups()
+    books = {r[0]: r[3] for r in data["characters"]["rows"]}
+    models = {r[0]: r[1] for r in data["character_models"]["rows"]}
+    rules = {tuple(r[:3]): r for r in data["awakening_rules"]["rows"]}
+    defs = {r[0]: r for k in ("specials", "skills") for r in data[k]["rows"]}
+    effects = {r[0]: r for k in ("special_effects", "skill_effects") for r in data[k]["rows"]}
+    next_id = max(*defs, *effects)
+    tagged = {}
+    generated = set()
+    for row in data["character_skills"]["rows"]:
+        key = row[0]
+        m = models[key]
+        for i, identifier in enumerate(row[1:]):
+            if identifier == previous[key][i]:
+                continue
+            _, name, desc, _ = defs[identifier]
+            if name.startswith("【生成】") or desc.startswith("【生成】"):
+                continue
+            if reports().get(m, {}).get(i, (None,))[0] == name.replace(" LV", "LV"):
+                continue
+            generated.add((key, i))
+            effect = effects[identifier][1:]
+            if i and effect[0] == 15:
+                # 休息针对其他颜色，不能随立绘换色。缺依据时选本色召唤，已有召唤时选本色刀。
+                other = row[3 if i == 1 else 2]
+                family = "の刀" if effects[other][1] == 4 else "の召喚"
+                attr = groups[m][1]
+                lv = _level(name)[1]
+                replacement = _label(family, attr, lv)
+                if i > 1:
+                    rule = rules.get(("book", books[key], i - 1)) or rules["model", m, i - 1]
+                    if rule[3] != name:
+                        raise ValueError(f"unmatched awakening rule: {m}/{i}")
+                    rule[3] = replacement
+                name = replacement
+                effect = [1 if family == "の刀" else 4] + [0] * 16
+                effect[4 + attr] = lv * 5 / 100
+                desc = puzzle_rules.description(effect[0] - 1)
+            marker = (i == 0, name, desc, tuple(effect))
+            if marker not in tagged:
+                next_id += 1
+                tagged[marker] = next_id
+                if i:
+                    desc = "【生成】" + desc.removesuffix("（推定）").removeprefix("【パラメータ推定】")
+                else:
+                    name = "【生成】" + name
+                definition = [next_id, name, desc, next_id]
+                params = [next_id, *effect]
+                data["skills" if i else "specials"]["rows"].append(definition)
+                data["skill_effects" if i else "special_effects"]["rows"].append(params)
+                defs[next_id], effects[next_id] = definition, params
+            row[i + 1] = tagged[marker]
+    return generated

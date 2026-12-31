@@ -101,7 +101,7 @@ def install_skills(db, rows, *, add_only=False):
     famitsu = research_data.famitsu
     known = {research.skill_name(r["skill"]): r["skill"] for r in famitsu.values() if r.get("skill")}
     records, _ = definitions.read_connection(db)
-    existing = {s["name"]: s for s in records[2] if s["kind"] == "skill"}
+    existing = {s["name"]: s for s in records[2] if s["kind"] == "skill" and not s["description"].startswith("【生成】")}
     effects = {s["id"]: s["param"] for s in records[3]}
     needed = {label for row in rows for _, label in slots(row)}
     additions = []

@@ -50,8 +50,10 @@ class PuzzleRulesTests(unittest.TestCase):
                 old = dict(em_geo=geo, em_spatname=name, em_spatinst=text)
                 result = puzzle_rules.display_special(old, attr)
                 self.assertEqual(result["em_spatname"], rule["name"])
-                self.assertIn(color + "のブロック", result["em_spatinst"])
-                self.assertIn(str(sum(row.count("#") for row in rule["shape"])) + "個", result["em_spatinst"])
+                self.assertIn(color, result["em_spatinst"])
+                self.assertNotIn("個", result["em_spatinst"])
+                self.assertIn("敵全体", result["em_spatinst"])
+                self.assertIn(f"×{rule['rate']:g}", result["em_spatinst"])
                 old["em_spatname"] = "custom"
                 self.assertEqual(puzzle_rules.display_special(old, attr), old)
 

@@ -97,7 +97,7 @@ def apply_rates(row, rates):
     return dict(row, drops=drops)
 
 
-def prepare(tx, user, row, sequence, catalog):
+def prepare(tx, user, row, sequence, catalog, *, rates=None):
     key = f"battle.rolls.{row['area_id']}"
     rolls = tx.snapshot(user, key) or {}
     drops = row.get("drops", [])
@@ -114,6 +114,21 @@ def prepare(tx, user, row, sequence, catalog):
         if index not in rolls:
             rolls[index] = secrets.randbelow(100)
         if rolls[index] < drop["chance"]:
+            if "char_id" in drop and rates:
+                # 转换只替换已命中的掉落。共用原场次抽签记录，重试不连锁升级。
+                prefix = f"convert{char}_"
+                choices = [(chance, int(key[len(prefix):])) for key, chance in rates.items()
+                           if key.startswith(prefix)]
+                if choices:
+                    chance, target = max(choices)
+                    token = "convert." + index
+                    if token not in rolls:
+                        rolls[token] = secrets.randbelow(100)
+                    if rolls[token] < chance:
+                        icon = _daruma(catalog, target)
+                        if icon is None:
+                            raise LookupError("unavailable converted drop")
+                        item.update(type=icon, val1=target)
             wave = sequence["battle_sequence"][drop["wave"] - 1]
             wave["drop_array"].append(item)
     if rolls:

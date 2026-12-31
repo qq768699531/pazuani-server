@@ -179,6 +179,9 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_images_fill_each_slot_and_preserve_other_reports(self):
+        with connect(self.path) as db:
+            cap = db.execute("SELECT em_maxlv FROM character_parameters JOIN character_models USING(id) "
+                             "WHERE model_id=9811").fetchone()[0]
         restore_fc2.restore(self.path, commit=True)
         with connect(self.path) as db, db:
             db.execute("UPDATE characters JOIN character_models USING(id) SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
@@ -196,7 +199,7 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(labels(7923)[1:], [f"連激の達人・八周年LV{i}" for i in (2, 3, 4)])
         self.assertEqual([models[7923][f"awake_skill_{i}"] for i in (1, 2, 3)], [5, 15, 35])
         self.assertEqual([models[i]["cost"] for i in (1051, 1996, 9811)], [19, 21, 25])
-        self.assertEqual(models[9811]["em_maxlv"], 100)
+        self.assertEqual(models[9811]["em_maxlv"], cap)
         self.assertEqual(models[5174]["em_maxlv"], research_data.panels["5174"]["maxLevel"])
         self.assertEqual(labels(8716)[:2], ["銅たぬき除け鉄鍋LV1", "銀たぬき除け鉄鍋LV1"])
         self.assertEqual(restore_character_reference.restore(self.path), [])
@@ -204,7 +207,8 @@ class CharacterReferenceTests(unittest.TestCase):
     def test_shiny_skill_slots_preserve_reports_and_fill_only_gaps(self):
         restore_fc2.restore(self.path, commit=True)
         with connect(self.path) as db, db:
-            ids = dict(db.execute("SELECT name,id FROM skills"))
+            ids = {name: key for name, key, desc in db.execute("SELECT name,id,description FROM skills")
+                   if not desc.startswith("【生成】")}
             db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_1=%s,skill_2=%s,skill_3=%s,skill_4=%s "
                        "WHERE model_id=23", (ids["斥候の達人LV1"], ids["斥候の達人LV3"],
                                              ids["戦術の達人LV3"], ids[""]))

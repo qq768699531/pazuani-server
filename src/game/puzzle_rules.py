@@ -183,10 +183,9 @@ def special_rules():
 
 
 def special_text(geo, attribute=None):
-    _, name, shape, rate = SPECIALS[geo - 1]
+    _, name, _, rate = SPECIALS[geo - 1]
     color = "同じ属性" if attribute is None else ATTRIBUTES[attribute]
-    return name, (f"総大将・助っ人限定。{color}のブロック{shape.count('#')}個を"
-                  f"図の形にそろえて敵全体を攻撃する。基本倍率×{rate:g}。")
+    return name, f"総大将・助っ人限定。{color}の陣形で敵全体を攻撃。基本倍率×{rate:g}。"
 
 
 # A character can override the default shape. Preserve manually edited text as a pair.
@@ -195,11 +194,12 @@ _DEFAULT_SPECIALS = {special_text(i) for i in range(1, len(SPECIALS) + 1)}
 
 def display_special(param, attribute):
     geo = param["em_geo"]
-    if ((param["em_spatname"], param["em_spatinst"]) not in _DEFAULT_SPECIALS
+    prefix = "【生成】" if param["em_spatname"].startswith("【生成】") else ""
+    if ((param["em_spatname"].removeprefix(prefix), param["em_spatinst"]) not in _DEFAULT_SPECIALS
             or not 1 <= geo <= len(SPECIALS) or attribute not in range(5)):
         return param
     name, description = special_text(geo, attribute)
-    return {**param, "em_spatname": name, "em_spatinst": description}
+    return {**param, "em_spatname": prefix + name, "em_spatinst": description}
 
 
 # Short paraphrases of published effects. Other entries are provisional text.
@@ -428,10 +428,40 @@ def _reward_abilities(tx, user, catalog, ally_skills):
             yield effect - 1, skill
 
 
+# 仅匹配当前猎场和掉落表的素材。未开设的限定遭遇不加入候选。
+_HUNT_TARGETS = {
+    "ねこ除け水桶": (425, 426), "金ねこ除け壷": (426,), "銀ねこ除け壷": (425,),
+    "金のマタタビ粉": (426,), "銀のマタタビ粉": (425,), "たぬき寄せ土鍋": (788,),
+    "銀たぬき寄せ徳利": (789,), "金たぬき寄せ団栗": (790,), "銅たぬき除け鉄鍋": (788,),
+    "銀たぬき除け鉄鍋": (789,), "銅銀たぬき除け鉄鍋": (788, 789),
+}
+_DROP_CHANGES = {
+    "銅たぬき磨き銀布": (788, 789), "銅たぬき磨き金布": (788, 790),
+    "銀たぬき磨き金布": (789, 790), "銀たぬき磨き黒布": (789, 791),
+    "赤ねこ銀塗り筆": (1381, 425), "青ねこ銀塗り筆": (1382, 425), "金ねこ銀塗り筆": (426, 425),
+}
+
+
+def _hunt_bonus(rates, index, skill):
+    name, _, suffix = skill.get("em_cnatname", "").partition("LV")
+    rank = min(10, int(suffix)) if suffix.isdecimal() else 1
+    # 拟定每级调整 10% 相对权重、5 个百分点转换率，同效果只取最高档。
+    if index == 40:
+        for char in _HUNT_TARGETS.get(name, ()):
+            key = ("avoid" if "除け" in name else "attract") + str(char)
+            rates[key] = max(rates.get(key, 0), rank * 10)
+    elif name in _DROP_CHANGES:
+        char, target = _DROP_CHANGES[name]
+        key = f"convert{char}_{target}"
+        rates[key] = max(rates.get(key, 0), rank * 5)
+
+
 def reward_rates(tx, user, catalog, *, ally_skills=()):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}
     for index, skill in _reward_abilities(tx, user, catalog, ally_skills):
+        if index in (40, 117):
+            _hunt_bonus(rates, index, skill)
         rule = _REWARD_FIELDS.get(index)
         if rule:
             key, field = rule

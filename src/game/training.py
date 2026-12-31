@@ -206,7 +206,6 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             _helper(tx, user, payload, run)
             tx.store(user, "battle.mission", None)
             return run["sequence"]
-        row, ordinary = normal_battles.battle_area(db, tx, user, catalog, area, roll_hunt=True)
         # MyPageBattle previews the area before selecting an ally. Only the
         # battle sequence carries help_user_id. Freeze that leader's skills now.
         support = None
@@ -214,6 +213,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             helper = _helper(tx, user, payload, None)
             support = friends.support_offer(tx, user, helper)
         rates = friends.battle_rates(tx, user, catalog, support)
+        row, ordinary = normal_battles.battle_area(db, tx, user, catalog, area, roll_hunt=True, rates=rates)
         row, rates = normal_battles.apply_bonus(row, rates)
         row = battle_drops.apply_rates(row, rates)
         preview = normal_battles.preview(row)
@@ -229,7 +229,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             raise LookupError("missing team or stamina")
         key = uuid.uuid4().hex
         seq = normal_battles.sequence(row, catalog, key)
-        battle_drops.prepare(tx, user, row, seq, catalog)
+        battle_drops.prepare(tx, user, row, seq, catalog, rates=rates)
         if ordinary:
             battle_drops.add_raid_ticket(seq)
         capture = normal_battles.capture(tx, user, row, catalog, offer, seq)

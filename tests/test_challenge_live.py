@@ -311,6 +311,8 @@ class ChallengeTests(SignedRequestCase):
                                    area_id=row["em_area_id"])["m_toughEnemyInfo"]["m_hp"], 10_000)
 
     def test_survival_requires_each_area_once_uses_one_stamina_debit_and_issues_key(self):
+        with core.transaction(self.db, Activities, write=False) as tx:
+            stamina, _, bp, *_ = tx.read("1")
         top = self.post("request_survival")
         row = top["survival_data"][0]
         self.assertEqual([(r["em_item_type"], r["em_id"], r["em_times"]) for r in row["reward_data"]],
@@ -335,6 +337,9 @@ class ChallengeTests(SignedRequestCase):
                 self.post("request_useStamina", **dict(confirmation, use_stamina=0), expected=400)
                 self.post("request_useStamina", **dict(confirmation, cam_mode=False), expected=400)
                 self.post("request_useStamina", area_id=area, cam_mode=True, use_stamina=-1, expected=400)
+            with core.transaction(self.db, Activities, write=False) as tx:
+                current, _, current_bp, *_ = tx.read("1")
+                self.assertEqual((current, current_bp), (stamina - 3, bp))
             claim = dict(stage, cam_mode=True, area_index=index, reward_id=row["em_reward_id"])
             self.post("request_survival_area_clear", **dict(claim, area_index=index+1), expected=2012)
             grant = self.post("request_survival_area_clear", **claim)
