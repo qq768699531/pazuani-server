@@ -52,6 +52,10 @@ class PuzzleRulesTests(unittest.TestCase):
                 self.assertEqual(result["em_spatname"], rule["name"])
                 self.assertIn(color, result["em_spatinst"])
                 self.assertNotIn("個", result["em_spatinst"])
+                self.assertEqual(result["em_spatinst"].splitlines(), [
+                    f"総大将・助っ人限定。{color}の陣形で敵全体を攻撃。",
+                    f"基本倍率×{rule['rate']:g}。",
+                ])
                 self.assertIn("敵全体", result["em_spatinst"])
                 self.assertIn(f"×{rule['rate']:g}", result["em_spatinst"])
                 old["em_spatname"] = "custom"

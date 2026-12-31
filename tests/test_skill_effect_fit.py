@@ -26,6 +26,20 @@ class ClientEffectTests(unittest.TestCase):
                 if names[skill][1].startswith("【生成】"):
                     self.assertNotEqual(effects[skill][0], 15)
 
+    def test_skill_descriptions_have_one_source_label(self):
+        data = seed_data()
+        from tools.character_data.skill_effect_fit import initialize
+        # No.4603 的资料把旧标识放在开头，初始模板放在结尾。
+        skill = next(r for r in data["skills"]["rows"] if r[1] == "登用の達人LV6")
+        skill[2] = "（推定）だるまのドロップ率を上げる。"
+        effect = next(r for r in data["skill_effects"]["rows"] if r[0] == skill[3])
+        effect[1:] = [8] + [0] * (len(effect) - 2)
+        data["character_skills"]["rows"][0][2] = skill[0]
+        initialize(data)
+        self.assertEqual(skill[2], "【パラメータ推定】だるまのドロップ率を上げる。")
+        for key, _, text, _ in data["skills"]["rows"]:
+            self.assertLessEqual(text.count("推定") + text.count("【生成】"), 1, key)
+
     def test_client_units_and_thresholds(self):
         from tools.character_data.skill_effect_fit import estimate
         combo = estimate(32, "連激の達人・十二LV2", "")

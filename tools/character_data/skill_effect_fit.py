@@ -237,7 +237,7 @@ def initialize(data):
             row[columns[field]] = value
         if values:
             from game import puzzle_rules
-            detail = text.removesuffix("（推定）") or puzzle_rules.description(kind - 1)
+            detail = skill_balance.unmarked_description(text) or puzzle_rules.description(kind - 1)
             definition[2] = "【パラメータ推定】" + detail
         changed[kind] += 1
     _stages(data, names)

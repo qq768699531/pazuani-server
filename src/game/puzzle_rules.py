@@ -185,7 +185,8 @@ def special_rules():
 def special_text(geo, attribute=None):
     _, name, _, rate = SPECIALS[geo - 1]
     color = "同じ属性" if attribute is None else ATTRIBUTES[attribute]
-    return name, f"総大将・助っ人限定。{color}の陣形で敵全体を攻撃。基本倍率×{rate:g}。"
+    line_break = "" if attribute is None else "\n"
+    return name, f"総大将・助っ人限定。{color}の陣形で敵全体を攻撃。{line_break}基本倍率×{rate:g}。"
 
 
 # A character can override the default shape. Preserve manually edited text as a pair.

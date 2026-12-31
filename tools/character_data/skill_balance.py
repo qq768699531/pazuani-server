@@ -289,6 +289,11 @@ def initialize(data):
     return counts
 
 
+def unmarked_description(text):
+    return (text.removeprefix("【パラメータ推定】").removeprefix("（推定）")
+            .removesuffix("（推定）"))
+
+
 def mark_generated(data, previous):
     """按补录前的每个栏位判定来源，不能给同名的实证技能一起打标。"""
     groups = stat_balance.groups()
@@ -334,7 +339,7 @@ def mark_generated(data, previous):
                 next_id += 1
                 tagged[marker] = next_id
                 if i:
-                    desc = "【生成】" + desc.removesuffix("（推定）").removeprefix("【パラメータ推定】")
+                    desc = "【生成】" + unmarked_description(desc)
                 else:
                     name = "【生成】" + name
                 definition = [next_id, name, desc, next_id]
