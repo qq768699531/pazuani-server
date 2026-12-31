@@ -431,6 +431,15 @@ def _reward_abilities(tx, user, catalog, ally_skills):
 
 # 仅匹配当前猎场和掉落表的素材。未开设的限定遭遇不加入候选。
 _HUNT_TARGETS = {
+    "ちびねこ除け瓶": (1385, 1386, 1387, 1388, 1389),
+    "色ねこ除け壷": (1381, 1382, 1383, 426, 1384),
+    "4色のマタタビ粉": (1381, 1382, 1383, 1384),
+    "赤と緑のマタタビ団子": (1381, 1383), "新年最初の運試し": (1381, 1383),
+    "上級赤青緑のマタタビ粉": (3091, 3092, 3093), "上級金紫のマタタビ粉": (424, 3094),
+    "赤のマタタビ粉": (1381,), "青のマタタビ粉": (1382,), "逮捕だ！ニャームコ": (425,),
+    "一富士二鷹三たぬき": (788,), "黒たぬき寄せ盃": (791,),
+    "金太鼓寄せ鈴": (2883,), "憧れのシショウ＋": (5071,),
+    "銅星たぬき除け提灯": (1748,), "銀星たぬき寄せ鐘": (1749,),
     "ねこ除け水桶": (425, 426), "金ねこ除け壷": (426,), "銀ねこ除け壷": (425,),
     "金のマタタビ粉": (426,), "銀のマタタビ粉": (425,), "たぬき寄せ土鍋": (788,),
     "銀たぬき寄せ徳利": (789,), "金たぬき寄せ団栗": (790,), "銅たぬき除け鉄鍋": (788,),
@@ -451,7 +460,9 @@ def _hunt_bonus(rates, index, skill):
         for char in _HUNT_TARGETS.get(name, ()):
             key = ("avoid" if "除け" in name else "attract") + str(char)
             rates[key] = max(rates.get(key, 0), rank * 10)
-    elif name in _DROP_CHANGES:
+    elif index == 120 and name == "周遊の縁・たぬき":
+        rates["tanuki"] = max(rates.get("tanuki", 0), rank * 10)
+    elif index == 117 and name in _DROP_CHANGES:
         char, target = _DROP_CHANGES[name]
         key = f"convert{char}_{target}"
         rates[key] = max(rates.get(key, 0), rank * 5)
@@ -461,7 +472,7 @@ def reward_rates(tx, user, catalog, *, ally_skills=()):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}
     for index, skill in _reward_abilities(tx, user, catalog, ally_skills):
-        if index in (40, 117):
+        if index in (40, 117, 120):
             _hunt_bonus(rates, index, skill)
         rule = _REWARD_FIELDS.get(index)
         if rule:

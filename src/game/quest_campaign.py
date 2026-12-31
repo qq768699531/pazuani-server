@@ -36,6 +36,23 @@ def _abilities(tx, user, catalog, ally):
             yield skill["em_cnattypeid"] - 1, skill, ally["param"]
 
 
+def boost_pickups(tx, user, catalog, objects, ally):
+    # https://forum.gamer.com.tw/C.php?bsn=23829&snA=221 记载目标与档位。
+    # 拟定每级加一，玉符兼顾两种，同一物品取最高档。21 是妖魔符。
+    targets = {"ブースト・あに玉": (20,), "ブースト・神符": (22,), "ブースト・玉符": (20, 22)}
+    bonus = {20: 0, 22: 0}
+    for index, skill, _ in _abilities(tx, user, catalog, ally):
+        if index != 116:
+            continue
+        name, _, level = skill["em_cnatname"].partition("LV")
+        if level.isdecimal():
+            for kind in targets.get(name, ()):
+                bonus[kind] = max(bonus[kind], int(level))
+    for obj in objects:
+        if obj["type"] in bonus and obj["param1"] > 0:
+            obj["param1"] = min(2**31 - 1, obj["param1"] + bonus[obj["type"]])
+
+
 def party_bonus(tx, user, catalog, player, *, ally=None):
     # Retain explicit preset values. For researched labels the level-based
     # rates are project estimates.

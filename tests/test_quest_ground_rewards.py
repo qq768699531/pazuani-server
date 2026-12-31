@@ -1,5 +1,6 @@
 """Signed ground pickups in a configured map with two independent saves."""
 import unittest
+from unittest.mock import patch
 
 from tests import test_quest_maps
 
@@ -13,6 +14,22 @@ class GroundRewards(unittest.TestCase):
         self.post("request_quest_user_update", quest_id=31, map_id=50, old_pos_id_x=1, old_pos_id_y=y,
                   pos_id_x=1, pos_id_y=target, obj_type=kind, param1=999, set_hp_rate=1.0,
                   search_point_id_list="[1,5]", expected=expected)
+
+    def test_boosted_pickup_matches_preview_inventory_and_retry(self):
+        start, = self.param["quest_map_obj"]
+        self.param["quest_map_obj"].append(dict(start, type=22, pos_id_y=2, uid=2, param1=5))
+        self.param["quest_search_point"].append(dict(search_point_id=5, get_point=7))
+        self.write()
+        self.post("request_quest_init")
+        party = [(116, dict(em_cnatname="ブースト・神符LV5"), {})]
+        with patch("game.puzzle_rules.party_abilities", return_value=party):
+            for _ in range(2):
+                self.assertEqual(self.post("request_quest")["quest_map_obj"][1]["param1"], 10)
+            self.walk(1, 2, 22)
+            self.walk(1, 2, 22, expected=2502)
+            self.assertEqual(self.post("request_quest")["quest_map_obj"], [start])
+        items = self.post("request_user_item")["user_items"]
+        self.assertEqual(next(i["num"] for i in items if i["item_id"] == 17), 10)
 
     def test_raid_tickets_use_configured_quantity_and_cannot_be_picked_twice(self):
         start, = self.param["quest_map_obj"]

@@ -40,6 +40,8 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         self.assertEqual(self.act("quest")["map_id"], 1)
         self.catalog[7928] = recruit
         self.catalog.pop(21)
+        self.assertEqual(self.entries(), (0, 1, 1))
+        self.catalog.pop(1381)
         self.assertEqual(self.entries(), (0, 0, 1))
         self.assertEqual(self.act("quest")["map_id"], 1)
         self.assertEqual(self.act("quest_init")["map_id"], 2)

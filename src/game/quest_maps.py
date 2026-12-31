@@ -557,8 +557,13 @@ def handle(db, tx, user, action, data, catalog, assets=None):
                 _position(data, grid) == _position(player, grid)):
             return move["response"]
     bonus, source["unlocks"] = 0, {}
-    if "quest" in config:
+    pickups = action in ("quest", "quest_user_update") and any(
+        obj["type"] in (20, 22) for obj in param["quest_map_obj"])
+    if "quest" in config or pickups:
         ally = _ally(tx, user, action, data, catalog, param["quest_id"])
+    if pickups:
+        quest_campaign.boost_pickups(tx, user, catalog, param["quest_map_obj"], ally)
+    if "quest" in config:
         bonus, source["unlocks"] = quest_campaign.party_bonus(tx, user, catalog, player, ally=ally)
     if action == "quest":
         player.update(event_boards.player(tx, user, catalog))

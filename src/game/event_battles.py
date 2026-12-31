@@ -1,6 +1,7 @@
 """v63000 exploration, board and awakening event battle lifecycles."""
 
 from contextlib import nullcontext
+import secrets
 
 from database import core
 from database.activities import Activities
@@ -45,7 +46,7 @@ def home(tx, user, catalog, db, assets=None):
         return fields
 
     fields["insessionAwakeEvent"] = awake_mode(tx, user, catalog)
-    if all(gifts.available(key, catalog.get(key)) for key in (21, 29)):
+    if all(gifts.available(key, catalog.get(key)) for key in (*_CATS, *_TANUKI)):
         fields["sugoroku_id"] = 1
     try:
         config, param, _, _ = quest_maps.current(db, tx, user, assets)
@@ -61,9 +62,32 @@ def _base_rewards():
     return battles.prize(1), 10
 
 
+# 第71回实测 https://note.com/4ramak1/n/nafc99a29647f
+# 猫战较多，狸战较少。以下基础权重、两波独立抽选和掉率均为项目拟定。
+_CATS = {1381: 10, 1382: 10, 1383: 10, 1384: 10, 426: 10, 425: 10,
+         **dict.fromkeys(range(1385, 1390), 4), 3091: 4, 3092: 4, 3093: 4, 424: 4, 3094: 4}
+_TANUKI = {788: 60, 789: 30, 790: 9, 791: 1}
+
+
+def board_enemies(rates, rolls):
+    group = _TANUKI if rolls[0] < 1000 + 10 * rates.get("tanuki", 0) else _CATS
+    weights = {k: w * max(0, 100 + rates.get(f"attract{k}", 0) - rates.get(f"avoid{k}", 0))
+               for k, w in group.items()}
+    total = sum(weights.values())
+    result = []
+    for roll in rolls[1:]:
+        point = roll * total // 10000
+        for char, weight in weights.items():
+            point -= weight
+            if point < 0:
+                result.append(char)
+                break
+    return tuple(result)
+
+
 def _sequence(catalog, mode, target, hp_now):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
-    waves = [21, target] if mode == "sugoroku" else [target]
+    waves = target if mode == "sugoroku" else [target]
     for i, char in enumerate(waves, 1):
         if not gifts.available(char, catalog.get(char)):
             raise LookupError("unpublished event unit")
@@ -111,7 +135,6 @@ def _start(db, tx, user, action, data, catalog):
         if (event_boards.number(data, "em_sugoroku_id") != 1 or not tx.value(user, "sugoroku.joined")
                 or any(tx.value(user, key) for key in ("sugoroku.left", "sugoroku.again", event_boards.DICE))):
             raise LookupError("finish previous roll first")
-        char = 29
     else:
         char = event_views.target(tx, user, mode, catalog)
     run = tx.snapshot(user, "board.battle")
@@ -122,9 +145,26 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish quest encounter first")
     if not encounter and not battles.spend(tx, user)["bp"]:
         raise LookupError("insufficient battle points")
+    support = friends.support_offer(tx, user, helper)
+    rates = friends.battle_rates(tx, user, catalog, support)
+    if mode == "sugoroku":
+        # 未支付前切换队伍沿用同一组抽签，支付后以战斗快照为准。
+        key = f"battle.rolls.{AREA[mode]}"
+        rolls = tx.snapshot(user, key) or {}
+        if "board" not in rolls:
+            rolls["board"] = [secrets.randbelow(10000) for _ in range(3)]
+            tx.store(user, key, rolls)
+        char = board_enemies(rates, rolls["board"])
     response = _sequence(catalog, mode, char, encounter["hp"] if encounter else None)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
     bonus_material = None
+    if mode == "sugoroku":
+        drops = [dict(wave=i, slot=0, char_id=k, chance=5 if k in _TANUKI else 10)
+                 for i, k in enumerate(char, 1)]
+        row = battle_drops.apply_rates(dict(area_id=AREA[mode], drops=drops), rates)
+        for i, preview in enumerate(response["m_area_param"]["battle_array"], 1):
+            preview["drop_drm"] = battle_drops.rate(row, i)
+        battle_drops.prepare(tx, user, row, seq, catalog, rates=rates)
     if encounter and encounter["material"]:
         # QUEST_BOSS reuses a blackened sprite in a second wave. GameCockpit
         # records one drop per slot. Use MyPageResult's separate first-win UI.
@@ -144,10 +184,9 @@ def _start(db, tx, user, action, data, catalog):
         for slot in wave["slot_array"]:
             tx.encounter(user, slot["chara_id"])
     battle_drops.check_capacity(tx, user, seq, catalog, bonus_material=bonus_material)
-    support = friends.support_offer(tx, user, helper)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
-               support=support, skill_rates=friends.battle_rates(tx, user, catalog, support))
+               support=support, skill_rates=rates)
     if mode == "sugoroku":
         run["dice_bonuses"] = event_boards.dice_bonuses(tx, user, catalog, support)
     if not run["paid"]:
@@ -164,6 +203,9 @@ def _pay(tx, user, action, catalog):
     if not run["paid"]:
         if run["mode"] in event_views.AWAKE:
             battle_drops.check_capacity(tx, user, run["response"]["battleSeq"], catalog)
+        if run["mode"] == "sugoroku":
+            battle_drops.check_capacity(tx, user, run["response"]["m_battle_sequence"], catalog)
+            battle_drops.debit(tx, user, run["area"])
         state = battles.spend(tx, user, "bp", 1)
         run["paid"] = True
         tx.store(user, "board.battle", run)
@@ -202,6 +244,7 @@ def clear(tx, user, payload, catalog):
     if mode in event_views.AWAKE:
         units, materials = battle_drops.grant(tx, user, run["response"]["battleSeq"], catalog)
     elif mode == "sugoroku":
+        units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog)
         event_boards.roll(tx, user, run["dice_bonuses"])
     else:
         quest_maps.win(tx, user, run)
