@@ -20,7 +20,7 @@ def claim_reader(connection):
     return reader
 
 
-def campaigns(conn, now=None):
+def campaigns(conn, now=None, *, kinds=None):
     campaign, reward = tables.GiftCampaigns, tables.GiftRewards
     statement = (select(campaign, reward.ordinal, reward.kind.label("reward_kind"),
                         reward.resource_id, reward.amount, reward.unit_level)
@@ -28,8 +28,10 @@ def campaigns(conn, now=None):
                  .order_by(campaign.position_no, reward.ordinal))
     if now is not None:
         statement = statement.where(campaign.starts <= now, campaign.ends > now)
+    if kinds is not None:
+        statement = statement.where(campaign.kind.in_(kinds))
     rows = {}
-    for row in conn.mappings(statement):
+    for row in core.session(conn).mappings(statement):
         key = row["id"]
         if key not in rows:
             rows[key] = dict(id=key, kind=row["kind"], title=row["title"], msg=row["msg"],

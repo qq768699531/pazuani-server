@@ -74,6 +74,7 @@ def _sugoroku_help() -> Response:
     effects.update({i: "無料でもう一度振る" for i in board.AGAIN})
     effects.update({i: "3マス進む" for i in board.FORWARD})
     effects.update({i: f"フレンドに{board.GIFT}両を贈る" for i in board.PRESENT})
+    effects[board.SEASON_POS] = f"スタートから{board.SEASON_POS - 1}歩目。期間中は限定武将1体、対象イベントがないときはフレンドに{board.GIFT}両を贈る"
     effects.update({pos: f"{amount}両を獲得" for pos, amount in board.COINS.items()})
     cells = "".join(f"<div><dt>{pos}マス目</dt><dd>{effect}</dd></div>" for pos, effect in sorted(effects.items()))
     return event_page("すごろくの遊び方", f"""

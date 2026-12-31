@@ -111,7 +111,9 @@ const Schedule={
     }
     function gifts(rows){
       const materials=data.value.materials;
-      const add=kind=>rows.unshift({id:'',kind,title:'',msg:'',starts:null,ends:null,days:kind==='all'?0:null,rewards:[]});
+      const types={all:'全员礼包',return:'回归礼包',sugoroku:'大富翁活动武将'};
+      const add=kind=>rows.unshift({id:'',kind,title:'',msg:'',starts:null,ends:null,days:kind==='return'?null:0,
+        rewards:kind==='sugoroku'?[{kind:'character',id:null,amount:1,level:1}]:[]});
       function reward(item,j,list){
         const choices={item:data.value.items,character:data.value.characters,material:materials}[item.kind];
         const match=choices?.find(x=>x.id===item.id);
@@ -119,13 +121,18 @@ const Schedule={
           line(h('strong',rewards[item.kind]+(match?' · '+match.name+' '+(match.detail||''):'')),remove(list,j)),
           form(item,[...(choices?['id']:[]),'amount',...(item.kind==='character'?['level']:[])])]);
       }
-      return [line(button('+ 全员礼包',()=>add('all')),button('+ 回归礼包',()=>add('return'))),
+      return [line(...Object.entries(types).map(([kind,label])=>button('+ '+label,()=>add(kind)))),
         ...rows.map((row,i)=>h('section',{key:key(row)},[
-          line(h('strong',(row.kind==='all'?'全员礼包':'回归礼包')+' '+row.id),remove(rows,i)),
-          form(row,['starts','ends',...(row.kind==='all'?['title','msg']:['days'])]),
+          line(h('strong',types[row.kind]+' '+row.id),remove(rows,i)),
+          form(row,['starts','ends',...(row.kind==='return'?['days']:row.kind==='all'?['title','msg']:[])]),
+          ...(row.kind==='sugoroku'?[
+            h('p','起点后第 6 格，落格获得 1 张 1 级武将。各期时间不可重叠，空档期改为赠礼。'),
+            form(row.rewards[0],['id']),
+            h('strong',data.value.characters.find(c=>c.id===row.rewards[0].id)?.name||'请输入有效的武将 ID')
+          ]:[
           line(...Object.entries(row.kind==='all'?rewards:{item:rewards.item}).map(([kind,label])=>
             button('+ '+label,()=>row.rewards.push({kind,id:money[kind]?0:null,amount:null,level:kind==='character'?null:0})))),
-          ...row.rewards.map(reward)])),
+          ...row.rewards.map(reward)])])),
         line(h('strong','进化素材'),button('+ 素材',()=>materials.push({id:null,category:null,icon:null,price:null,anitama:null,name:'',description:''}))),
         ...materials.map((row,i)=>h('section',{key:key(row)},[line(remove(materials,i)),
           form(row,['id','name','category','icon','price','anitama','description'])]))];

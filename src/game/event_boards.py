@@ -23,6 +23,9 @@ FORWARD = {14, 45}
 BP_ONE, BP_FULL = 5, 8
 COINS = {39: 10_000_000, 40: 1_000_000, 41: 5_000_000}
 GIFT = 20
+# 起点后第六步，保留两处斗志恢复和免费重掷。位置为项目选择，见 docs/SUGOROKU_VIDEO.md。
+SEASON_POS = 7
+SEASON = "sugoroku.season"
 DIE_SIDES = 6
 DICE = "sugoroku.die"
 FACES = "sugoroku.faces"
@@ -212,6 +215,9 @@ def roll(tx, user, bonuses):
     # 免费重掷请求不携带落点，无法区分连续重掷与网络重发。避免同段移动再停重掷格。
     if tx.value(user, "sugoroku.again") and tx.value(user, "sugoroku.pos") + sum(faces) in AGAIN:
         faces[0] = faces[0] % DIE_SIDES + 1
+    # 在胜利掷骰时锁定当期奖励，跨起点、免费重掷和重连均不换奖。
+    if not tx.value(user, "sugoroku.again"):
+        counters.put(tx, user, SEASON, gifts.board_character(tx, server_clock.unix_seconds()))
     tx.store(user, LANDING, None)
     tx.store(user, BONUSES, bonuses)
     tx.store(user, FACES, faces)
@@ -236,10 +242,11 @@ def pot_reward(roll):
 def _pot_cell(cell, key, catalog, items):
     if key == 0:
         return
-    if key in (788, 789, 790):
+    seasonal = cell["index"] == SEASON_POS - 1
+    if seasonal or key in (788, 789, 790):
         unit = catalog.get(key)
-        if not unit or unit.get("resource_only") or unit["model_id"] != key:
-            raise LookupError("missing sugoroku raccoon")
+        if not gifts.available(key, unit) or (not seasonal and unit["model_id"] != key):
+            raise LookupError("missing sugoroku character")
         kind, amount, icon, name = 1, 1, unit["model_id"], unit["name"]
     elif key == 28:
         kind, amount, icon, name = 3, 50, 183, "あに玉50個"
@@ -252,17 +259,20 @@ def _pot_cell(cell, key, catalog, items):
                 effect_param4=int(kind == 1), item_num=amount, icon_id=icon, item_name=name)
 
 
-def _map(tx, user, catalog):
-    cells = [_cell(p) for p in range(1, SIZE + 1)]
+def _map(tx, user, catalog, moving):
+    season = tx.value(user, SEASON) if moving else gifts.board_character(tx, server_clock.unix_seconds())
+    cells = [_cell(p, season) for p in range(1, SIZE + 1)]
     pots = tx.snapshot(user, POTS)
     # 原包从 map_param 显示奖励。经过起点和免费重掷仍用同一张棋盘，最终落地才清除。
     if pots is None:
-        pots = {str(c["index"]): pot_reward(draw_reward(100)) for c in cells if c["effect_id"] == 6}
+        pots = {str(c["index"]): pot_reward(draw_reward(100)) for c in cells
+                if c["effect_id"] == 6 and c["index"] != SEASON_POS - 1}
         tx.store(user, POTS, pots)
     items = gift_store.items(tx)
     for cell in cells:
         if cell["effect_id"] == 6:
-            _pot_cell(cell, pots[str(cell["index"])], catalog, items)
+            key = season if cell["index"] == SEASON_POS - 1 else pots[str(cell["index"])]
+            _pot_cell(cell, key, catalog, items)
     return cells
 
 
@@ -282,9 +292,9 @@ def _grant_pot(tx, user, catalog, items, cell, lap, pos):
         mail_prize(tx, user, uid, title, cell["item_name"], 0, item_id=key, item_num=amount)
 
 
-def _cell(pos):
+def _cell(pos, season=0):
     money = COINS.get(pos, 20 * (1 + pos % 3))
-    if pos in PRESENT:
+    if pos in PRESENT or (pos == SEASON_POS and not season):
         effect, money = 10, GIFT
     elif pos in AGAIN:
         effect, money = 7, 0
@@ -386,22 +396,25 @@ def handle(tx, user, action, data, catalog, area):
         destination, goal = _destination(pos, step)
         # 6.3.0 经过起点先结算圈奖，再走完剩余点数。一次最多九骰，可能跨两圈。
         left = pos + step - SIZE - 1 if goal else 0
+        cell = _cell(new, tx.value(user, SEASON))
         if (not step or new in AGAIN or new != (1 if goal else destination) or request["move_cnt"] != left
-                or request["add_lap_num"] != int(goal) or request["mass_id"] != _cell(new)["mass_id"]):
+                or request["add_lap_num"] != int(goal) or request["mass_id"] != cell["mass_id"]):
             raise LookupError("invalid landing")
         bonus = _friend_step(tx, user, data, new, left)
-        cell = _cell(new)
         coins = cell["item_num"] if cell["effect_id"] == 4 else 0
         if cell["effect_id"] == 6:
-            pots = tx.snapshot(user, POTS)
-            if not pots or str(new - 1) not in pots:
-                raise LookupError("missing board prize")
-            key = pots[str(new - 1)]
+            if new == SEASON_POS:
+                key = tx.value(user, SEASON)
+            else:
+                pots = tx.snapshot(user, POTS)
+                if not pots or str(new - 1) not in pots:
+                    raise LookupError("missing board prize")
+                key = pots[str(new - 1)]
             items = gift_store.items(tx)
             _pot_cell(cell, key, catalog, items)
             if key == 0:
                 coins = cell["item_num"]
-            elif key == 28:
+            elif cell["effect_param1"] == 3 and key == 28:
                 bonus += cell["item_num"]
             else:
                 _grant_pot(tx, user, catalog, items, cell, laps, new)
@@ -409,12 +422,13 @@ def handle(tx, user, action, data, catalog, area):
         if not left:
             tx.store(user, BONUSES, None)
             tx.store(user, POTS, None)
+            counters.put(tx, user, SEASON, 0)
         counters.put(tx, user, DICE, 0)
         counters.put(tx, user, "sugoroku.left", left)
         counters.put(tx, user, "sugoroku.pos", new)
         counters.put(tx, user, "sugoroku.again", 0)
         counters.put(tx, user, "sugoroku.again_friend", 0)
-        if new in PRESENT:
+        if cell["effect_id"] == 10:
             tx.store(user, "sugoroku.gift", dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0))
         if coins or bonus:
             _pickup(tx, user, laps + int(goal), new, money=coins, anitama=bonus)
@@ -448,5 +462,5 @@ def handle(tx, user, action, data, catalog, area):
                 map_move_rate_x=227 / (94 * (WIDTH - 1)),
                 map_move_rate_y=0.1, map_move_end_left=0.0, map_move_end_right=0.0,
                 map_move_end_up=0.0, map_move_end_down=0.0, sugoroku_player=identity,
-                map_param=_map(tx, user, catalog), is_outside_period=False,
+                map_param=_map(tx, user, catalog, bool(step)), is_outside_period=False,
                 is_goal_reward=True, goal_reward_name=_lap_prize(tx, laps+1)[0])

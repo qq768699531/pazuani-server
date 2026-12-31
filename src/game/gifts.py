@@ -94,6 +94,9 @@ def configuration(db, catalog, changes=None):
         items = store.items(conn)
         if changes is not None:
             validate(changes["rows"], catalog, items, material_map(changes["materials"]))
+            periods = sorted((row["starts"], row["ends"]) for row in changes["rows"] if row["kind"] == "sugoroku")
+            if any(end > start for (_, end), (start, _) in zip(periods, periods[1:])):
+                raise ValueError("大富翁活动时间不能重叠")
             if version != changes["expected"]:
                 raise Conflict
             _publish(conn, changes["rows"], changes["materials"], server_clock.unix_seconds())
@@ -131,16 +134,20 @@ def validate(rows, catalog, items, materials):
     for row in rows:
         if (not isinstance(row, dict) or set(row) != {*store.CAMPAIGN, "rewards"}
                 or not all(text(row[k]) for k in ("id", "title", "msg"))
-                or row["kind"] not in ("all", "return") or not is_client_int(row["starts"])
+                or row["kind"] not in ("all", "return", "sugoroku") or not is_client_int(row["starts"])
                 or not is_client_int(row["ends"]) or row["starts"] >= row["ends"]
                 or not is_client_int(row["days"]) or (row["kind"] == "return") != (row["days"] > 0)
                 or not isinstance(row["rewards"], list) or not row["rewards"]):
             raise ValueError("请检查活动类型、起止时间、离线天数及奖励清单")
+        if row["kind"] == "sugoroku" and len(row["rewards"]) != 1:
+            raise ValueError("大富翁每期只能指定一名武将")
         for r in row["rewards"]:
             if (not isinstance(r, dict) or set(r) != set(store.REWARD) or not is_client_int(r["amount"], 1)
                     or not is_client_int(r["level"]) or not is_client_int(r["id"])):
                 raise ValueError("奖励编号、数量或等级无效")
             kind, key = r["kind"], r["id"]
+            if row["kind"] == "sugoroku" and (kind != "character" or r["amount"] != 1 or r["level"] != 1):
+                raise ValueError("大富翁活动格只发放一张 1 级武将")
             if row["kind"] == "return" and kind != "item":
                 raise ValueError("回归礼包只能配置使用道具")
             if kind == "character":
@@ -153,6 +160,18 @@ def validate(rows, catalog, items, materials):
                     or (kind == "material" and key in materials)
                     or (kind in ("money", "friend", "anitama") and key == 0)):
                 raise ValueError("请指定有效的奖励类型与资源")
+
+
+def board_character(tx, now):
+    rows = store.campaigns(tx, now, kinds=("sugoroku",))
+    if not rows:
+        return 0
+    if len(rows) != 1 or len(rows[0]["rewards"]) != 1:
+        raise LookupError("invalid sugoroku schedule")
+    reward = rows[0]["rewards"][0]
+    if reward["kind"] != "character" or reward["amount"] != 1 or reward["level"] != 1 or reward["id"] <= 0:
+        raise LookupError("invalid sugoroku reward")
+    return reward["id"]
 
 
 def _item_count(tx, user, key, props):
@@ -242,7 +261,7 @@ def request(db, user, catalog):
             return result
         now = server_clock.unix_seconds()
         conn = store.claim_reader(tx)
-        rows = store.campaigns(conn, now)
+        rows = store.campaigns(conn, now, kinds=("all", "return"))
         if not rows:
             return result
         items, materials = store.items(conn), material_map(store.materials(conn))
