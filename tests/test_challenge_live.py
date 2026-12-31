@@ -66,7 +66,7 @@ class ChallengeTests(SignedRequestCase):
                 for user, key in zip(("1", "2"), keys):
                     self.assertTrue(self.post("request_battle_return_check", user, return_key=key)["battle"])
                 if mode == "tough_enemy":
-                    both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0, damage=500,
+                    both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0, damage=10_000,
                          medal_log10=2, medal_boost_rate=1)
                     with core.transaction(self.db, Activities) as tx:
                         self.assertEqual([usable_item_count(tx, user, 19) for user in ("1", "2")], [200, 200])
@@ -106,7 +106,7 @@ class ChallengeTests(SignedRequestCase):
             self.assertNotEqual(self.post("request_survival_event_start", **survival), first)
             next_run = self.post("request_tough_enemy_event_start", **stage)
             self.assertNotEqual(next_run, tough)
-            self.assertEqual(next_run["m_user_data"]["m_course_data"][0]["m_now_hp"], 400)
+            self.assertEqual(next_run["m_user_data"]["m_course_data"][0]["m_now_hp"], 9900)
 
     def test_campaign_key_requires_inventory_and_expires_without_double_charge(self):
         stage_args = dict(cam_mode=True, adv_event_mode=False)
@@ -240,7 +240,7 @@ class ChallengeTests(SignedRequestCase):
         report = dict.fromkeys((key for key, _, _ in missions.GOALS), 5)
         report["defeat_enemy_array"] = []
         before = wallet.balance(self.db, "1")["money"]
-        for damage in (100, 400):
+        for damage in (100, 9900):
             start = self.post("request_tough_enemy_event_start", area_id=row["em_area_id"],
                               help_user_id=-1, cam_mode=True, attack_rate=ready["m_bpRates"][0]["m_atkRate"],
                               em_tough_enemy_id=1, em_difficulty=0)
@@ -273,7 +273,7 @@ class ChallengeTests(SignedRequestCase):
         row = top["tough_enemy_data"][0]
         stage = dict(tough_enemy_id=top["tough_enemy_id"], difficulty=row["em_difficulty"])
         ready = self.post("request_tough_enemy_ready", **stage, area_id=row["em_area_id"])
-        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 500)
+        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 10_000)
         start = dict(area_id=row["em_area_id"], help_user_id=-1, cam_mode=True,
                      attack_rate=ready["m_bpRates"][1]["m_atkRate"],
                      em_tough_enemy_id=stage["tough_enemy_id"], em_difficulty=stage["difficulty"])
@@ -292,7 +292,7 @@ class ChallengeTests(SignedRequestCase):
         self.post("request_tough_enemy_user_update", **damage)
         self.assertEqual(self.count(19), 0)
         ready = self.post("request_tough_enemy_ready", **stage, area_id=row["em_area_id"])
-        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 200)
+        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 9700)
         character_inventory.acquire_starter(self.db, "2", 1, 5, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "2")
         self.post("request_request_friend", tgt_id=2)
@@ -308,7 +308,7 @@ class ChallengeTests(SignedRequestCase):
         self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], ally["point"])
         self.post("request_support_bonus", **bonus, expected=400)
         self.assertEqual(self.post("request_tough_enemy_ready", **stage,
-                                   area_id=row["em_area_id"])["m_toughEnemyInfo"]["m_hp"], 500)
+                                   area_id=row["em_area_id"])["m_toughEnemyInfo"]["m_hp"], 10_000)
 
     def test_survival_requires_each_area_once_uses_one_stamina_debit_and_issues_key(self):
         top = self.post("request_survival")

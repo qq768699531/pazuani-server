@@ -22,6 +22,7 @@
 - 活动入口　[原版帮助页](https://www.racjin.co.jp/pazani/help/c.html)
 - 协战与个人计分　[官方玩法说明](https://www.racjin.co.jp/pazani/howto/index.html)、[2013 年《ファミ通App》实测](https://app.famitsu.com/20130213_128457/)、[2015 年 CC2 活动公告](https://www.cc2.co.jp/chu/?p=86)、[安卓问卷](https://tally.so/r/xVZ2Er)
 - 生存战　[原服 UTAU 联动公告](https://www.racjin.co.jp/pazani/chara/UTAU/index.html)
+- [2025-09-16 强敌战公告存档](https://applion.jp/戦国パズル!!あにまる大合戦/iphone-549075245/news/?start=180) 当期为徳川家康・極。用户录像 `SVID_20250916_131335_1.mp4` 00:02 敌方立绘与模型 100138 一致，满血条显示 10,000,000,000,000,000，行动数字 6。00:29.77 血量 1，00:31.40 敌人消失。未拍到难度、初始技能、结算与奖励。6.3.0 客户端选档图依次为「万の獣」「億の獣」「兆の獣」「京の獣」，按量级可将录像对应至超級，前三档未见精确血量。
 - 强敌斗志　[2024 年强敌战玩家记录](https://note.com/4ramak1/n/n3738307aaa79)、[法米通 2013 年试玩](https://app.famitsu.com/20130213_128457/)
 - 银钥匙与强化素材　[2016 年银钥匙实战攻略](https://forum.gamer.com.tw/C.php?bsn=23829&snA=71)、[2024 年第 71 回双六记录](https://note.com/4ramak1/n/nafc99a29647f)、[FC2 强化猫](https://puzani.wiki.fc2.com/wiki/武将No.181～240)、[觉醒用狸](https://puzani.wiki.fc2.com/wiki/武将No.721～780)、[觉醒合成](https://puzani.wiki.fc2.com/wiki/覚醒合成)
 

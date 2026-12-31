@@ -54,7 +54,7 @@ class HelperRewardTests(SignedRequestCase):
         self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
         for _ in range(2):
             self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0,
-                      damage=500, medal_log10=2, medal_boost_rate=1)
+                      damage=10_000, medal_log10=2, medal_boost_rate=1)
         self.assertEqual(self.post("request_mypage")["user_status"]["exp"], 11)
 
     def test_survival_uses_one_ally_for_the_course_but_does_not_boost_fixed_area_rewards(self):

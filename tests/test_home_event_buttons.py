@@ -31,7 +31,7 @@ class HomeEventButtons(SignedRequestCase):
         self.assertEqual(self.buttons("2"), [])
         player_fixtures.mark_tutorial_complete(self.db, "2")
         self.assertEqual([button["iNo"] for button in self.buttons("2")], [5, 3])
-        self.catalog.pop(156)
+        self.catalog.pop(100138)
         self.assertEqual([b["iNo"] for b in self.buttons("2")], [3])
         self.catalog.pop(21)
         self.assertEqual(self.buttons("2"), [])

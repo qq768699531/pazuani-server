@@ -18,17 +18,18 @@ survival survival_stage survival_reward survival_event_start survival_area_clear
 unlock_keybattle boss_get_persuasion
 """.split())
 
-# Project event schedule. 2024 player report for difficulties and medal payouts.
+# [活动与协战](../../docs/SOURCES.md#活动与协战)：前三档按原包量级拟定，超級取录像，幻玉沿用 2024 年记录。
 TOUGH = {
-    1: ("初級", 500, 200),
-    2: ("中級", 1500, 1000),
-    3: ("上級", 4000, 8000),
-    4: ("超級", 8000, 16000),
+    1: ("初級", 10**4, 200),
+    2: ("中級", 10**8, 1000),
+    3: ("上級", 10**12, 8000),
+    4: ("超級", 10**16, 16000),
 }
 TOUGH_AREAS = battles.TOUGH_AREAS
 SURVIVAL = battles.SURVIVAL_ENEMIES
 SURVIVAL_COST = 3
-TARGET = 156
+# [2025-09-16 强敌战](../../docs/SOURCES.md#活动与协战)，资源 ID 与图鉴编号不同。
+TARGET = 100138
 RUN_SECONDS = 24 * 60 * 60
 
 
@@ -83,7 +84,11 @@ def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, cou
 
 def _tough_state(tx, user, difficulty):
     _, maximum, _ = TOUGH[difficulty]
-    return dict(m_difficulty=difficulty - 1, m_now_hp=tx.value(user, f"tough.hp.{difficulty}", maximum),
+    # ToughEnemyUserCourseData.m_now_hp 是 long，活动计数仅支持 32 位。只保存未击破的剩余血量。
+    hp = tx.snapshot(user, f"tough.hp.{difficulty}")
+    if hp is not None and (type(hp) is not int or not 0 < hp <= maximum):
+        raise ValueError("invalid strong enemy health")
+    return dict(m_difficulty=difficulty - 1, m_now_hp=maximum if hp is None else hp,
                 m_kill_cnt=tx.value(user, f"tough.wins.{difficulty}"))
 
 
@@ -160,7 +165,7 @@ def _tough(tx, user, action, data, catalog):
             run["clear"] = _clear_response(status, count, money, xp, [])
             tx.store(user, "battle.mission", dict(key=run["key"], area=area))
             friends.record_support(tx, user, run["support"])
-        counters.put(tx, user, f"tough.hp.{difficulty}", maximum if damage >= hp else hp-damage)
+        tx.store(user, f"tough.hp.{difficulty}", None if damage >= hp else hp - damage)
         tx.store(user, "tough.battle", dict(run, settled=True, damage=damage))
         return None
     _match(data, area_id=area)
@@ -187,6 +192,10 @@ def _tough(tx, user, action, data, catalog):
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
     run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, maximum, cost, rate, course,
                     support=friends.support_offer(tx, user, helper), hp_now=hp)
+    if difficulty == 4:
+        # 录像只见首轮数字 6，攻击后的间隔仍由 em_cnt 决定。
+        slot, = run["response"]["m_battle_sequence"]["battle_sequence"][0]["slot_array"]
+        slot["em_startcnt"] = 6
     tx.store(user, "battle.mission", None)
     tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper, lineup=battles.lineup(tx, user),
                                        expires=server_clock.unix_seconds()+RUN_SECONDS))

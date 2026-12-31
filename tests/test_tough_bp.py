@@ -44,7 +44,7 @@ class ToughEnemyRecovery(SignedRequestCase):
         self.post("request_tough_enemy_user_update", tough_enemy_id=event, difficulty=second["em_difficulty"],
                   damage=100, medal_log10=0, medal_boost_rate=1.0)
         self.assertFalse(self.post("request_battle_return_check", return_key=current)["battle"])
-        for difficulty, hp in ((0, 500), (1, 1400)):
+        for difficulty, hp in ((0, 10_000), (1, 99_999_900)):
             ready = self.post("request_tough_enemy_ready", tough_enemy_id=event, difficulty=difficulty,
                               area_id=top["tough_enemy_data"][difficulty]["em_area_id"])
             self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], hp)

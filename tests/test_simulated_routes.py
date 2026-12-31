@@ -1813,14 +1813,14 @@ class SimulationTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         before = wallet.balance(self.db, "1")["money"]
         published = character_definitions.load(self.db)
-        self.catalog.update({k: published[k] for k in (21, 25, 29, 156)})
+        self.catalog.update({k: published[k] for k in (21, 25, 29, 100138)})
         preview = self.post("request_tough_enemy_ready", tough_enemy_id=1, area_id=63001, difficulty=0)
         args = dict(area_id=63001, cam_mode=True, help_user_id=-1, attack_rate=1.0,
                     em_tough_enemy_id=1, em_difficulty=0)
-        for damage, hp in ((300, 500), (250, 200)):
+        for damage, hp in ((300, 10_000), (9800, 9700)):
             sequence = self.post("request_tough_enemy_event_start", **args)["m_battle_sequence"]
             slot = sequence["battle_sequence"][0]["slot_array"][0]
-            self.assertEqual((slot["chara_id"], slot["param"]["em_hpnow"]), (156, hp))
+            self.assertEqual((slot["chara_id"], slot["param"]["em_hpnow"]), (100138, hp))
             self.assertEqual(slot["param"]["model_id"], preview["m_toughEnemyInfo"]["m_modelID"])
             self.post("request_tough_enemy_useBp", useBp=1)
             self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0,
