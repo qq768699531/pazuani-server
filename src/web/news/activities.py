@@ -77,10 +77,10 @@ def survival(name, db):
 def quest(name, db):
     if name == "quest/help":
         return event_page("探索の遊び方", section("地図を進もう", "掲示板で目的地を確認しましょう。鍵を拾い、守衛を倒し、"
-                          "扉を開けて両を拾うと、次の地図がある場合は再入場で進めます。"))
-    interval, money = quest_maps.point_reward(db)
-    return event_page("探索の報酬", section("探索点を集めよう",
-                      f"探索点{interval}点ごとに{money}両がメールで届きます。本陣で受け取ってください。"))
+                          "扉を開けて両を拾うと、次の地図がある場合は再入場で進めます。扉を開けずに引き返しても１歩消費します。")
+                          + section("宝箱と仲間", "宝箱の中身は宝物一覧から受け取れます。仲間のマスでは戦闘ごとに一度、贈り物をもらえます。"))
+    return event_page("探索の報酬", section("探索点を集めよう", "累計探索点の達成報酬はメールで届きます。")
+                      + table((f"{points}点", label) for points, label in quest_maps.point_reward(db)))
 
 
 def meal(name, db):

@@ -4,7 +4,7 @@ import secrets
 
 from database import campaigns, core
 from game import (
-    battle_drops, battles, counters, draw_pools, event_boards, friends, gifts, quest_campaign, server_clock,
+    battles, character_definitions, counters, draw_pools, event_boards, friends, gifts, quest_campaign, server_clock,
     shop_limits, wallet,
 )
 from game.battle_drops import BIG_BOSS_TICKET
@@ -13,8 +13,8 @@ from resources.quest_map_assets import load_map
 
 # ExportedProject/Assets/GameObject/ui_quest.prefab, sprite names chip_<image_no>.
 CHIPS = set(range(1, 25)) - {11}
-# 双六录像中的 50 あに玉仅适用于双六。探索踩好友格沿用 20 両。
-FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
+# 6.3.0 CHECK_FRIEND 从下标 0 开始循环。随机报价跟随本轮战斗，不随刷新变化。
+GREETING_MONEY = (1000, 3000, 5000, 10000)
 MOVE_FIELDS = ("quest_id map_id old_pos_id_x old_pos_id_y pos_id_x pos_id_y obj_type param1 "
                "set_hp_rate is_symbol_encount is_warp help_user_id help_chara_id help_chara_awake "
                "search_point_id_list friendStepItemIdList friendStepItemNumList").split()
@@ -85,7 +85,7 @@ def point_reward(db):
     with core.read(db) as conn:
         if campaigns.quest_override(conn) is not None:
             raise LookupError("missing exploration reward")
-    return quest_campaign.POINT_INTERVAL, quest_campaign.POINT_MONEY
+    return _milestones(character_definitions.load(db))
 
 
 def _read(db, tx, map_id, assets):
@@ -132,16 +132,16 @@ def entry(db, tx, user, config, param, catalog, assets):
         raise LookupError("unpublished quest leader portrait")
     if "quest" in config and not param["is_outside_period"]:
         # Imported maps have geometry only. The bundled route needs a usable
-        # random encounter and, until defeated, the guard and its fixed drops.
-        enemies = set(config["encounters"].values())
+        # random encounter and any remaining guards.
+        units = set(config["encounters"].values())
         for obj in param["quest_map_obj"]:
-            if obj["type"] in config["symbols"] and not tx.value(user, _prefix(param)+"used."+str(obj["uid"])):
-                enemies.add(config["symbols"][obj["type"]])
-                battle_drops.material_bonus(tx, config["symbol_material"])
-                recruit = config["symbol_recruit"]
-                if recruit is not None:
-                    enemies.add(recruit)
-        if not all(gifts.available(key, catalog.get(key)) for key in enemies):
+            if tx.value(user, _prefix(param)+"used."+str(obj["uid"])):
+                continue
+            if 2 <= obj["type"] <= 6 and obj["param1"] == 1:
+                units.add(obj["param2"])
+            if obj["type"] in config["symbols"]:
+                units.add(config["symbols"][obj["type"]])
+        if not all(gifts.available(key, catalog.get(key)) for key in units):
             raise LookupError("unpublished quest unit")
     return param
 
@@ -154,7 +154,9 @@ def _init(db, tx, user, config, param, catalog, assets):
     param = entry(db, tx, user, config, param, catalog, assets)
     if prefix != _prefix(param):
         carry = tx.value(user, prefix+"remaining_step_num")
-        counters.put(tx, user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
+        counters.put(tx, user, _prefix(param)+"remaining_step_num",
+                     min(99, carry + param["quest_player"]["remaining_step_num"]))
+        counters.put(tx, user, _prefix(param)+"search_point", tx.value(user, prefix+"search_point"))
         counters.put(tx, user, quest_campaign.CURRENT_MAP, param["map_id"])
         counters.put(tx, user, prefix+"joined", 0)
     if not param["is_outside_period"]:
@@ -166,22 +168,51 @@ def _matches(data, **fields):
     return all(type(data.get(key)) is type(value) and data[key] == value for key, value in fields.items())
 
 
+def _milestones(catalog):
+    rows = []
+    for points, kind, value in quest_campaign.MILESTONES:
+        if kind == "character":
+            if not gifts.available(value, catalog.get(value)):
+                raise LookupError("unpublished quest prize")
+            name = catalog[value]["param"]["em_name"] + "×1"
+        else:
+            name = {"money": f"{value}両", "anitama": f"あに玉×{value}", "bag": "福袋×1"}[kind]
+        rows.append((points, name))
+    return rows
+
+
+def _deliver(tx, user, quest_id, points, kind, value, name):
+    from game.automatic_rewards import CHARACTER_ATTACHMENT
+    uid = f"quest-{quest_id}-{points}"
+    title = "クエスト探索点報酬"
+    body = f"探索点【{points}点】達成報酬#n{name}"
+    if kind == "bag":
+        from game.shop_catalog import WEEKLY_BAG
+        for item, amount in WEEKLY_BAG:
+            event_boards.mail_prize(tx, user, f"{uid}-{item}", title, body, 0, item_id=item, item_num=amount)
+        return
+    event_boards.mail_prize(tx, user, uid, title, body, value if kind == "money" else 0,
+                            anitama=value if kind == "anitama" else 0)
+    if kind == "character":
+        counters.put(tx, user, CHARACTER_ATTACHMENT + uid, value)
+
+
 # MyPageQuestTop (0x6103CC) 按地面物品类别计分。对象类型与库存 ID 是两套编号，奖励取自地图。
-def _points(tx, user, source, prefix, ids):
+def _points(tx, user, source, prefix, ids, catalog):
     values = {row["search_point_id"]: row["get_point"] for row in source["quest_search_point"]}
     amount = sum(values[i] for i in ids)
     key = prefix + "search_point"
     before = tx.value(user, key, source["quest_player"]["search_point"])
     total = counters.put(tx, user, key, before + amount)
     rewards = []
-    interval = source.get("milestone")
-    if interval:
-        for count in range(before // interval + 1, total // interval + 1):
-            rewards.append(dict(search_point=count * interval, reward_name=f'{source["money"]}両'))
-        for reward in rewards:
-            points = reward["search_point"]
-            event_boards.mail_prize(tx, user, (prefix+str(points)).replace(".", "-"), "クエスト探索点報酬",
-                                    f'探索点【{points}点】達成報酬#n{reward["reward_name"]}', source["money"])
+    if "quest_id" in source:
+        names = None
+        for points, kind, value in quest_campaign.MILESTONES:
+            if before < points <= total:
+                if names is None:
+                    names = dict(_milestones(catalog))
+                _deliver(tx, user, source["quest_id"], points, kind, value, names[points])
+                rewards.append(dict(search_point=points, reward_name=names[points]))
     return dict(get_search_point=amount, search_point_total_before=before,
                 reward_param=rewards, is_reward_get=bool(rewards))
 
@@ -197,6 +228,9 @@ def _state(tx, user, param, prefix):
                                for i, count in enumerate(player["key_num_array"])]
     param["quest_map_obj"] = [obj for obj in param["quest_map_obj"]
                               if not tx.value(user, prefix + "used." + str(obj["uid"]))]
+    for obj in param["quest_map_obj"]:
+        if 29 <= obj["type"] <= 33:
+            obj["param4"] = tx.value(user, prefix+"hp."+str(obj["uid"]), obj["param4"])
     return player
 
 
@@ -256,34 +290,47 @@ def _greeting(tx, user, prefix, data, position, ids):
         return
     slot = prefix+"greetings"
     shown = tx.snapshot(user, slot) or []
-    reward = FRIEND_STEP
+    amount = tx.value(user, "quest.greeting_amount")
     pending = [row for row in shown if (row["x"], row["y"]) != position]
     count = len(shown) - len(pending)
     if (not count or not isinstance(keys, list) or not isinstance(amounts, list)
             or len(keys) != count or len(amounts) != count
-            or any(type(k) is not int or k != reward["uid"] for k in keys)
-            or any(type(n) is not int or n != reward["num"] for n in amounts)):
+            or any(type(k) is not int or k != 1 for k in keys)
+            or any(type(n) is not int or n != amount for n in amounts)):
         raise LookupError("invalid greeting reward")
     tx.store(user, slot, pending or None)
-    wallet.change(tx, user, money=count*reward["num"])
+    if amount not in GREETING_MONEY:
+        raise LookupError("missing greeting offer")
+    visited = tx.snapshot(user, "quest.visited") or []
+    for row in shown:
+        if (row["x"], row["y"]) == position:
+            if row["friend"] in visited:
+                raise LookupError("already greeted")
+            visited.append(row["friend"])
+    tx.store(user, "quest.visited", visited)
+    wallet.change(tx, user, money=count*amount)
     ids.extend([10]*count)
 
 
 # INetReqQuestUserUpdate 的 17 个业务字段没有步序号。重发窗口限同一预览后的邻格移动，
 # 后续来回走到同一坐标是新动作。取消开门和孤立格传送另有分支。
-def _move(tx, user, source, param, grid, masses, prefix, data, action):
+def _move(tx, user, source, param, grid, masses, prefix, data, action, catalog):
     player = param["quest_player"]
     x, y = _position(player, grid)
     nx, ny = _position(data, grid)
     if action == "quest_user_update" and (nx, ny) == (x, y):
         # MoveReturn (6.3.0, 0x611C54–0x611E18) reports the cancelled door
-        # as the old position. The preview never committed the outward step.
+        # as the old position. QuestUserMove(is_return) already charged the step.
         ox, oy = _position(data, grid, "old_")
-        if (abs(ox-x) + abs(oy-y) == 1
+        if (data["greeting"] == ([], []) and abs(ox-x) + abs(oy-y) == 1
                 and _matches(data, obj_type=-1, param1=0, is_symbol_encount=False,
                              is_warp=False, search_point_id_list="[]")
                 and any(7 <= row["type"] <= 12 and _position(row, grid) == (ox, oy)
                         for row in param["quest_map_obj"])):
+            preview = tx.snapshot(user, prefix+"move")
+            if preview and preview.get("preview") and "quest" in source:
+                counters.put(tx, user, prefix+"remaining_step_num", player["remaining_step_num"]-1)
+                tx.store(user, prefix+"ticket", None)
             return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
         raise LookupError("invalid quest return")
     if abs(x-nx) + abs(y-ny) != 1 or not _movable(grid, masses, player, nx, ny):
@@ -293,7 +340,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if action == "quest_open_door":
         # Reconnecting on the guard tile before combat must not bypass the fight.
         if (obj and 8 <= kind <= 12 and _matches(data, obj_type=kind)
-                and any(row["type"] in source.get("symbols", {}) for row in param["quest_map_obj"])):
+                and any(row["uid"] == source.get("guard_uid") for row in param["quest_map_obj"])):
             return dict(is_open=False, is_unlock_skill=False, unlock_skill_chara_name="", unlock_skill_name="")
         return _door(tx, user, data, obj, prefix, player, source["unlocks"])
     steps = player["remaining_step_num"]
@@ -304,7 +351,8 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if data.get("is_symbol_encount", False) is not symbol:
         raise LookupError("invalid symbol encounter")
     is_key = 13 <= kind <= 17
-    pickup = is_key or kind in (1, 18, 19, 20, 21, 22, 23)
+    chest = 1 <= kind <= 6 and "quest" in source
+    pickup = is_key or chest or kind in (18, 19, 20, 21, 22, 23)
     if kind not in (0, 40, 41) and not pickup and not symbol:
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
@@ -325,7 +373,11 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             or not kind and _matches(data, obj_type=-1, param1=0)):
         raise LookupError("object changed")
     if pickup:
-        if is_key:
+        if chest:
+            # 6.3.0 sends AddPresent before committing the step.
+            if not tx.value(user, prefix+"boxed."+str(obj["uid"])):
+                raise LookupError("missing treasure receipt")
+        elif is_key:
             index = kind - 13
             counters.put(tx, user, prefix + f"key.{index}", player["key_num_array"][index]+1)
         elif kind == 18:
@@ -341,20 +393,21 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             key = BIG_BOSS_TICKET if kind == 21 else draw_pools.UNIT_COSTS["wonder"].item
             gifts.grant_item(tx, user, key, _integer(obj["param1"]))
         counters.put(tx, user, prefix+"used."+str(obj["uid"]), 1)
-        ids.append(11 if kind == 1 else 5)
+        ids.append(10 + kind if chest else 5)
     ticket = None
     if symbol or (not kind and mass["ene_encount_rate"] and player["encount_adjust_rate"]):
         table = mass["ene_encount_table_id"]
         char = source["symbols"][kind] if symbol else source["encounters"][table]
         uid = obj["uid"] if symbol else 0
+        elite = symbol and uid != source["guard_uid"]
+        stats = quest_campaign.opponent(param["map_id"], symbol, elite)
         ticket = dict(quest_id=param["quest_id"], map_id=param["map_id"], char=char, pos_id_x=nx, pos_id_y=ny,
                       points=dict(quest_search_point=param["quest_search_point"],
                                   quest_player=dict(search_point=player["search_point"]),
-                                  milestone=source["milestone"], money=source["money"]),
+                                  quest_id=param["quest_id"]),
                       obj_type=kind, symbol=symbol, table=table, uid=uid,
-                      material=source["symbol_material"] if symbol else None,
-                      recruit=source["symbol_recruit"] if symbol else None,
-                      hp=tx.value(user, prefix+f"hp.{uid}", battles.BOARD_ENEMY_HP) if symbol else battles.BOARD_ENEMY_HP)
+                      stats=stats, point_id=9 if elite else 8 if symbol else 2,
+                      hp=tx.value(user, prefix+f"hp.{uid}", stats["hp"]) if symbol else stats["hp"])
     tx.store(user, prefix+"ticket", ticket)
     counters.put(tx, user, prefix+"pos_id_x", nx)
     counters.put(tx, user, prefix+"pos_id_y", ny)
@@ -373,7 +426,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             ids.append(6)
             hp = max(100, hp + damage)
         tx.store(user, prefix+"hp_rate", min(hp + herbs + player["auto_recover_rate"] * 100, 10000) / 10000)
-    rewards = _points(tx, user, source, prefix, ids)
+    rewards = _points(tx, user, source, prefix, ids, catalog)
     return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
 
 
@@ -392,15 +445,25 @@ def encounter(db, tx, user, action, data):
     return ticket
 
 
-def win(tx, user, run):
+def _refresh_greetings(tx, user, prefix):
+    # 战斗结束才开下一轮，重进、取消开门和重放战果都不能清空已领取名单。
+    for slot in ("quest.visited", prefix+"greetings"):
+        if tx.read_only().snapshot(user, slot):
+            tx.store(user, slot, None)
+    if tx.value(user, "quest.greeting_amount"):
+        counters.put(tx, user, "quest.greeting_amount", 0)
+
+
+def win(tx, user, run, catalog):
     ticket = run["encounter"]
     prefix = _prefix(ticket)
     if tx.snapshot(user, prefix+"ticket") != ticket:
         raise LookupError("expired quest battle")
+    _refresh_greetings(tx, user, prefix)
     if ticket["symbol"]:
         counters.put(tx, user, prefix+"used."+str(ticket["uid"]), 1)
     tx.store(user, prefix+"ticket", None)
-    run["quest_result"] = _points(tx, user, ticket["points"], prefix, [8 if ticket["symbol"] else 2])
+    run["quest_result"] = _points(tx, user, ticket["points"], prefix, [ticket["point_id"]], catalog)
 
 
 def _report(tx, user, action, data, param, prefix):
@@ -443,6 +506,7 @@ def _report(tx, user, action, data, param, prefix):
                 counters.put(tx, user, prefix+"pos_id_"+axis, param["start_pos_id_"+axis])
             tx.store(user, prefix+"hp_rate", 1.0)
             tx.store(user, prefix+"ticket", None)
+            _refresh_greetings(tx, user, prefix)
             run.update(settled=True, lost=True)
     tx.store(user, "board.battle", run)
     return run["quest_result"] if action.endswith("_result") else {}
@@ -523,6 +587,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if (run and run["mode"] == "quest" and not run["settled"] and "damage" in run
                 and _prefix(run["encounter"]) == prefix):
             tx.store(user, prefix+"ticket", None)
+            _refresh_greetings(tx, user, prefix)
             tx.store(user, "board.battle", None)
         return _init(db, tx, user, config, param, catalog, assets)
     # INetReqQuest sends helper details only. An event definition can change
@@ -555,7 +620,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
             raise LookupError("wrong quest id")
         return _report(tx, user, action, data, param, prefix)
     if action == "quest_user_get_present":
-        return event_boards.claim_presents(tx, user, "quest", data)
+        return event_boards.claim_presents(tx, user, "quest", data, catalog)
     if action in ("quest", "quest_open_door"):
         door = (view if action == "quest" else tx).snapshot(user, prefix+"door")
         if door and "request" in door:
@@ -570,7 +635,17 @@ def handle(db, tx, user, action, data, catalog, assets=None):
                 tx.store(user, prefix+"door", door)
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
-    player = _state(tx, user, param, prefix)
+    if "quest" in config:
+        source["quest_id"] = param["quest_id"]
+    # 两人首次同时加载时 hp_rate 还不存在。锁住空区间会阻塞对方写入好友格。
+    player = _state(view if action == "quest" else tx, user, param, prefix)
+    if "quest" in config:
+        for box in param["quest_map_obj"]:
+            if 2 <= box["type"] <= 6:
+                key = box["param2"]
+                if not gifts.available(key, catalog.get(key)):
+                    raise LookupError("unpublished treasure")
+                box["name"] = catalog[key]["param"]["em_name"] + "×1"
     if action == "quest_user_update":
         move = tx.snapshot(user, prefix+"move")
         if move and "request" in move and _matches(data, **move["request"]) and (
@@ -604,10 +679,19 @@ def handle(db, tx, user, action, data, catalog, assets=None):
                 raise LookupError("unpublished quest portrait")
             param["quest_friend"] = [row for row in param["quest_friend"]
                                      if assets.portrait_available(row["model_id"])]
-        shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
+        visited = view.snapshot(user, "quest.visited") or []
+        param["quest_friend"] = [row for row in param["quest_friend"] if row["user_id"] not in visited]
+        shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"], friend=f["user_id"]) for f in param["quest_friend"]]
         if shown:
-            param["friend_step_param"] = [dict(FRIEND_STEP)]
-        if view.snapshot(user, prefix+"greetings") != (shown or None):
+            amount = view.value(user, "quest.greeting_amount")
+            if not amount:
+                amount = secrets.choice(GREETING_MONEY)
+                counters.put(tx, user, "quest.greeting_amount", amount)
+            param["friend_step_param"] = [dict(uid=1, num=amount, name=f"{amount}両", isMoney=True, isAnitama=False)]
+        previous = view.snapshot(user, prefix+"greetings")
+        if shown and previous is None:
+            tx.insert_snapshot(user, prefix+"greetings", shown)
+        elif previous != (shown or None):
             tx.store(user, prefix+"greetings", shown or None)
         return param
     steps = player["remaining_step_num"]
@@ -635,9 +719,9 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if run and not run["settled"] and run["mode"] == "quest":
         raise LookupError("finish quest battle first")
     if action == "quest_user_add_present":
-        box = next((row for row in param["quest_map_obj"] if row["type"] == 1
+        box = next((row for row in param["quest_map_obj"] if 1 <= row["type"] <= 6
                     and _matches(data, obj_uid=row["uid"])), None)
-        if not box or not steps or not tx.value(user, prefix+"joined"):
+        if "quest" not in config or not box or not steps or not tx.value(user, prefix+"joined"):
             raise LookupError("no available chest")
         x, y = _position(player, grid)
         nx, ny = _position(box, grid)
@@ -646,10 +730,21 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if not _matches(data, quest_id=param["quest_id"], em_item_type=box["param1"], em_id=box["param2"],
                         em_num=box["param3"], em_level=box["param4"], em_awake=box["param5"]):
             raise LookupError("wrong chest contents")
-        return event_boards.quest_present(tx, user, data, prefix, box["uid"])
+        return event_boards.quest_present(tx, user, data, prefix, box)
     if action == "quest_user_move":
         if data.get("is_return"):
-            tx.store(user, prefix+"move", None)
+            preview = tx.snapshot(user, prefix+"move")
+            if preview and preview.get("preview") and "quest" in config:
+                x, y = _position(player, grid)
+                if not steps or not any(7 <= obj["type"] <= 12 and
+                                        abs(obj["pos_id_x"]-x)+abs(obj["pos_id_y"]-y) == 1
+                                        for obj in param["quest_map_obj"]):
+                    raise LookupError("no door to return from")
+                steps = counters.put(tx, user, prefix+"remaining_step_num", steps-1)
+                tx.store(user, prefix+"ticket", None)
+                tx.store(user, prefix+"move", dict(returned=True))
+            elif not (preview and preview.get("returned")):
+                tx.store(user, prefix+"move", None)
             return {"remaining_step_num": steps}
         if not steps:
             raise LookupError("no steps left")
@@ -660,11 +755,11 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if action not in ("quest_user_update", "quest_open_door"):
         raise LookupError("unknown quest action")
     if action == "quest_open_door":
-        return _move(tx, user, source, param, grid, masses, prefix, data, action)
+        return _move(tx, user, source, param, grid, masses, prefix, data, action, catalog)
     if data.get("is_warp"):
         tx.store(user, prefix+"move", None)
         return _return_to_start(tx, user, param, grid, masses, prefix, data)
-    response = _move(tx, user, source, param, grid, masses, prefix, data, action)
+    response = _move(tx, user, source, param, grid, masses, prefix, data, action, catalog)
     if move:
         receipt = None
         if (move.get("preview") and _position(data, grid) != _position(player, grid)

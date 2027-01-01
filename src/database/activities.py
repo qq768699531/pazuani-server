@@ -102,7 +102,8 @@ class Activities(Friends, CharacterInventoryTransaction):
 
     def send(self, user, target, mode, day, name):
         gift = tables.ActivityGifts(None, user, target, mode, day, name)
-        return bool(self.connection.add(gift, ignore=True).rowcount)
+        cursor = self.connection.add(gift, ignore=True)
+        return cursor.lastrowid if cursor.rowcount else None
 
     def inbox(self, user, mode):
         return self.connection.execute(select(Gift.uid, Gift.sender_name, Gift.sender).where(

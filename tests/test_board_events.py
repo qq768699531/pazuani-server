@@ -228,7 +228,7 @@ class BoardEvents(BoardEventCase):
         self.clear(62004)
         result = self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
                           obj_type=29, set_hp_rate=0.9)
-        self.assertEqual(result["reward_param"], [dict(search_point=10, reward_name="20両")])
+        self.assertEqual(result["reward_param"], [])
         self.assertEqual(self.act("quest_init")["map_id"], 1)
         self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 1)
         door = dict(quest_id=1, map_id=1, pos_id_x=35, pos_id_y=99, obj_type=8)
@@ -239,14 +239,10 @@ class BoardEvents(BoardEventCase):
         money = self.money()
         milestone = self.quest_step(34, 99, 19)
         self.assertGreater(self.money(), money)
-        self.assertEqual(milestone["reward_param"], [dict(search_point=20, reward_name="20両")])
-        self.assertEqual(self.money(), money+20)
-        reward, other = self.act("mail_list", page=1)["mailList"]
-        self.assertNotEqual(reward["uid"], other["uid"])
-        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 20)
-        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 0)
+        self.assertEqual(milestone["reward_param"], [])
         paid = self.money()
-        self.assertEqual(paid, money+40)
+        self.assertEqual(paid, money+5000)
+        self.assertEqual(self.act("mail_list", page=1)["mailList"], [])
         self.quest_step(35, 99)
         remaining = self.act("quest")["quest_player"]["remaining_step_num"]
         before = self.bp()
@@ -267,9 +263,9 @@ class BoardEvents(BoardEventCase):
         response = self.first_guard()
         self.assertEqual(response["m_area_param"]["area_id"], 62004)
         preview, = response["m_area_param"]["battle_array"]
-        self.assertEqual((preview["target_id"], preview["drop_item"], preview["drop_drm"]), (21, 0.0, 1.0))
+        self.assertEqual((preview["target_id"], preview["drop_item"], preview["drop_drm"]), (21, 0.0, 0.0))
         wave, = response["m_battle_sequence"]["battle_sequence"]
-        self.assertEqual(wave["drop_array"], [dict(type=3, slot=0, val1=8685, val2=1)])
+        self.assertEqual(wave["drop_array"], [])
         update = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.75)
         self.act("quest_user_update_for_result", **update, expected=2502)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
@@ -286,11 +282,10 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(hp(retry), hp(response)-10)
         result = self.clear(62004)
         self.assertEqual(result, self.clear(62004))
-        self.assertEqual(result["stage_clr_bonus"], dict(type=3, icon_id=5, attribute=0, name="炎丸薬", num=1))
+        self.assertIsNone(result["stage_clr_bonus"])
         self.assertEqual(result["evo_item_array"], [])
-        self.assertEqual(result["chara_array"][0]["char_id"], 8685)
-        item, = self.act("evo_item_stock")["item_array"]
-        self.assertEqual((item["evo_item_id"], item["evo_item_num"]), (1001, 1))
+        self.assertEqual(result["chara_array"], [])
+        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
         points = self.act("quest_user_update_for_result", **update)
         self.assertGreater(points["get_search_point"], 0)
         self.assertEqual(points, self.act("quest_user_update_for_result", **update))
@@ -357,7 +352,7 @@ class BoardEvents(BoardEventCase):
         board = self.act("quest")
         box, = [row for row in board["quest_map_obj"] if row["type"] == 1]
         # The sender's two windows print the map object's name verbatim.
-        self.assertEqual((box["name"], box["param3"]), ("20両", 20))
+        self.assertEqual((box["name"], box["param3"]), ("5000両", 5000))
         send = dict(quest_id=1, send_user_id=7, obj_uid=box["uid"], em_item_type=box["param1"],
                     em_id=box["param2"], em_num=box["param3"], em_level=box["param4"], em_awake=box["param5"])
         ready = Barrier(2, timeout=10)
@@ -377,7 +372,7 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 4)
         self.act("quest_user_add_present", **send, expected=2502)
         self.act("quest_user_get_present", uid_list=json.dumps([item["uid"]]))
-        self.assertEqual(self.money(), before+20)
+        self.assertEqual(self.money(), before+5000)
 
     def test_friends_open_adjacent_chests_and_send_each_other_gifts_together(self):
         self.act("request_friend", tgt_id=8)
@@ -390,7 +385,7 @@ class BoardEvents(BoardEventCase):
             ready.wait()
             return self.act("quest_user_add_present", user, quest_id=1, obj_uid=6,
                             send_user_id=8 if user == "7" else 7, em_item_type=0,
-                            em_id=0, em_num=20, em_level=0, em_awake=0)["is_not_add"]
+                            em_id=0, em_num=5000, em_level=0, em_awake=0)["is_not_add"]
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(send, ("7", "8"))), [False, False])
@@ -404,7 +399,7 @@ class BoardEvents(BoardEventCase):
         friend, = self.act("quest")["quest_friend"]
         self.assertEqual(friend["user_id"], 8)
         before = self.money("8")
-        send = dict(quest_id=1, send_user_id=8, em_item_type=0, em_id=0, em_num=20,
+        send = dict(quest_id=1, send_user_id=8, em_item_type=0, em_id=0, em_num=5000,
                     em_level=0, em_awake=0, obj_uid=6)
         self.act("quest_user_add_present", **dict(send, obj_uid=4), expected=2502)
         self.act("quest_user_add_present", **dict(send, em_num=999), expected=2502)
@@ -418,13 +413,13 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(self.act("quest")["quest_present"], mine["quest_present"])
         item, = self.act("quest", "8")["quest_present"]
         self.assertIs(item["is_from_tresure_box"], False)
-        self.assertEqual((item["name"], item["num"], item["isMoney"]), ("20両", 20, True))
+        self.assertEqual((item["name"], item["num"], item["isMoney"]), ("5000両", 5000, True))
         self.assertEqual(item["friend_name"], mine["quest_present"][0]["friend_name"])
         ids = json.dumps([item["uid"]])
         self.act("quest_user_get_present", uid_list=ids, expected=2502)
         self.act("quest_user_get_present", "8", uid_list=ids)
         self.act("quest_user_get_present", "8", uid_list=ids, expected=2502)
-        self.assertEqual(self.money("8"), before+20)
+        self.assertEqual(self.money("8"), before+5000)
 
     def test_quest_charge_spends_once_per_press_and_invalid_moves_never_pay(self):
         before = self.act("quest")["quest_player"]

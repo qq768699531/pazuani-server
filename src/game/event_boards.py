@@ -38,10 +38,10 @@ KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
 LAP_MONEY = 100
 
 
-def mail_prize(tx, user, uid, title, body, amount, *, item_id=None, item_num=1):
+def mail_prize(tx, user, uid, title, body, amount, *, item_id=None, item_num=1, anitama=0):
     # v63000 mypage_msg 892–893 and 960–961 distinguish mail prizes from instant pickups.
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    deliver_mail(tx, user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=item_num if item_id is not None else 0)
+    deliver_mail(tx, user, uid, title, body, now, 0, amount, anitama, item_id=item_id, item_num=item_num if item_id is not None else 0)
 
 
 def lap_keys(db):
@@ -91,43 +91,73 @@ def _box(tx, user, mode):
                     isMoney=True, received_flag=False)
         if mode == "quest":
             # 0x682838 switches between a chest and the sender's name.
-            item["is_from_tresure_box"] = sender == user
+            reward = tx.snapshot(user, f"quest.present.{uid}")
+            if not reward:
+                raise LookupError("missing quest gift contents")
+            item.update(name=reward["name"], num=reward["num"], icon_id=reward["icon"],
+                        isMoney=not reward["char"], is_from_tresure_box=sender == user)
         items.append(item)
     return {mode + "_present": items, mode + "_present_num": len(items)}
 
 
-def claim_presents(tx, user, mode, data):
+def claim_presents(tx, user, mode, data, catalog=None):
     ids = _list(data, "uid_list")
     for uid in ids:
         if not tx.claim(user, mode, uid):
             raise LookupError("gift already claimed or missing")
-    if ids:
+    if mode == "quest":
+        batch = character_inventory.GrantBatch(tx, user, catalog)
+        for uid in ids:
+            slot = f"quest.present.{uid}"
+            reward = tx.snapshot(user, slot)
+            if not reward:
+                raise LookupError("missing quest gift contents")
+            if reward["char"]:
+                key = reward["char"]
+                if not gifts.available(key, catalog.get(key)):
+                    raise LookupError("unavailable chest reward")
+                if gifts.fits(tx, user, [dict(kind="character", id=key, amount=1)], {}, {}):
+                    batch.grant(key, level=1)
+                else:
+                    letter = f"quest-box-{uid}"
+                    mail_prize(tx, user, letter, "クエスト宝物", reward["name"], 0)
+                    counters.put(tx, user, CHARACTER_ATTACHMENT+letter, key)
+            else:
+                wallet.change(tx, user, money=reward["num"])
+            tx.store(user, slot, None)
+    elif ids:
         wallet.change(tx, user, money=GIFT * len(ids))
     return _box(tx, user, mode)
 
 
-def _deliver(tx, user, target, mode, key):
-    full = len(tx.inbox(target, mode)) >= 100
+def _deliver(tx, user, target, mode, key, box=None):
+    full = len(tx.inbox(target, mode)) >= (300 if mode == "quest" else 100)
     sent = not full and tx.send(user, target, mode, key, friends._name(tx, user))
-    return full, sent
+    if sent and mode == "quest":
+        reward = dict(name=box["name"], num=box["param3"], icon=box["icon_id"], char=box["param2"])
+        tx.insert_snapshot(target, f"quest.present.{sent}", reward)
+    return full, bool(sent)
 
 
-def quest_present(tx, user, data, prefix, uid):
+def quest_present(tx, user, data, prefix, box):
+    uid = box["uid"]
     # MyPageQuestPresentForFriendTask: optional friend, then self, then movement.
     receiver = number(data, "send_user_id")
     if receiver == friends.public_id(tx, user):
         # Self and friend have disjoint sender/recipient pairs. For self the
         # uniqueness key is the campaign-wide chest UID, independent of day.
-        full, sent = _deliver(tx, user, user, "quest", uid)
+        full, sent = _deliver(tx, user, user, "quest", uid, box)
+        if sent:
+            counters.put(tx, user, prefix+"boxed."+str(uid), 1)
     else:
         target = tx.registered_account(receiver)
-        if target not in tx.friends(user):
+        if box["type"] != 1 or target not in tx.friends(user):
             raise LookupError("not a friend")
         receipt = prefix + "gift." + str(uid)
         if tx.value(user, receipt):
             full, sent = False, False
         else:
-            full, sent = _deliver(tx, user, target, "quest", server_clock.unix_seconds() // 86400)
+            full, sent = _deliver(tx, user, target, "quest", server_clock.unix_seconds() // 86400, box)
             if sent:
                 counters.put(tx, user, receipt, 1)
     return dict(_box(tx, user, "quest"), is_stock_max=full, is_not_add=not sent)
@@ -165,7 +195,7 @@ def social(transaction, user, mode, catalog, prefix):
         if not tx.value(friend, prefix + "joined"):
             continue
         other = player(tx, friend, catalog)
-        other.update(user_id=friends.public_id(tx, friend), isStockMax=len(tx.inbox(friend, mode)) >= 100,
+        other.update(user_id=friends.public_id(tx, friend), isStockMax=len(tx.inbox(friend, mode)) >= (300 if mode == "quest" else 100),
                      last_login=tx.value(friend, "login.last"), pl_maxcost=friends.limits(tx, friend, rules)[1])
         if mode == "quest":
             for field in ("pos_id_x", "pos_id_y", "search_point"):

@@ -21,6 +21,14 @@ class RateTests(unittest.TestCase):
         self.assertEqual(event_battles.board_enemies(rates, [1100, 0, 0])[0], 788)
         self.assertNotEqual(event_battles.board_enemies({'avoid1381': 100}, [9999, 0, 0])[0], 1381)
 
+    def test_distinct_encounter_reductions_combine_once_per_family(self):
+        skills = [(112, dict(em_cnatname=name, em_cnat_ci=0), {}) for name in
+                  ("エンカウントダウンLV3", "エンカウントダウンLV2", "エンカウントクローズLV3")]
+        player = {}
+        with patch("game.puzzle_rules.party_abilities", return_value=skills):
+            quest_campaign.party_bonus(None, None, {}, player)
+        self.assertEqual(player["encount_adjust_rate"], 10)
+
     def test_quest_boost_only_for_specified_objects(self):
         ally = dict(param={}, skill=[dict(em_cnattypeid=117, em_cnatname='ブースト・玉符LV3'),
                                      dict(em_cnattypeid=117, em_cnatname='ブースト・神符LV5')])

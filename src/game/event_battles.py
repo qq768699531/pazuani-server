@@ -85,15 +85,25 @@ def board_enemies(rates, rolls):
     return tuple(result)
 
 
-def _sequence(catalog, mode, target, hp_now):
+def _sequence(catalog, mode, target, encounter):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
     waves = target if mode == "sugoroku" else [target]
     for i, char in enumerate(waves, 1):
         if not gifts.available(char, catalog.get(char)):
             raise LookupError("unpublished event unit")
         # GameDirector reads the guard's remaining HP separately from its maximum.
-        part, area = battles.build(catalog, char, name, 1, battles.BOARD_ENEMY_HP,
-                                   0 if mode == "quest" else 1, hp_now=hp_now)
+        if encounter:
+            stats = encounter["stats"]
+            part, area = battles.build(catalog, char, name, encounter["map_id"], stats["hp"], 0,
+                                       hp_now=encounter["hp"])
+            unit = part["battle_sequence"][0]["slot_array"][0]
+            unit["em_startcnt"] = stats["turns"]
+            unit["param"].update(em_atmini=stats["attack"], em_atmax=stats["attack"],
+                                 em_def=stats["defense"], em_cnt=stats["turns"],
+                                 em_money=stats["money"], em_exp=stats["xp"])
+            area["area_ryo"] = stats["money"]
+        else:
+            part, area = battles.build(catalog, char, name, 1, battles.BOARD_ENEMY_HP, 1)
         slot = part["battle_sequence"][0]["slot_array"][0]
         slot["boss"] = i == len(waves)
         slot["param"]["em_race"] = 1
@@ -161,9 +171,8 @@ def _start(db, tx, user, action, data, catalog):
             rolls["board"] = [secrets.randbelow(10000) for _ in range(3)]
             tx.store(user, key, rolls)
         char = board_enemies(rates, rolls["board"])
-    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else None)
+    response = _sequence(catalog, mode, char, encounter)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
-    bonus_material = None
     if mode == "sugoroku":
         drops = [dict(wave=i, slot=0, char_id=k, chance=5 if k in _TANUKI else 10)
                  for i, k in enumerate(char, 1)]
@@ -171,27 +180,12 @@ def _start(db, tx, user, action, data, catalog):
         for i, preview in enumerate(response["m_area_param"]["battle_array"], 1):
             preview["drop_drm"] = battle_drops.rate(row, i)
         battle_drops.prepare(tx, user, row, seq, catalog, rates=rates)
-    if encounter and encounter["material"]:
-        # QUEST_BOSS reuses a blackened sprite in a second wave. GameCockpit
-        # records one drop per slot. Use MyPageResult's separate first-win UI.
-        drop = dict(chance=100, wave=1, slot=0)
-        if encounter["recruit"] is not None:
-            drop["char_id"] = encounter["recruit"]
-            bonus_material = battle_drops.material_bonus(tx, encounter["material"])
-        else:
-            drop["material_id"] = encounter["material"]
-        row = dict(area_id=AREA[mode], drops=[drop])
-        preview, = response["m_area_param"]["battle_array"]
-        preview["drop_drm"] = battle_drops.rate(row, 1)
-        preview["drop_item"] = battle_drops.rate(row, 1, material=True)
-        battle_drops.prepare(tx, user, row, seq, catalog)
-        battle_drops.debit(tx, user, AREA[mode])
     for wave in seq["battle_sequence"]:
         for slot in wave["slot_array"]:
             tx.encounter(user, slot["chara_id"])
-    battle_drops.check_capacity(tx, user, seq, catalog, bonus_material=bonus_material)
+    battle_drops.check_capacity(tx, user, seq, catalog)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
-               settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
+               settled=False, paid=bool(encounter), response=response, encounter=encounter,
                support=support, skill_rates=rates)
     if mode == "sugoroku":
         run["dice_bonuses"] = event_boards.dice_bonuses(tx, user, catalog, support)
@@ -253,15 +247,12 @@ def clear(tx, user, payload, catalog):
         units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog)
         event_boards.roll(tx, user, run["dice_bonuses"])
     else:
-        quest_maps.win(tx, user, run)
-        if run["encounter"]["material"]:
-            units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog,
-                                                 bonus_material=run["bonus_material"])
-            if run["bonus_material"] is not None:
-                item, = materials
-                materials = []
-                bonus = dict(type=3, icon_id=item["icon_id"], attribute=0, name=item["evolveitem_name"], num=1)
-    money, xp = puzzle_rules.rewards(run, *_base_rewards())
+        quest_maps.win(tx, user, run, catalog)
+    if mode == "quest":
+        stats = run["encounter"]["stats"]
+        money, xp = puzzle_rules.rewards(run, stats["money"], stats["xp"])
+    else:
+        money, xp = puzzle_rules.rewards(run, *_base_rewards())
     status = battles.award(tx, user, money, xp)
     count = counters.add(tx, user, mode+".wins", 1)
     result = dict(status, clr_num=count, chara_array=units, evo_item_array=materials,

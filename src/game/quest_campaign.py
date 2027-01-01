@@ -2,15 +2,26 @@
 # 原包提供网格，路线是项目推定。选择必经位置时把水面也视为可达，逐个移除钥匙、守卫、门以排除绕路。
 # [资料来源](../../docs/SOURCES.md#探索)
 
+from collections import deque
 from functools import lru_cache
 
-from game.evolution_materials import BY_NAME
-from game import event_boards, puzzle_rules, server_clock
+from game import puzzle_rules, server_clock
 from resources.quest_map_assets import MAP_IDS
 
 CURRENT_MAP = "quest.current_map"
-POINT_INTERVAL = 10
-POINT_MONEY = 20
+# BV1wUqNB1EmA P1 00:04–16、P2 06:41、P7 22:02。未拍到的中间档按同活动推算。
+# (探索点, 奖励类型, 数量或武将 ID)。福袋内容沿用项目周福袋。
+MILESTONES = (
+    (500, "money", 50000), (1000, "anitama", 10), (2500, "money", 100000),
+    (5000, "anitama", 30), (7500, "character", 790),
+    (10000, "character", 9814), (15000, "character", 9812),
+    (20000, "character", 9813), (25000, "character", 9810), (30000, "character", 9811),
+    (40000, "anitama", 100), (50000, "character", 791), (60000, "money", 1000000),
+    (70000, "anitama", 150), (80000, "character", 791), (88000, "bag", 1),
+    (100000, "anitama", 200), (110000, "character", 791), (120000, "bag", 1),
+    (130000, "anitama", 300),
+)
+FRIEND_BOX = 5000
 WATER = 1
 WALL = 2
 UNLOCK_DOORS = {"アンロック・ブロンズ": (8,), "アンロック・シルバー": (8, 9),
@@ -20,13 +31,20 @@ THEMES = (
     ("銅の鍵", 21, "熱血足軽", "炎"), ("銀の鍵", 25, "冷血足軽", "氷"), ("金の鍵", 29, "旋風足軽", "嵐"),
     ("黒の鍵", 33, "勇猛足軽", "聖"), ("虹の鍵", 37, "月夜足軽", "魔"),
 )
-MATERIALS = ("丸薬", "の枝", "の般若仮面", "の家紋", "の魂", "の印籠", "の神酒")
-# Character IDs by map, project placement. #4836 is already in the soul exchange.
-GUARD_RECRUITS = {
-    1: 8685, 2: 7928, 3: 7630, 4: 8109, 5: 8375,
-    6: 8686, 7: 8179, 8: 9486, 9: 7467, 10: 8180,
-    11: 8687, 12: 8424, 13: 7631, 14: 9487, 15: 8774,
-}
+# 录像为结算值。以 P1 02:05、P4 02:26 / 13:20 为基准，其余各段插值。
+# HP 限制在 QuestMapObj.param3/4 的 Int32 范围内。高难洞穴另有超出该范围的个体。
+def opponent(stage, symbol, elite=False):
+    if not symbol:
+        hp = min(300000, 600 * stage + 100 * stage**2)
+        return dict(hp=hp, attack=40 + 12 * stage, defense=stage, turns=3,
+                    money=1500 if stage < 46 else 5000, xp=675 if stage < 46 else 1461)
+    tier = min(5, (stage-1)//8 + int(elite))
+    hp, attack, turns = (
+        (9999, 250, 2), (99999, 800, 3), (999999, 2000, 2),
+        (9999999, 4500, 2), (99999999, 9000, 3), (999999999, 20000, 4),
+    )[tier]
+    return dict(hp=hp, attack=attack, defense=stage * 3, turns=turns,
+                money=1000000 if elite else 100000, xp=170000 if elite else 15000)
 
 
 def _abilities(tx, user, catalog, ally):
@@ -56,7 +74,8 @@ def boost_pickups(tx, user, catalog, objects, ally):
 def party_bonus(tx, user, catalog, player, *, ally=None):
     # Retain explicit preset values. For researched labels the level-based
     # rates are project estimates.
-    steps = recover = more = less = 0
+    steps = recover = more = 0
+    reductions = {}
     unlocks = {}
     for index, skill, param in _abilities(tx, user, catalog, ally):
         if index not in (108, 109, 110, 111, 112, 113, 118):
@@ -79,7 +98,7 @@ def party_bonus(tx, user, catalog, player, *, ally=None):
             if family == "エンカウントアップ":
                 more = max(more, rate)
             else:
-                less = max(less, rate)
+                reductions[family] = max(reductions.get(family, 0), rate)
         elif index == 113:
             recover = max(recover, value)
         elif index == 118 and family in UNLOCK_DOORS:
@@ -88,6 +107,8 @@ def party_bonus(tx, user, catalog, player, *, ally=None):
             for door in doors:
                 if door not in unlocks or chance > unlocks[door][0]:
                     unlocks[door] = (min(chance, 100), param["em_name"], label)
+    # 同系只取最高。按群友约 45 步无战推算，异系合计减 90% 时约每格 2%。
+    less = max(max(reductions.values(), default=0), min(90, sum(reductions.values())))
     player["encount_adjust_rate"] = max(0, 100 + more - less)
     player["auto_recover_rate"] = min(100, recover)
     return steps, unlocks
@@ -137,10 +158,34 @@ def _route(grid, map_id):
     return (*path, *sides[:2])
 
 
+@lru_cache(maxsize=len(MAP_IDS))
+def _branches(grid, map_id):
+    start, key, symbol, door, goal, gift, board = _route(grid, map_id)
+    seen = {start, key, symbol, door, goal}
+    todo = deque([(start, 0)])
+    spots = []
+    # 不占起点周围的操作格。在连通陆地上分散放置物品，保留原包地形。
+    while todo and len(spots) < 100:
+        pos, depth = todo.popleft()
+        if depth >= 3:
+            spots.append(pos)
+        for x, y in _neighbors(*pos):
+            if ((x, y) not in seen and 1 <= x <= grid.width and 1 <= y <= grid.height
+                    and grid.at(x-1, y-1) >= 50):
+                seen.add((x, y))
+                todo.append(((x, y), depth+1))
+    color = (map_id-1) % 5
+    kinds = [6, 18, 22, 29+(color+1)%5, 4, 23, 20, 29+(color+2)%5, 5, 3, 2]
+    if map_id >= 35:
+        kinds.extend([29+(color+3)%5, 4, 6, 5])
+    return tuple(zip(kinds, spots[::max(1, len(spots)//len(kinds))]))
+
+
 def course(grid, map_id):
     color = (map_id-1) % len(THEMES)
     key_name, char, name, element = THEMES[color]
-    material = BY_NAME[element + MATERIALS[((map_id-1) // len(THEMES)) % len(MATERIALS)]][0]
+    guard = opponent(map_id, True)
+    elite = opponent(map_id, True, True)
     start, key, symbol, gate, money, gift, board = _route(grid, map_id)
     # Preserve the whole marked corridor. On optional branches, use the
     # original poison and magma chips with project terrain assignments.
@@ -159,10 +204,11 @@ def course(grid, map_id):
             image, damage = 8, -5
         elif code not in safe and code in (58, 88, 118, 148):
             image, damage = 9, -10
-        encounter = code in (80, 112) if map_id == 1 else 50 <= code < 200
+        # 原客户端 IsEncount 每步掷一次。约 1–10 步是观察区间，不另设强制触发。
+        encounter = 50 <= code < 200
         flag = WATER if code in (12, 13) else WALL if code < 50 else 0
         masses.append(dict(mass_type=code, image_no=image, move_flag=flag, damage_value=damage,
-                           ene_encount_rate=10 if encounter else 0, ene_encount_table_id=int(encounter)))
+                           ene_encount_rate=18 if encounter else 0, ene_encount_table_id=int(encounter)))
 
     def obj(uid, kind, pos, name="", values=(0, 0, 0, 0, 0), icon=0):
         return dict(uid=(map_id-1)*10+uid, type=kind, map_id=map_id, pos_id_x=pos[0], pos_id_y=pos[1],
@@ -170,12 +216,30 @@ def course(grid, map_id):
 
     objects = [
         obj(1, 40, start), obj(2, 13+color, key, key_name, (1, 0, 0, 0, 0)),
-        obj(3, 8+color, gate), obj(4, 19, money, "両", (20, 0, 0, 0, 0), 4),
-        obj(5, 29+color, symbol, name, (char, 1, 100, 100, 0)),
-        obj(6, 1, gift, f"{event_boards.GIFT}両", (0, 0, event_boards.GIFT, 0, 0), 4),
+        obj(3, 8+color, gate), obj(4, 19, money, "両", (5000 * map_id, 0, 0, 0, 0), 4),
+        obj(5, 29+color, symbol, name, (char, map_id, guard["hp"], guard["hp"], 0)),
+        obj(6, 1, gift, f"{FRIEND_BOX}両", (0, 0, FRIEND_BOX, 0, 0), 4),
         obj(7, 41, board, values=(map_id, 0, 0, 0, 0)),
     ]
-    points = {1: 1, 2: 5, 5: 2, 7: 2, 8: 10, 9: 20, 10: 2, 11: 2}
+    # 额外守卫只保护支线，不能阻止主线开门。宝箱位置依据可步行网格推算。
+    enemies = {29+color: char}
+    extras = _branches(grid, map_id)
+    for i, (kind, pos) in enumerate(extras):
+        if 29 <= kind <= 33:
+            _, enemy, label, _ = THEMES[kind-29]
+            enemies[kind] = enemy
+            row = obj(0, kind, pos, label, (enemy, map_id, elite["hp"], elite["hp"], 0))
+        elif kind in (18, 20, 22, 23):
+            amount = {18: 100, 20: 10, 22: 32, 23: 30}[kind]
+            row = obj(0, kind, pos, values=(amount, 0, 0, 0, 0))
+        else:
+            # P1 02:42、P9 16:21。首图彩箱为初芽，其余箱按同类战利品估计。
+            unit = {2: 789, 3: 789, 4: 790, 5: 791, 6: 8852 if map_id == 1 else 791}[kind]
+            row = obj(0, kind, pos, values=(1, unit, 1, 1, 0))
+        row["uid"] = 1000 + map_id*100 + i
+        objects.append(row)
+    points = {1: 1, 2: 50, 5: 2, 7: 2, 8: 300, 9: 1000, 10: 2, 11: 0,
+              12: 0, 13: 0, 14: 0, 15: 0, 16: 0}
     player = dict(pos_id_x=start[0], pos_id_y=start[1], hp_rate=1.0, remaining_step_num=5, search_point=0,
                   movable_flag_array=[], damage_reduce_rate_array=[0, 0], key_num_array=[0]*5,
                   encount_adjust_rate=100, auto_recover_rate=0)
@@ -193,6 +257,4 @@ def course(grid, map_id):
     goals = tuple(o["uid"] for o in objects if o["type"] in (8+color, 19, 29+color))
     return dict(quest=param, boards={str(map_id): text}, board_key=color, goals=goals,
                 next_map=map_id + 1 if map_id < MAP_IDS[-1] else None,
-                encounters={1: char}, symbols={29+color: char}, symbol_material=material,
-                symbol_recruit=GUARD_RECRUITS.get(map_id),
-                charge=5, milestone=POINT_INTERVAL, money=POINT_MONEY)
+                encounters={1: char}, symbols=enemies, guard_uid=objects[4]["uid"], charge=5)

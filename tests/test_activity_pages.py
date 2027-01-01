@@ -50,7 +50,7 @@ class ActivityPages(unittest.TestCase):
             page = self.page("survival/reward", db)
             for text in ("50両", "55両", "60両", "銅ダルマの鍵"):
                 self.assertIn(text, page)
-            self.assertIn("10点ごとに20両", self.page("quest/reward", db))
+            self.assertIn("10000点", self.page("quest/reward", db))
             from database.core import connect
             with connect(db) as conn, conn:
                 conn.execute("INSERT INTO quest_map_override VALUES (1,'{}','{}')")

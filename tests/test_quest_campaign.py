@@ -191,7 +191,7 @@ class QuestCampaign(test_board_events.BoardEventCase):
         result = self.act("quest_user_update_for_result", **late)
         self.assertEqual(result, self.act("quest_user_update_for_result", **late))
         self.assertEqual(self.act("quest")["quest_player"], before)
-        self.assertEqual(self.act("evo_item_stock")["item_array"][0]["evo_item_num"], 1)
+        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
 
     def test_advancement_requires_door_symbol_victory_and_reward(self):
         self._battle_at_gate()
@@ -206,6 +206,6 @@ class QuestCampaign(test_board_events.BoardEventCase):
         self.assertEqual(second["map_id"], 2)
         self.assertEqual(second["quest_player"]["remaining_step_num"], 6)
         self.assertEqual(second["quest_player"]["key_num_array"], [0] * 5)
-        self.assertEqual(second["quest_player"]["search_point"], 0)
+        self.assertEqual(second["quest_player"]["search_point"], 310)
         for axis in "xy":
             self.assertEqual(second["quest_player"]["pos_id_"+axis], second["start_pos_id_"+axis])

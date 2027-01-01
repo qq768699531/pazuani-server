@@ -1,9 +1,6 @@
 """Original MyPageCampaignResponse counters for the two board inboxes."""
 
 import json
-from types import SimpleNamespace
-
-from admin import campaigns
 from tests import test_board_events, test_quest_campaign
 
 
@@ -17,12 +14,8 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         page = self.act("mypage")
         return page["insessionAwakeEvent"], page["sugoroku_id"], page["quest_id"]
 
-    def test_invalid_guard_material_hides_only_quest_and_rejects_initialization(self):
-        server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
-        state = campaigns.gifts(server)
-        material, = [row for row in state["materials"] if row["id"] == 1001]
-        material["icon"] = 1
-        campaigns.gifts(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
+    def test_missing_rainbow_reward_hides_only_quest_and_rejects_initialization(self):
+        self.catalog.pop(8852)
         self.assertEqual(self.entries(), (1, 1, 0))
         self.act("quest_init", expected=2502)
 
@@ -34,11 +27,11 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         self.act("quest_init", expected=2502)
         self.assertEqual(self.act("quest")["map_id"], 1)
         self.catalog[25] = ice
-        recruit = self.catalog.pop(7928)
+        recruit = self.catalog.pop(33)
         self.assertEqual(self.entries(), (1, 1, 0))
         self.act("quest_init", expected=2502)
         self.assertEqual(self.act("quest")["map_id"], 1)
-        self.catalog[7928] = recruit
+        self.catalog[33] = recruit
         self.catalog.pop(21)
         self.assertEqual(self.entries(), (0, 1, 1))
         self.catalog.pop(1381)
@@ -59,8 +52,8 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         self.assertEqual(self.counters(), (0, 0))
         gift = dict(em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
         self.act("quest")
-        self.act("quest_user_add_present", quest_id=1, send_user_id=8, obj_uid=6, **gift)
-        self.act("quest_user_add_present", quest_id=1, send_user_id=7, obj_uid=6, **gift)
+        self.act("quest_user_add_present", quest_id=1, send_user_id=8, obj_uid=6, **(gift | dict(em_num=5000)))
+        self.act("quest_user_add_present", quest_id=1, send_user_id=7, obj_uid=6, **(gift | dict(em_num=5000)))
         self.quest_step(37, 101, 1)
         self.assertEqual(self.counters(), (1, 0))
         self.land(self.roll([4, 4]), 9)

@@ -130,7 +130,7 @@ class QuestHelperTests(BoardEventCase):
         self.act("equip", "8", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0)
         self.assertEqual(self.act("quest_event_start_symbol_encount", **request), seq)
         result = self.clear(62004)
-        self.assertEqual(result["get_exp"], 11)
+        self.assertEqual(result["get_exp"], 16500)
         self.assertEqual(self.clear(62004), result)
 
     def test_reselecting_quest_from_helper_list_keeps_the_original_entry(self):

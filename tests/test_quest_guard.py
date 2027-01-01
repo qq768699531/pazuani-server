@@ -41,7 +41,7 @@ class GuardedRoute(BoardEventCase):
         retry = self.first_guard()["m_battle_sequence"]
         self.assertNotEqual(key, retry["return_key"])
         hp = retry["battle_sequence"][0]["slot_array"][0]["param"]
-        self.assertEqual((hp["em_hpnow"], hp["em_hpmini"], hp["em_hpmax"]), (90, 100, 100))
+        self.assertEqual((hp["em_hpnow"], hp["em_hpmini"], hp["em_hpmax"]), (9989, 9999, 9999))
         self.assertEqual(hp["em_hprate"], 0.0)
 
     def test_random_encounter_only_for_lose_resets_position_and_hp_without_refunding_the_step(self):
@@ -92,13 +92,13 @@ class GuardedRoute(BoardEventCase):
         recovered = self.act("quest")["quest_player"]
         self.assertEqual((recovered["pos_id_x"], recovered["pos_id_y"], recovered["hp_rate"]), (36, 101, 1.0))
 
-    def test_cancel_walks_back_from_the_locked_door_without_spending_or_scoring(self):
+    def test_cancel_walks_back_from_the_locked_door_spending_once_without_scoring(self):
         self.reach_guard()
         self.defeat_guard()
         state = self.act("quest")
         move = dict(quest_id=1, map_id=1)
         self.assertEqual(self.act("quest_user_move", **move, is_return=False)["remaining_step_num"], 2)
-        self.assertEqual(self.act("quest_user_move", **move, is_return=True)["remaining_step_num"], 3)
+        self.assertEqual(self.act("quest_user_move", **move, is_return=True)["remaining_step_num"], 2)
         # 6.3.0 reports the uncommitted door as the old position after MoveReturn.
         cancel = dict(**move, old_pos_id_x=35, old_pos_id_y=99, pos_id_x=36, pos_id_y=99,
                       search_point_id_list="[]", obj_type=-1, param1=0, set_hp_rate=1.0,
@@ -109,6 +109,7 @@ class GuardedRoute(BoardEventCase):
             self.assertEqual(response, {"is_outside_period": False, "is_reward_get": False, "reward_param": []})
         for invalid in (dict(old_pos_id_x=37), dict(search_point_id_list="[1]"), dict(obj_type=8)):
             self.act("quest_user_update", **(cancel | invalid), expected=2502)
+        state["quest_player"]["remaining_step_num"] -= 1
         self.assertEqual(self.act("quest"), state)
         self.assertTrue(self.act("quest_open_door", **move, pos_id_x=35, pos_id_y=99, obj_type=8)["is_open"])
         self.act("quest_user_update", **cancel, expected=2502)
@@ -169,5 +170,5 @@ class GuardedRoute(BoardEventCase):
         self.assertEqual(self.act("quest_init")["map_id"], 1)
         before_money = self.money()
         self.quest_step(34, 99, 19)
-        self.assertEqual(self.money(), before_money + 20)
+        self.assertEqual(self.money(), before_money + 5000)
         self.assertEqual(self.act("quest_init")["map_id"], 2)

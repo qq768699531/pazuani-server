@@ -1,11 +1,8 @@
 """Signed guard battles on the bundled exploration course."""
 
-from database.activities import Activities
-from types import SimpleNamespace
-
 from database import core
-from game import character_inventory
-from admin import campaigns
+from database.activities import Activities
+
 from tests.test_board_events import BoardEventCase
 
 
@@ -26,91 +23,103 @@ class QuestRecruits(BoardEventCase):
     def start_guard(self, payload, **kwargs):
         return self.act("quest_event_start_symbol_encount", **payload, **kwargs)
 
-    def test_single_guard_drops_recruit_and_displays_material_as_first_clear_once(self):
-        books = (5918, 5071, 4838, 5384, 5649, 5919, 5553, 6771, 4730, 5554, 5920, 5704, 4839, 6772, 5924)
-        for stage, number in enumerate(books, 1):
-            with self.subTest(stage=stage):
-                args = self.approach(stage)
-                battle = self.start_guard(args)
-                self.assertEqual(self.start_guard(args), battle)
-                previews = battle["m_area_param"]["battle_array"]
-                self.assertEqual([(p["battle_id"], p["drop_item"], p["drop_drm"],
-                                   p["em_nummini"], p["em_nummax"]) for p in previews],
-                                 [(1, 0.0, 1.0, 1, 1)])
-                wave, = battle["m_battle_sequence"]["battle_sequence"]
-                guard, = wave["slot_array"]
-                self.assertEqual((guard["slot"], guard["chara_id"]), (0, (21, 25, 29, 33, 37)[(stage-1) % 5]))
-                self.assertTrue(guard["boss"])
-                self.assertEqual(guard["param"]["em_hpnow"], 100)
-                daruma, = wave["drop_array"]
-                char = daruma["val1"]
-                self.assertEqual(self.catalog[char]["collection_no"], number)
-                self.assertEqual(daruma, dict(type=2 if number == 4730 else 3, slot=0, val1=char, val2=1))
-                result = self.clear(62004)
-                self.assertEqual(result, self.clear(62004))
-                self.assertEqual(result["first_flag"], [1])
-                self.assertEqual(result["chara_array"][0]["char_id"], char)
-                self.assertEqual(result["evo_item_array"], [])
-                tier, color = divmod(stage-1, 5)
-                item = "炎氷嵐聖魔"[color] + ("丸薬", "の枝", "の般若仮面")[tier]
-                icon = (5, 21, 13, 37, 29)[color] + (0, 1, 3)[tier]
-                self.assertEqual(result["stage_clr_bonus"], dict(type=3, icon_id=icon, attribute=0, name=item, num=1))
-                stock = self.act("evo_item_stock")["item_array"]
-                self.assertEqual(len(stock), stage)
-                self.assertTrue(all(row["evo_item_num"] == 1 for row in stock))
-                self.assertEqual(self.act("num_stock_chara")["num"], stage + 1)
-                self.start_guard(args, expected=2502)
-        remaining = self.start_guard(self.approach(16))
-        self.assertEqual(remaining["m_area_param"]["battle_array"][0]["drop_drm"], 0)
-        result = self.clear(62004)
-        self.assertEqual(result["chara_array"], [])
-        self.assertIsNone(result["stage_clr_bonus"])
-        self.assertEqual(result["evo_item_array"][0]["evolveitem_name"], "炎の家紋")
-
-    def test_changed_first_clear_material_rolls_back_guard_and_recruit_until_restored(self):
-        server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
-
-        def set_icon(icon):
-            state = campaigns.gifts(server)
-            material, = [row for row in state["materials"] if row["id"] == 1001]
-            material["icon"] = icon
-            campaigns.gifts(server, dict(rows=state["rows"], materials=state["materials"], expected=state["revision"]))
-
+    def test_battle_results_do_not_invent_guaranteed_recruits(self):
         args = self.approach(1)
         battle = self.start_guard(args)
-        set_icon(6)
-        self.clear(62004, expected=400)
-        self.assertEqual(self.act("num_stock_chara")["num"], 1)
-        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
         self.assertEqual(self.start_guard(args), battle)
-        set_icon(5)
-        self.assertEqual(self.clear(62004)["stage_clr_bonus"]["icon_id"], 5)
-        self.assertEqual(self.act("num_stock_chara")["num"], 2)
-        self.assertEqual(self.act("evo_item_stock")["item_array"][0]["evo_item_num"], 1)
-
-    def test_full_box_blocks_start_and_clear_without_losing_either_drop_or_step(self):
-        args = self.approach(1)
-        before = self.act("quest")["quest_player"]
-        with core.transaction(self.db, Activities) as tx:
-            batch = character_inventory.GrantBatch(tx, "7", self.catalog)
-            for _ in range(99):
-                batch.grant(41)
-        self.start_guard(args, expected=2502)
-        with core.transaction(self.db, Activities) as tx:
-            tx.put("7", "capacity", 1)
-        battle = self.start_guard(args)
-        with core.transaction(self.db, Activities) as tx:
-            character_inventory.GrantBatch(tx, "7", self.catalog).grant(41)
-        self.clear(62004, expected=400)
-        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
-        self.assertEqual(self.act("quest")["quest_player"], before)
-        self.assertEqual(self.start_guard(args), battle)
-        with core.transaction(self.db, Activities) as tx:
-            tx.put("7", "capacity", 2)
+        wave, = battle["m_battle_sequence"]["battle_sequence"]
+        guard, = wave["slot_array"]
+        self.assertEqual(guard["param"]["em_hpnow"], 9999)
+        self.assertEqual(wave["drop_array"], [])
         result = self.clear(62004)
         self.assertEqual(result, self.clear(62004))
-        self.assertEqual(self.act("num_stock_chara")["num"], 102)
-        self.assertEqual(self.act("evo_item_stock")["item_array"][0]["evo_item_num"], 1)
-        unit, = result["chara_array"]
-        self.act("equip", equip_tbl_id=0, tbl_id0_id0=unit["char_id"], tbl_id0_sn0=unit["serial_no"])
-        self.assertEqual(self.act("quest")["quest_player"]["movable_flag_array"], [1])
+        self.assertEqual((result["get_money"], result["get_exp"]), (100000, 15000))
+        self.assertEqual(result["chara_array"], [])
+        self.assertIsNone(result["stage_clr_bonus"])
+        report = self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
+                          obj_type=29, set_hp_rate=0.85)
+        self.assertEqual(report["get_search_point"], 300)
+        self.start_guard(args, expected=2502)
+        self.quest_step(36, 100)
+        self.act("quest_event_start", em_quest_id=1, help_user_id=-1, cam_mode=True, ene_encount_table_id=1)
+        result = self.clear(62004)
+        self.assertEqual((result["get_money"], result["get_exp"]), (1500, 675))
+        self.assertEqual(result["chara_array"], [])
+        report = self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=False, set_hp_rate=0.75)
+        self.assertEqual(report["get_search_point"], 50)
+
+    def test_recorder_milestone_is_mailed_once_and_carries_to_next_map(self):
+        with core.transaction(self.db, Activities) as tx:
+            tx.put("7", "quest.1.1.search_point", 9730)
+        self.start_guard(self.approach(1))
+        self.clear(62004)
+        data = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.8)
+        report = self.act("quest_user_update_for_result", **data)
+        self.assertEqual(report["search_point_total_before"], 9734)
+        self.assertEqual(report["reward_param"][0]["search_point"], 10000)
+        self.assertEqual(self.act("quest_user_update_for_result", **data), report)
+        self.assertEqual(self.act("num_stock_chara")["num"], 1)
+        letter, = self.act("mail_list", page=1)["mailList"]
+        for _ in range(2):
+            self.act("mail_open", uid=letter["uid"])
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.ownership("7")[9814], 1)
+        self.act("quest_open_door", quest_id=1, map_id=1, pos_id_x=35, pos_id_y=99, obj_type=8)
+        self.quest_step(35, 99)
+        self.quest_step(34, 99, 19)
+        total = self.act("quest")["quest_player"]["search_point"]
+        self.assertEqual(self.act("quest_init")["map_id"], 2)
+        self.assertEqual(self.act("quest")["quest_player"]["search_point"], total)
+
+    def test_bag_threshold_delivers_all_attachments_once(self):
+        with core.transaction(self.db, Activities) as tx:
+            tx.put("7", "quest.1.1.search_point", 87997)
+        reward = self.quest_step(36, 100, 13)
+        self.assertEqual(reward["reward_param"], [dict(search_point=88000, reward_name="福袋×1")])
+        letters = self.act("mail_list", page=1)["mailList"]
+        self.assertEqual(len(letters), 3)
+        for letter in letters:
+            self.act("mail_open", uid=letter["uid"])
+
+    def test_rainbow_box_stays_in_treasure_until_claim_and_never_rolls_a_second_card(self):
+        self.act("quest")
+        self.quest_step(36, 102)
+        self.quest_step(36, 103)
+        page = self.act("quest")
+        box, = [o for o in page["quest_map_obj"] if o["type"] == 6]
+        self.assertEqual((box["pos_id_x"], box["pos_id_y"], box["param2"]), (37, 103, 8852))
+        send = dict(quest_id=1, send_user_id=7, obj_uid=box["uid"], em_item_type=1,
+                    em_id=8852, em_num=1, em_level=1, em_awake=0)
+        self.act("quest_user_add_present", **(send | dict(em_id=791)), expected=2502)
+        self.quest_step(37, 103, 6, expected=2502)
+        first = self.act("quest_user_add_present", **send)
+        self.assertFalse(first["is_not_add"])
+        self.assertTrue(self.act("quest_user_add_present", **send)["is_not_add"])
+        self.quest_step(37, 103, 6)
+        page = self.act("quest")
+        item, = page["quest_present"]
+        self.assertEqual((item["isMoney"], item["num"]), (False, 1))
+        self.assertEqual(page["quest_player"]["search_point"], 3)
+        self.assertEqual(self.act("num_stock_chara")["num"], 1)
+        ids = str([item["uid"]])
+        self.act("quest_user_get_present", uid_list=ids)
+        self.act("quest_user_get_present", uid_list=ids, expected=2502)
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.ownership("7")[8852], 1)
+
+    def test_branch_guard_has_its_own_payout_and_does_not_unlock_the_gate(self):
+        self.quest_step(36, 102)
+        self.quest_step(36, 103)
+        self.quest_step(35, 103, 30, is_symbol_encount=True)
+        battle = self.start_guard(dict(help_user_id=-1, cam_mode=True, em_quest_id=1, map_id=1,
+                                       pos_id_x=35, pos_id_y=103, obj_type=30))
+        guard, = battle["m_battle_sequence"]["battle_sequence"][0]["slot_array"]
+        self.assertEqual(guard["param"]["em_hpnow"], 99999)
+        result = self.clear(62004)
+        self.assertEqual((result["get_money"], result["get_exp"]), (1000000, 170000))
+        report = self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
+                          obj_type=30, set_hp_rate=0.9)
+        self.assertEqual(report["get_search_point"], 1000)
+        remaining = {o["type"] for o in self.act("quest")["quest_map_obj"]}
+        self.assertNotIn(30, remaining)
+        self.assertTrue({8, 29, 31} <= remaining)

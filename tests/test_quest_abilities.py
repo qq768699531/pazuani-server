@@ -97,7 +97,7 @@ class QuestAbilities(BoardEventCase):
         with core.transaction(self.db, Activities) as tx:
             tx.put("7", "quest.current_map", map_id)
         quest = self.act("quest")
-        symbol, = [o for o in quest["quest_map_obj"] if 29 <= o["type"] <= 33]
+        symbol, = [o for o in quest["quest_map_obj"] if o["type"] == 29+(map_id-1)%5]
         door, = [o for o in quest["quest_map_obj"] if 8 <= o["type"] <= 12]
         self.place(map_id, symbol["pos_id_x"], symbol["pos_id_y"])
         # Isolate the door decision after the guard was defeated.

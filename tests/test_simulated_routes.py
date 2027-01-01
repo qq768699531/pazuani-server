@@ -1639,9 +1639,9 @@ class SimulationTests(SignedRequestCase):
 
     def _roll_board(self, face):
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        if 21 not in self.catalog:
-            published = character_definitions.load(self.db)
-            self.catalog.update({key: published[key] for key in (21, 29)})
+        # 双六随机抽取猫或狸，不再只用早期两名足轻。保留本用例的队伍定义。
+        if 1381 not in self.catalog:
+            self.catalog = character_definitions.load(self.db) | self.catalog
         board = self.post("request_sugoroku")
         area, = board["area_id"]
         self.post("request_sugoroku_event_start", em_sugoroku_id=board["sugoroku_id"], area_id=area,
