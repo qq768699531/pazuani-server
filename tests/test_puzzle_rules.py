@@ -73,8 +73,12 @@ class PuzzleRulesTests(unittest.TestCase):
             # Several named abilities now share a type. Only newly added presets
             # and the two built-in block effects use the generic preset labels.
             records = [row for row in rows if row["kind"] == "skill"]
-            skills = {row["param"]["em_cnattypeid"]: row for row in records}
-            self.assertEqual(skills.pop(10000)["name"], "なし")
+            disabled = [r for r in records if r["param"]["em_cnattypeid"] == 10000]
+            self.assertIn("なし", {r["name"] for r in disabled})
+            self.assertIn("神彩全照LV4", {r["name"] for r in disabled})
+            for row in disabled:
+                self.assertFalse(puzzle_rules.active_skills({"em_cnat": row["param"]}, 99))
+            skills = {row["param"]["em_cnattypeid"]: row for row in records if row not in disabled}
             self.assertEqual(set(skills), set(range(1, 128)))
             for raw in {index + 1 for index in missing} | {56, 57}:
                 row = skills[raw]

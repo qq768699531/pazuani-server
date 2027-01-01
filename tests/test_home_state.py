@@ -6,7 +6,6 @@ from unittest import mock
 from tests import home_fixtures, player_fixtures
 from tests.mysql_instance import seed_db, test_db
 from game import commander_state
-from game.domain.experience import ExperienceCurve
 from database import core
 from database.commander import CommanderTransaction
 from game import tutorial
@@ -41,8 +40,8 @@ class HomeStateTests(unittest.TestCase):
             "lv": 2, "exp": 100, "ryo": 456, "anitama": 12, "bp_max": 3,
         })
         self.assertEqual(data["lv_status"]["pl_maxconsumption"], 15)
-        self.assertEqual(data["lv_status"]["pl_beforexp"], 100)
-        self.assertEqual(data["lv_status"]["pl_nextexp"], 221)
+        self.assertEqual(data["lv_status"]["pl_beforexp"], 99)
+        self.assertEqual(data["lv_status"]["pl_nextexp"], 220)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (10, 2))
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.read("a")[:4], (10, 100, 2, 100))
@@ -51,23 +50,32 @@ class HomeStateTests(unittest.TestCase):
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.commander_experience("b"))
 
-    def test_original_high_level_stamina_displays_survive_home_reads(self):
+    def test_original_high_level_stamina_and_remaining_xp_survive_home_reads(self):
         # docs/VIDEO_923.md 原图。只复现已有余额，不推断获得途径或原版累计经验。
-        curve = ExperienceCurve(**self.commander["experience_formula"])
-        for user, level, current, cap in (("a", 904, 290, 290), ("b", 920, 523, 294)):
+        for user, level, current, cap, remaining, xp in (("a", 904, 290, 290, 1274485, 1687229709),
+                                                         ("b", 920, 523, 294, 1653696, 1774964130)):
             with self.subTest(level=level):
                 rules = commander_state.recovery_rules(level, self.resources)
                 with core.transaction(self.db, CommanderTransaction) as tx:
                     if user == "b":
-                        tx.initialize_commander_experience(user, curve.threshold(level))
+                        tx.initialize_commander_experience(user, xp)
                         tx.create_wallet(user, 456, 12)
                     else:
-                        tx.save_commander_experience(user, curve.threshold(level))
+                        tx.save_commander_experience(user, xp)
                     tx.save(user, current, 100, 3, 100, rules.policy)
                 for now in (100, 3700):
                     data = self.project(user, now=now)
+                    self.assertEqual(data["lv_status"]["pl_nextexp"] - data["user_status"]["exp"] + 1,
+                                     remaining)
                     self.assertEqual((data["user_status"]["lv"], data["user_status"]["stamina"],
                                       data["lv_status"]["pl_maxconsumption"]), (level, current, cap))
+
+    def test_award_rejects_unrepresentable_next_threshold_before_writing(self):
+        with core.transaction(self.db, CommanderTransaction) as tx:
+            with self.assertRaises(OverflowError):
+                commander_state.award_in_transaction(tx, "a", 2**31 - 101, self.commander, self.resources)
+        with core.transaction(self.db, CommanderTransaction) as tx:
+            self.assertEqual(tx.commander_experience("a"), 100)
 
     def test_existing_recovery_follows_persisted_commander_level(self):
         player_fixtures.mark_tutorial_complete(self.db, "a")
@@ -134,8 +142,10 @@ class HomeStateTests(unittest.TestCase):
                 self.db, "a", self.commander, self.resources, now=100), range(6)))
         self.assertEqual(results, [{"m_bp_rec_all": 3600}] * 6)
         self.assertEqual(self.project()["user_status"]["bp"], 2)
-        self.assertEqual(tutorial.boss_result(self.db, "a", 10, 1.0), (2, 90))
-        self.assertEqual(tutorial.boss_result(self.db, "a", 10, 1.0), (2, 90))
+        result = tutorial.boss_result(self.db, "a", 10, 1.0)
+        self.assertEqual(result, (2, 90, dict(pl_lv=2, pl_nextexp=220, pl_maxconsumption=15,
+                                             pl_maxcost=51, pl_maxfriend=50)))
+        self.assertEqual(tutorial.boss_result(self.db, "a", 10, 1.0), result)
         self.assertIsNone(tutorial.boss_result(self.db, "a", 11, 1.0))
         self.assertTrue(player_fixtures.mark_tutorial_complete(self.db, "a"))
         self.assertEqual(self.project()["user_status"]["bp"], 2)

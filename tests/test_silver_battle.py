@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from database import core
 from database.campaigns import ordinary
-from game import commander_state, server_clock
+from game import commander_state, numeric_rules, server_clock
 from game.domain.experience import ExperienceCurve
 from tests.fixtures import publish_campaign
 from tests import test_board_events, test_board_keys
@@ -33,7 +33,7 @@ class SilverBattleTests(test_board_events.BoardEventCase):
     def reserve_stamina(self):
         # One extra bar from a commander level increase, like B06.
         with core.transaction(self.db, Activities) as tx:
-            xp = ExperienceCurve(100, 20, 1).threshold(11)
+            xp = ExperienceCurve(**numeric_rules.load_commander_progression(tx)["experience_formula"]).threshold(11)
             commander_state.edit_progress(tx, "7", dict(experience=str(xp), stamina=40, bp=tx.read("7")[2]),
                                           {"experience", "stamina"})
 

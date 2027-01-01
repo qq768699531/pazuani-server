@@ -14,7 +14,7 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual((commander["initial_level"], commander["initial_total_experience"]),
                          (1, 0))
         self.assertEqual(commander["experience_formula"], {
-            "base": 100, "linear": 20, "quadratic": 1,
+            "base": 100, "linear": 20, "quadratic": 1, "late_quadratic": 7, "taper": 2,
         })
         self.assertNotIn("max_level", commander)
         self.assertNotIn("level_cap", commander)
@@ -91,7 +91,25 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual(numeric_rules.commander_level_for_total_experience(
             granted_total, formula), 104)
         previous = numeric_rules.commander_cumulative_experience_for_level(103, formula)
-        self.assertEqual(after - previous, 100 + 20 * 102 + 102 ** 2)
+        self.assertEqual(after - previous, 82537)
+
+    def test_original_commander_remaining_xp_fits_single_level(self):
+        formula = loaders.load_commander_progression(seed_db())["experience_formula"]
+        # docs/VIDEO_923.md 原图显示的是剩余经验，不能将其直接设为整级经验。
+        for level, remaining in ((2, 13), (5, 211), (7, 294), (12, 864), (62, 13343),
+                                 (82, 31649), (102, 56966), (149, 96283), (160, 197535),
+                                 (227, 290545), (235, 272332), (325, 85609), (752, 45037),
+                                 (904, 1274485), (920, 1653696)):
+            with self.subTest(level=level):
+                end = numeric_rules.commander_cumulative_experience_for_level(level + 1, formula)
+                self.assertEqual(numeric_rules.commander_level_for_total_experience(end - remaining, formula),
+                                 level)
+                self.assertEqual(numeric_rules.commander_level_for_total_experience(end - 1, formula), level)
+                self.assertEqual(numeric_rules.commander_level_for_total_experience(end, formula), level + 1)
+                if level in (904, 920):
+                    start = numeric_rules.commander_cumulative_experience_for_level(level, formula)
+                    fill = (end - remaining - (start - 1)) / (end - start)
+                    self.assertAlmostEqual(fill, {904: 0.765, 920: 0.70}[level], delta=0.015)
 
     def test_experience_boundaries_and_overflow_are_explicit(self):
         rules = loaders.load_commander_progression(seed_db())
@@ -112,7 +130,7 @@ class NumericRulesTests(unittest.TestCase):
 
     def test_commander_formula_has_no_configured_or_implementation_level_cap(self):
         high_level = 10 ** 100
-        flat_cost = {"base": 7, "linear": 0, "quadratic": 0}
+        flat_cost = {"base": 7, "linear": 0, "quadratic": 0, "late_quadratic": 0, "taper": 0}
         with self.assertRaises(OverflowError):
             numeric_rules.commander_cumulative_experience_for_level(high_level, flat_cost)
         self.assertNotIn("level_cap", loaders.load_commander_progression(seed_db()))

@@ -13,18 +13,19 @@ class ExperiencePosition:
 
 @dataclass(frozen=True)
 class ExperienceCurve:
-    """Moving from level L to L+1 costs base + linear*(L-1) +
-    quadratic*(L-1)**2. Coefficients must come from configuration.
-    """
+    """Cumulative thresholds are the first XP values of each level."""
 
     base: int
     linear: int
     quadratic: int
+    late_quadratic: int = 0
+    taper: int = 0
 
     def __post_init__(self):
         if (type(self.base) is not int or self.base < 1
                 or any(type(value) is not int or value < 0
-                       for value in (self.linear, self.quadratic))):
+                       for value in (self.linear, self.quadratic, self.late_quadratic, self.taper))
+                or self.taper > self.late_quadratic):
             raise ValueError("invalid experience curve")
 
     def threshold(self, level):
@@ -32,8 +33,13 @@ class ExperienceCurve:
         if type(level) is not int or level < 1:
             raise ValueError("invalid level")
         n = level - 1
+        # docs/VIDEO_923.md：5 级起增加 k*(L-4)*(L-2)，160 级后减去 taper*(L-160)²。
+        m = max(0, n - 4)
+        tail = max(0, n - 160)
         return (self.base * n + self.linear * n * (n - 1) // 2
-                + self.quadratic * n * (n - 1) * (2 * n - 1) // 6)
+                + self.quadratic * n * (n - 1) * (2 * n - 1) // 6
+                + self.late_quadratic * m * (m + 1) * (2 * m + 7) // 6
+                - self.taper * tail * (tail + 1) * (2 * tail + 1) // 6)
 
     def gain(self, experience, amount):
         """Return the position after a nonnegative gain; caller persists atomically."""

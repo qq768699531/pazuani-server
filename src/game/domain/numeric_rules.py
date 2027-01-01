@@ -64,10 +64,12 @@ def _freeze(value):
 
 
 def _validate_experience_formula(formula, label):
-    _keys(formula, ("base", "linear", "quadratic"), label)
+    _keys(formula, ("base", "linear", "quadratic", "late_quadratic", "taper"), label)
     _integer(formula["base"], label + ".base", minimum=1)
     _integer(formula["linear"], label + ".linear")
     _integer(formula["quadratic"], label + ".quadratic")
+    _integer(formula["late_quadratic"], label + ".late_quadratic")
+    _integer(formula["taper"], label + ".taper", maximum=formula["late_quadratic"])
 
 
 def commander_cumulative_experience_for_level(level, formula):

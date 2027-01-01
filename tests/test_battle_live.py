@@ -62,9 +62,10 @@ class LiveBattleTests(SignedRequestCase):
         levels = result["lv_param"]
         self.assertEqual([r["pl_maxcost"] for r in levels], [50, 51, 51, 52])
         self.assertEqual([(row["pl_lv"], row["pl_nextexp"], row["pl_maxconsumption"]) for row in levels],
-                         [(1, 100, 15), (2, 221, 15), (3, 365, 16), (4, 534, 16)])
+                         [(1, 99, 15), (2, 220, 15), (3, 364, 16), (4, 533, 16)])
         home = self.post("request_mypage")
         user = home["user_status"]
+        self.assertEqual(home["lv_status"]["pl_beforexp"], levels[-2]["pl_nextexp"])
         self.assertEqual((user["lv"], user["exp"], user["stamina"], user["bp"]),
                          (4, 400, result["now_stamina"], result["now_bp"]))
         for key in ("pl_nextexp", "pl_maxconsumption", "pl_maxcost", "pl_maxfriend"):

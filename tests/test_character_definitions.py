@@ -1170,7 +1170,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
         update_name = request(service.UPDATE_DISPLAY_NAME_PATH, payload, self.tutorials)
         update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
-        self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 5)
+        result = service.boss_result(self.db, boss)
+        self.assertEqual(result["now_bp"], 5)
+        self.assertEqual(result["lv_param"], [dict(pl_lv=2, pl_nextexp=220, pl_maxconsumption=15,
+                                                   pl_maxcost=51, pl_maxfriend=50)])
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(game.player.played_story_events(self.db, "user"), [(6, 0)])

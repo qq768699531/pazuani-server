@@ -13,10 +13,11 @@ class SpecialHunts(SignedRequestCase):
     def test_hunts(self):
         from database import core
         from database.commander import CommanderTransaction
-        from game import commander_state
+        from game import commander_state, numeric_rules
         from game.domain.experience import ExperienceCurve
+        curve = ExperienceCurve(**numeric_rules.load_commander_progression(self.db)["experience_formula"])
         with core.transaction(self.db, CommanderTransaction) as tx:
-            commander_state.edit_progress(tx, "1", dict(experience=str(ExperienceCurve(100, 20, 1).threshold(923)),
+            commander_state.edit_progress(tx, "1", dict(experience=str(curve.threshold(923)),
                                                         stamina=295, bp=3), {"experience", "stamina", "bp"})
         areas = self.post("request_mypage_area", stage_id=661, cam_mode=True)["area_array"]
         self.assertEqual([a["area_id"] for a in areas], list(range(66101, 66107)))

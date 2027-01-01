@@ -30570,6 +30570,8 @@
 ["/experience_formula/base","integer","100"],
 ["/experience_formula/linear","integer","20"],
 ["/experience_formula/quadratic","integer","1"],
+["/experience_formula/late_quadratic","integer","7"],
+["/experience_formula/taper","integer","2"],
 ["/max_team_cost","object","null"],
 ["/max_team_cost/base","integer","50"],
 ["/max_team_cost/interval","integer","2"],

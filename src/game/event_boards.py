@@ -177,6 +177,9 @@ def social(transaction, user, mode, catalog, prefix):
 
 
 def _cloak(unit):
+    # event_cards.csv：法被 LV3 的追加骰是 1～3，羽織 LV3 是 1～2。
+    if any(s["em_cnatname"] == "疾風の法被LV3" for s in unit["skill"]):
+        return "疾風の法被LV3"
     # 第 71 回玩家记录。按实际武将而非换装头像判定，普通与觉醒能力只计最高一级。
     levels = {f"疾風の羽織LV{i}": i for i in range(1, 6)}
     rank = max((levels.get(skill["em_cnatname"], 0) for skill in unit["skill"]), default=0)
@@ -205,7 +208,8 @@ def throw(bonuses):
     for rank in bonuses:
         if rank == 1 and secrets.randbelow(2) == 0:
             continue
-        low, high = {1: (1, 1), 2: (1, 1), 3: (1, 2), 4: (2, 2), 5: (2, 3)}[rank]
+        low, high = {1: (1, 1), 2: (1, 1), 3: (1, 2), 4: (2, 2), 5: (2, 3),
+                     "疾風の法被LV3": (1, 3)}[rank]
         faces.append(low + secrets.randbelow(high - low + 1))
     return faces
 

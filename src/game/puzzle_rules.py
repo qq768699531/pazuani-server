@@ -347,12 +347,14 @@ AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")
 
 
 def project_awakening(param, rules):
-    # 按槽优先用图鉴号，未登记该槽时才查模型。异名技能不继承门槛。
+    # 旧图鉴号可能对应异名技能。按槽优先用同名图鉴记录，再查同名立绘记录。
     book = rules.get(("book", param.get("book_no")), {})
     model = rules.get(("model", param.get("model_id")), {})
     for i, key in enumerate(AWAKE_THRESHOLDS, 1):
-        rule = book.get(i, model.get(i))
         skill = param.get(f"em_cnat{i + 1}", {})
+        rule = book.get(i)
+        if not rule or rule[0] != skill.get("em_cnatname"):
+            rule = model.get(i)
         param[key] = rule[1] if rule and skill.get("em_cnatname") == rule[0] else 0
 
 
@@ -440,12 +442,14 @@ _HUNT_TARGETS = {
     "一富士二鷹三たぬき": (788,), "黒たぬき寄せ盃": (791,),
     "金太鼓寄せ鈴": (2883,), "憧れのシショウ＋": (5071,),
     "銅星たぬき除け提灯": (1748,), "銀星たぬき寄せ鐘": (1749,),
+    "金星たぬき寄せ大鐘": (1750,),
     "ねこ除け水桶": (425, 426), "金ねこ除け壷": (426,), "銀ねこ除け壷": (425,),
     "金のマタタビ粉": (426,), "銀のマタタビ粉": (425,), "たぬき寄せ土鍋": (788,),
     "銀たぬき寄せ徳利": (789,), "金たぬき寄せ団栗": (790,), "銅たぬき除け鉄鍋": (788,),
     "銀たぬき除け鉄鍋": (789,), "銅銀たぬき除け鉄鍋": (788, 789),
 }
 _DROP_CHANGES = {
+    "紫ねこ金塗り筆": (1384, 790),
     "銅たぬき磨き銀布": (788, 789), "銅たぬき磨き金布": (788, 790),
     "銀たぬき磨き金布": (789, 790), "銀たぬき磨き黒布": (789, 791),
     "赤ねこ銀塗り筆": (1381, 425), "青ねこ銀塗り筆": (1382, 425), "金ねこ銀塗り筆": (426, 425),

@@ -71,6 +71,14 @@ class CommanderExperienceCurveTests(unittest.TestCase):
                 total += (coefficients[0] + coefficients[1] * (level - 1)
                           + coefficients[2] * (level - 1) ** 2)
 
+    def test_commander_growth_is_positive_across_both_transitions(self):
+        curve = ExperienceCurve(100, 20, 1, 7, 2)
+        for level, cost in ((4, 169), (5, 217), (160, 201097), (161, 203639),
+                            (904, 5409097), (920, 5594057)):
+            self.assertEqual(curve.threshold(level + 1) - curve.threshold(level), cost)
+        with self.assertRaises(ValueError):
+            ExperienceCurve(100, 20, 1, 7, 8)
+
 
 if __name__ == "__main__":
     unittest.main()

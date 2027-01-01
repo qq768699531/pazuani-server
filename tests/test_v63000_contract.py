@@ -37,7 +37,7 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
         progression = numeric_rules.load_commander_progression(self.db)
         rules = numeric_rules.load_recovery_rules(self.db)
         steps = ((100, 2, 30, 15), (121, 3, 30, 16), (144, 4, 32, 16),
-                 (169, 5, 32, 17), (196, 6, 34, 17), (225, 7, 34, 18))
+                 (169, 5, 32, 17), (217, 6, 34, 17), (281, 7, 34, 18))
         with mock.patch("game.server_clock.unix_seconds", return_value=2000000000):
             for xp, level, balance, cap in steps:
                 with self.subTest(level=level):

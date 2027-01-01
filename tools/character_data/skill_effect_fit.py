@@ -56,6 +56,9 @@ def estimate(kind, label, text):
                  10: "dropbox", 12: "countup", 13: "bossget"}.get(kind, "cf")
         # FC2 能力一覧：戦術・交渉・斥候。奖励倍率由 puzzle_rules.reward_rates 读取。
         values[field] = {5: delta + .05, 6: delta, 7: 2 * delta, 12: min(lv, 3)}.get(kind, full)
+    elif kind == 109 and name == "ウォークプラス":
+        # event_cards.csv 的 LV1 确认加步，步数按既有 LV4 加四步推算。
+        values["ci"] = lv
     elif kind == 11:
         values["pink"] = 100 * lv  # 0x79B284，加算量
     elif kind == 14:

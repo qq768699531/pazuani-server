@@ -368,7 +368,7 @@ class FormationLiveTests(SignedRequestCase):
     def test_current_commander_cost_controls_save_and_existing_party(self):
         from database.commander import CommanderTransaction
         from game.domain.experience import ExperienceCurve
-        from game import commander_state
+        from game import commander_state, numeric_rules
 
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.catalog[41]["param"]["cost"] = 28
@@ -382,9 +382,10 @@ class FormationLiveTests(SignedRequestCase):
         self.post("request_equip", **team)
         self.catalog[89]["param"]["cost"] = 23
         self.post("request_battle_compo", help=0, discovery=0, big_boss=False, http=409)
+        curve = ExperienceCurve(**numeric_rules.load_commander_progression(self.db)["experience_formula"])
         for number, limit in ((2, 51), (3, 51), (179, 139), (180, 140), (500, 245), (923, 351)):
             with core.transaction(self.db, CommanderTransaction) as tx:
-                xp = ExperienceCurve(100, 20, 1).threshold(number)
+                xp = curve.threshold(number)
                 commander_state.edit_progress(tx, "1", dict(experience=str(xp), stamina=20, bp=0), {"experience"})
             home = self.post("request_mypage")
             self.assertEqual((home["user_status"]["lv"], home["lv_status"]["pl_maxcost"]), (number, limit))

@@ -4,7 +4,7 @@ from database import core, gift_store, player_queries as queries
 from database.activities import Activities
 from database.inventory import InventoryTransaction
 from database.commander import CommanderTransaction
-from game import commander_state, recovery
+from game import commander_state, numeric_rules, recovery
 from game.player import validate_user_id
 
 TUTORIAL_CLEAR = 9
@@ -137,7 +137,10 @@ def boss_result(db, user_id, damage, rate):
             transaction.record_tutorial_resource_result(user_id, damage, rate)
         elif receipt[1:] != (damage, rate):
             return None
-        return receipt[0], max(0, BOSS_HP - damage)
+        rules = numeric_rules.load_commander_progression(transaction)
+        progress = commander_state.position(transaction, user_id, rules)
+        level = commander_state.battle_level(progress.level, rules, numeric_rules.load_recovery_rules(transaction))
+        return receipt[0], max(0, BOSS_HP - damage), level
 
 
 def _tutorial(transaction, user_id):

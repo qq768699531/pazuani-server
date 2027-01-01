@@ -334,15 +334,12 @@ def record_mission_battle(db, payload):
     return missions.report(db, user_id, data)
 
 
-def _tutorial_boss_result(bp, hp, character_id):
+def _tutorial_boss_result(bp, hp, level, character_id):
     return {
         "resultType": 1 if hp == 0 else 2,
         "ryo": 0,
         "exp": 0,
-        "lv_param": [{
-            "pl_lv": 1, "pl_nextexp": 100, "pl_maxconsumption": 0,
-            "pl_maxcost": 0, "pl_maxfriend": 0,
-        }],
+        "lv_param": [level],
         "findPoint": 0,
         "damagePoint": 0,
         "beforeTotalPoint": 0,

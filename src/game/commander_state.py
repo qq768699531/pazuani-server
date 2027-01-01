@@ -4,11 +4,18 @@ import re
 
 from game import numeric_rules, recovery, server_clock
 from game.domain.experience import ExperienceCurve
-from game.domain.numeric_rules import stamina_cap_for_commander_level
+from game.domain.numeric_rules import MAX_CLIENT_INT, stamina_cap_for_commander_level
 
 
 def _curve(rules):
     return ExperienceCurve(**rules["experience_formula"])
+
+
+def client_level_end(threshold):
+    # MyPageResult 0x5E9F48：累计经验达到 pl_nextexp + 1 才升级。
+    if threshold > MAX_CLIENT_INT:
+        raise OverflowError("commander level exceeds client experience range")
+    return max(0, threshold - 1)
 
 
 def position(transaction, user_id, rules):
@@ -36,10 +43,18 @@ def recovery_rules(level, rules):
         rules["stamina_seconds_per_point"], rules["bp_cap"], rules["bp_seconds_per_point"])
 
 
+def battle_level(level, commander_rules, resource_rules):
+    end = _curve(commander_rules).threshold(level + 1)
+    return dict(pl_lv=level, pl_nextexp=client_level_end(end),
+                pl_maxconsumption=stamina_cap_for_commander_level(level, resource_rules),
+                **limits(level, commander_rules))
+
+
 def award_in_transaction(transaction, user_id, amount, commander_rules, resource_rules, *, now=None):
     """Call within the same transaction as the reward and its idempotency record."""
     previous = position(transaction, user_id, commander_rules)
     current = _curve(commander_rules).gain(previous.experience, amount)
+    client_level_end(current.next_experience)
     old_rules = recovery_rules(previous.level, resource_rules)
     new_rules = recovery_rules(current.level, resource_rules)
     gained = current.level - previous.level
@@ -70,8 +85,9 @@ def edit_progress(transaction, user_id, values, changes):
     resource_rules = numeric_rules.load_recovery_rules(transaction)
     old_position = position(transaction, user_id, commander_rules)
     old_rules = recovery_rules(old_position.level, resource_rules)
+    current = _curve(commander_rules).gain(experience, 0)
+    client_level_end(current.next_experience)
     transaction.save_commander_experience(user_id, experience)
-    current = position(transaction, user_id, commander_rules)
     rules = recovery_rules(current.level, resource_rules)
     now = server_clock.unix_seconds()
     if old_rules.stamina_max != rules.stamina_max:

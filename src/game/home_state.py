@@ -27,8 +27,8 @@ def _project_in_transaction(transaction, user_id, commander_rules, resource_rule
     rules = commander_state.recovery_rules(progress.level, resource_rules)
     user = {"lv": progress.level, "exp": progress.experience,
             "ryo": balance[0], "anitama": balance[1], "bp_max": rules.bp_max}
-    level = {"pl_beforexp": progress.before_experience,
-             "pl_nextexp": progress.next_experience,
+    level = {"pl_beforexp": commander_state.client_level_end(progress.before_experience),
+             "pl_nextexp": commander_state.client_level_end(progress.next_experience),
              "pl_maxconsumption": rules.stamina_max}
     level.update(commander_state.limits(progress.level, commander_rules))
     if any(type(value) is not int or not 0 <= value <= MAX_INT

@@ -9,7 +9,6 @@ from database.activities import Activities
 from game import (
     commander_state, gacha, numeric_rules, recovery, server_clock, shop_limits, tutorial_catalog, wallet,
 )
-from game.domain.numeric_rules import commander_cumulative_experience_for_level
 from game.player import consume_item
 
 # Battle writes can lock overlapping formation rows and empty run
@@ -132,14 +131,9 @@ def award(tx, user, money, xp):
     wallet.change(tx, user, money=money)
     current = commander_state.award_in_transaction(tx, user, xp, curve, resources)
     state = spend(tx, user)
-    levels = []
     # MyPageResult.ApplyLevelUp2GlobalData looks up L and L+1 for each step.
-    for number in range(old.level, current.level + 1):
-        threshold = commander_cumulative_experience_for_level(number + 1, curve["experience_formula"])
-        level = dict(pl_lv=number, pl_nextexp=threshold,
-                     pl_maxconsumption=commander_state.recovery_rules(number, resources).stamina_max)
-        level.update(commander_state.limits(number, curve))
-        levels.append(level)
+    levels = [commander_state.battle_level(number, curve, resources)
+              for number in range(old.level, current.level + 1)]
     return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
 
 
