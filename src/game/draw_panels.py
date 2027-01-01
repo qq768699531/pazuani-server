@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from database import core, gacha as store, gift_store
 from database.activities import Activities
-from game import draw_pools, gacha, server_clock
+from game import character_evolution, draw_pools, gacha, server_clock
 
 
 @dataclass
@@ -17,6 +17,25 @@ class Panels:
     shared: str | None
     box_size: int = 0
     can_draw: bool = False
+
+
+def _step_preview(catalog, routes, featured):
+    # CStepUpPanel.setData 0x57E610–0x57E724 从主图下一星开始逐项加星。
+    forms = []
+    current = catalog[featured]
+    while current["star_level"] > 5:
+        sources = [src for src, dst in routes.items() if dst == featured]
+        if len(sources) != 1:
+            break
+        source = catalog[sources[0]]
+        if (source["star_level"] + 1 != current["star_level"]
+                or source["param"]["rarity_id"] + 1 != current["param"]["rarity_id"]
+                or source["model_id"] == current["model_id"]):
+            break
+        forms.append(current["model_id"])
+        current, featured = source, sources[0]
+    # Ticket.reflectionData 即使没有进化资料也会读取第 0 项。
+    return current["param"], forms[::-1] or [current["model_id"]]
 
 
 def for_player(db, user, catalog):
@@ -40,9 +59,10 @@ def for_player(db, user, catalog):
         for group, kind in gacha.steps(rosters).items():
             if items is None:
                 items = gift_store.items(tx)
+                routes = character_evolution.routes(tx, catalog)
             step = tx.value(user, kind) % len(gacha.STEP_KEYS)
-            featured = catalog[rosters[kind][0][0]]["param"]
-            result.steps.append((configs[kind], group, step, featured, items[gacha.STEP_KEYS[step]][1],
+            preview = _step_preview(catalog, routes, rosters[kind][0][0])
+            result.steps.append((configs[kind], group, step, *preview, items[gacha.STEP_KEYS[step]][1],
                                  gacha.ticket_draws(tx, user, kind, now)))
         return result
 

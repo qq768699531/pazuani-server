@@ -1408,6 +1408,24 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(panels(), {5: ("Special 5", 1)})
         self.post("create_bill_stepup_gacha", gacha_id=4, real_gacha_id=4, expected=400)
 
+    def test_stepup_preview_uses_distinct_verified_forms_without_changing_pool(self):
+        for model, stars, name in ((179, 5, "徳川家康"), (180, 6, "征夷大将軍・徳川家康"), (181, 7, "東照大権現")):
+            row = definitions.definition(model, model, model - 20)
+            row.update(name=name, star_id=stars)
+            row["param"].update(em_name=name, rarity_id=stars)
+            self.catalog.update(definitions.parse_rows([row]))
+            self.catalog[model]["star_level"] = stars
+        fixtures.publish_rarities(self.db, self.catalog)
+        fixtures.open_pool(self.db, "stepup", [181])
+        panel = self.post("request_gacha_param2")["stepup"][0]
+        self.assertEqual((panel["rarity_id"], panel["chara_model_id"], panel["evoCharaModelIdList"]),
+                         (5, 178, [179, 180]))
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(gacha.configured_pool(tx, self.catalog, "stepup")[0], [181])
+        self.catalog[180]["resource_only"] = True
+        panel = self.post("request_gacha_param2")["stepup"][0]
+        self.assertEqual((panel["chara_model_id"], panel["evoCharaModelIdList"]), (180, [180]))
+
     def test_ticket_page_preview_and_empty_pool(self):
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "box", self.catalog)

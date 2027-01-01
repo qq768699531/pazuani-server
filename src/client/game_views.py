@@ -90,7 +90,7 @@ def draw_parameters(db, user, catalog):
     return data
 
 
-def stepup(now, config, group, step, featured, name, tickets):
+def stepup(now, config, group, step, featured, evolved, name, tickets):
     # The APK renders step+1 (0x588DE0, 0x58A09C). numRare is the
     # number of draws in message 284, independent of the guarantee flag.
     # StepUpGacha.setParam reads all five おまけ slots, including blank ones.
@@ -102,8 +102,7 @@ def stepup(now, config, group, step, featured, name, tickets):
                  gacha_id=group, real_gacha_id=group, chara_model_id=featured["model_id"], price=0,
                  numRare=1, doubleBonus=0, items=items, dataTableId=group,
                  em_attribute=featured["em_attribute"], rarity_id=featured["rarity_id"],
-                 # Ticket.reflectionData reads [0] even without a known evolution.
-                 evoCharaModelIdList=[featured["model_id"]])
+                 evoCharaModelIdList=evolved)
 
 
 def handle(db, user, action, data, catalog, enabled):
