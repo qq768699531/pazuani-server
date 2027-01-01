@@ -66,9 +66,35 @@ class QuestCampaign(test_board_events.BoardEventCase):
         with patch.dict(self.catalog[1]["param"], em_cnat=skill_presets.skill_preset(108)):
             self.act("quest_charge", quest_id=1)
             self.act("use_bp_quest")
-            self.act("use_bp_quest", expected=2502)
-        self.assertEqual(self.bp(), bp-1)
-        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 11)
+            self.act("use_bp_quest")
+        self.assertEqual(self.bp(), bp-2)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 17)
+
+    def test_single_window_checks_projected_steps_before_each_payment(self):
+        from database import core
+        from database.activities import Activities
+        with core.transaction(self.db, Activities) as tx:
+            tx.put("7", "quest.1.1.remaining_step_num", 89)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 89)
+        self.act("quest_charge", quest_id=1)
+        self.act("use_bp_quest")
+        self.act("use_bp_quest")
+        self.act("use_bp_quest", expected=2502)
+        self.assertEqual(self.bp(), 1)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 99)
+
+    def test_leaving_charge_to_walk_requires_reopening_before_next_payment(self):
+        self.act("quest")
+        self.act("quest_charge", quest_id=1)
+        self.act("use_bp_quest")
+        self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=101,
+                 pos_id_x=36, pos_id_y=100, obj_type=13, param1=1, set_hp_rate=1.0,
+                 search_point_id_list="[1,5]")
+        self.act("use_bp_quest", expected=2502)
+        self.act("quest_charge", quest_id=1)
+        self.act("use_bp_quest")
+        self.assertEqual(self.bp(), 1)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 14)
 
     def test_all_fifty_maps_reached_in_order_with_matching_keys_doors_and_symbols(self):
         now = server_clock.unix_seconds()

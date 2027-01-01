@@ -21,8 +21,10 @@ class QuestHelperTests(BoardEventCase):
         before = self.bp()
         self.assertEqual(self.act("quest_charge", quest_id=1, **ally)["bonus_step"], 4)
         self.act("use_bp_quest", **ally)
-        self.assertEqual(self.act("quest", **ally)["quest_player"]["remaining_step_num"], 14)
-        self.assertEqual(self.bp(), before - 1)
+        self.act("use_bp_quest", **ally)
+        self.assertEqual(self.act("quest", **ally)["quest_player"]["remaining_step_num"], 23)
+        self.act("use_bp_quest", **ally, expected=2502)
+        self.assertEqual(self.bp(), before - 2)
 
     def test_resumed_quest_keeps_the_validated_friend_when_client_loses_leader_fields(self):
         ally = self.borrow(8375)

@@ -426,18 +426,21 @@ class BoardEvents(BoardEventCase):
         self.act("quest_user_get_present", "8", uid_list=ids, expected=2502)
         self.assertEqual(self.money("8"), before+20)
 
-    def test_quest_charge_has_no_free_replay_and_invalid_moves_never_pay(self):
+    def test_quest_charge_spends_once_per_press_and_invalid_moves_never_pay(self):
         before = self.act("quest")["quest_player"]
         self.act("quest_user_move", expected=2502)
         self.act("quest_user_update", pos_id_x=36, pos_id_y=100, old_pos_id_x=36, old_pos_id_y=101,
                  obj_type=13, expected=2502)
         self.assertEqual(self.act("quest")["quest_player"], before)
         self.act("use_bp_quest", expected=2502)
-        for _ in range(self.bp()):
-            self.act("quest_charge", quest_id=1)
+        self.act("quest_charge", quest_id=1)
+        available = self.bp()
+        for left in reversed(range(available)):
             self.act("use_bp_quest")
-            self.act("use_bp_quest", expected=2502)
+            self.assertEqual(self.bp(), left)
+        self.act("use_bp_quest", expected=2502)
         remaining = self.act("quest")["quest_player"]["remaining_step_num"]
+        self.assertEqual(remaining, before["remaining_step_num"] + 5 * available)
         self.act("quest_charge", quest_id=1)
         self.act("use_bp_quest", expected=2502)
         self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], remaining)

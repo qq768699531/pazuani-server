@@ -13,6 +13,8 @@ from resources.quest_map_assets import load_map
 
 # ExportedProject/Assets/GameObject/ui_quest.prefab, sprite names chip_<image_no>.
 CHIPS = set(range(1, 25)) - {11}
+# 双六录像中的 50 あに玉仅适用于双六。探索踩好友格沿用 20 両。
+FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
 MOVE_FIELDS = ("quest_id map_id old_pos_id_x old_pos_id_y pos_id_x pos_id_y obj_type param1 "
                "set_hp_rate is_symbol_encount is_warp help_user_id help_chara_id help_chara_awake "
                "search_point_id_list friendStepItemIdList friendStepItemNumList").split()
@@ -254,7 +256,7 @@ def _greeting(tx, user, prefix, data, position, ids):
         return
     slot = prefix+"greetings"
     shown = tx.snapshot(user, slot) or []
-    reward = event_boards.FRIEND_STEP
+    reward = FRIEND_STEP
     pending = [row for row in shown if (row["x"], row["y"]) != position]
     count = len(shown) - len(pending)
     if (not count or not isinstance(keys, list) or not isinstance(amounts, list)
@@ -489,6 +491,9 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if field in data and _integer(data[field]) != param[field]:
             raise LookupError("wrong quest map")
     prefix = _prefix(param)
+    # 离开充步窗口没有单独的关闭请求。重新进入地图或恢复地图操作时结束本次报价。
+    if action not in ("quest_charge", "use_bp_quest") and tx.read_only().value(user, prefix+"quote"):
+        counters.put(tx, user, prefix+"quote", 0)
     if action in ("quest_init", "quest"):
         # The caller already holds this player's save lock. Avoid locking
         # absent receipt ranges while both friends refresh their maps.
@@ -586,7 +591,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
                                      if assets.portrait_available(row["model_id"])]
         shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
         if shown:
-            param["friend_step_param"] = [dict(event_boards.FRIEND_STEP)]
+            param["friend_step_param"] = [dict(FRIEND_STEP)]
         if view.snapshot(user, prefix+"greetings") != (shown or None):
             tx.store(user, prefix+"greetings", shown or None)
         return param
@@ -600,11 +605,14 @@ def handle(db, tx, user, action, data, catalog, assets=None):
                 raise LookupError("unknown quest")
             counters.put(tx, user, prefix+"quote", charge+bonus)
             return dict(base_step=charge, bonus_step=bonus, is_outside_period=False)
+        # MyPageQuestChargeTask.Update 0x681674–0x6818BC：同窗复用首次报价，
+        # 每次点击发一次扣款请求。预计步数达到 100 时客户端禁止兑换。
         if tx.value(user, prefix+"quote") != charge+bonus:
             raise LookupError("no step request")
+        if steps + charge + bonus >= 100:
+            raise LookupError("quest step limit exceeded")
         state = battles.spend(tx, user, "bp", 1)
         counters.put(tx, user, prefix+"remaining_step_num", steps+charge+bonus)
-        counters.put(tx, user, prefix+"quote", 0)
         return dict(m_bp_rec_all=state["bp_full"], is_outside_period=False)
     if action != "quest_user_add_present" and not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
         raise LookupError("missing quest movement identity")
