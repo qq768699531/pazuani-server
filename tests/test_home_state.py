@@ -6,6 +6,7 @@ from unittest import mock
 from tests import home_fixtures, player_fixtures
 from tests.mysql_instance import seed_db, test_db
 from game import commander_state
+from game.domain.experience import ExperienceCurve
 from database import core
 from database.commander import CommanderTransaction
 from game import tutorial
@@ -49,6 +50,24 @@ class HomeStateTests(unittest.TestCase):
             self.project("b")
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.commander_experience("b"))
+
+    def test_original_high_level_stamina_displays_survive_home_reads(self):
+        # docs/VIDEO_923.md 原图。只复现已有余额，不推断获得途径或原版累计经验。
+        curve = ExperienceCurve(**self.commander["experience_formula"])
+        for user, level, current, cap in (("a", 904, 290, 290), ("b", 920, 523, 294)):
+            with self.subTest(level=level):
+                rules = commander_state.recovery_rules(level, self.resources)
+                with core.transaction(self.db, CommanderTransaction) as tx:
+                    if user == "b":
+                        tx.initialize_commander_experience(user, curve.threshold(level))
+                        tx.create_wallet(user, 456, 12)
+                    else:
+                        tx.save_commander_experience(user, curve.threshold(level))
+                    tx.save(user, current, 100, 3, 100, rules.policy)
+                for now in (100, 3700):
+                    data = self.project(user, now=now)
+                    self.assertEqual((data["user_status"]["lv"], data["user_status"]["stamina"],
+                                      data["lv_status"]["pl_maxconsumption"]), (level, current, cap))
 
     def test_existing_recovery_follows_persisted_commander_level(self):
         player_fixtures.mark_tutorial_complete(self.db, "a")

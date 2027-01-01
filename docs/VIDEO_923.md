@@ -11,3 +11,14 @@
 [2 级 15](https://truth.bahamut.com.tw/s01/201804/2f3533750add5356b0fa06909e1da1fc.PNG)、[7 级 18](https://truth.bahamut.com.tw/s01/201309/0220be215c5b4f2bca29152062abedf7.JPG)、[102 级 65](https://truth.bahamut.com.tw/s01/201607/d49008349040201777d5f6d93008eda5.JPG)、[149 级 88](https://truth.bahamut.com.tw/s01/201701/3bf09b64446cfaa7282caacc2eefe952.PNG)、[156 级 92](https://truth.bahamut.com.tw/s01/201605/0cbda2f721a5614281474bda9de6b9fa.PNG)、[227 级 121](https://truth.bahamut.com.tw/s01/201601/8603fbca2a0d4a59499b9e2274ad101f.PNG)、[235～236 级 123](https://truth.bahamut.com.tw/s01/201601/0c5c12f61e04357ca9b15fa93c7ae4be.PNG)、[325 级 145](https://truth.bahamut.com.tw/s01/201704/913641e9bd1e97f9fa39d575af02e90f.PNG)。
 
 士气、COST 的分段位置和更高等级的延伸均为用户同意的拟合。录像只能确认 923 级这个点。群友回忆约 185 级能编入五张七星，未明确卡组。
+
+## 关服前的两张独立截图
+
+[QS的LYL 的图片收藏帖](https://www.bilibili.com/opus/1055816013510082568) 中，两张图均未显示客户端版本。日期取评论时间。
+
+| 原图 | 统率力 | 士气 | 统率力 UP まで あと | 斗志 |
+| --- | ---: | ---: | ---: | --- |
+| [2026-01-09 13:21 探索休止](https://i1.hdslb.com/bfs/new_dyn/f2aac08770194e04092863d8379198f33546885973346613.jpg) | 904 | 290/290 | 1,274,485 | 三火 |
+| [2026-01-12 23:47 阶梯抽卡休止](https://i1.hdslb.com/bfs/new_dyn/558d87278abb82843243569f37a5a4503546885973346613.png) | 920 | 523/294 | 1,653,696 | 三火另标 +3 |
+
+920 级的水蓝色分子已超过分母。截图没有显示溢出的来源、扣除顺序或储存上限。若「あと」表示到下一级的剩余经验，则两个数值分别是整级需求的下界，均高于本地拟合的 833,569 和 863,041。缺少同级起点和升级瞬间的记录，无法还原完整曲线。
