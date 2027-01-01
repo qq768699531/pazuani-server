@@ -45,9 +45,39 @@ class RestoredSkills(unittest.TestCase):
         p = self.by_model[9650]
         self.assertEqual(len(puzzle_rules.active_skills(p, 9)), 1)
         self.assertEqual(puzzle_rules.active_skills(p, 10)[1]["em_cnatname"], "金運上昇LV4")
-        self.assertFalse(puzzle_rules.active_skills(self.by_model[5391], 99))
+        self.assertEqual(len(puzzle_rules.active_skills(self.by_model[5391], 99)), 2)
         self.assertEqual(self.by_model[9120]["awake_skill_1"], 10)
         self.assertEqual(self.by_model[9814]["em_cnat"]["em_cnat_ci"], 1)
+
+    def test_team_color_and_leader_effects(self):
+        active = puzzle_rules.active_skills
+        full = active(self.by_model[9767], 0)[1]
+        self.assertEqual(full["em_cnattypeid"], 126)
+        self.assertEqual([full["em_cnat_" + field] for field in ("cf", "leaderat", "friendat")], [1, 1, 1])
+        fields = ("leaderdf", "dropdaruma", "dropitem", "dropbox", "bossget")
+        self.assertEqual([full["em_cnat_" + f] for f in fields], [1.03, 1.06, 1.09, 1.12, 1.15])
+        self.assertEqual(len(active(self.by_model[9814], 9)), 1)
+        heal = active(self.by_model[9814], 10)[1]
+        self.assertEqual([heal["em_cnat_" + f] for f in ("cf", "leaderat", "friendat", "bossget")],
+                         [1, 0, 1, 1.1])
+        blade = active(self.by_model[8748], 10)[1]
+        self.assertEqual((blade["em_cnattypeid"], blade["em_cnat_leaderat"]), (120, 1.15))
+        self.assertEqual([blade["em_cnat_" + f] for f in ("red", "blue", "green", "yellow", "purple")],
+                         [1, 0, 1, 1, 0])
+
+    def test_initial_awakening_is_distinct_from_missing_and_upgrades_once(self):
+        for model, levels in ((9013, (0, 15, 40)), (8375, (0, 15, 40)), (9767, (0, 1000, 1000)),
+                              (9650, (10, 1000, 1000))):
+            p = self.by_model[model]
+            self.assertEqual(tuple(p[k] for k in puzzle_rules.AWAKE_THRESHOLDS), levels)
+            for lv in (0, 9, 10, 14, 15, 39, 40, 99):
+                skills = puzzle_rules.active_skills(p, lv)
+                self.assertEqual(len(skills), 1 + int(lv >= levels[0]))
+                if len(skills) == 2:
+                    self.assertEqual(skills[1], p["em_cnat" + str(1 + sum(n <= lv for n in levels))])
+        p = self.by_model[9767].copy()
+        puzzle_rules.project_awakening(p, {})
+        self.assertEqual(len(puzzle_rules.active_skills(p, 99)), 1)
 
     @classmethod
     def setUpClass(cls):

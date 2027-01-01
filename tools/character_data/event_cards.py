@@ -35,15 +35,14 @@ def _effect(label):
         return 80, "8連激から最大12連激まで炎属性の攻撃力増大"
     if name == "二五式・炎連激の達人":
         return 80, "炎の2連激から最大5連激まで炎属性の攻撃力増加"
-    # 以下仅确认文案；缺少复合效果的参数布局，不给客户端发送可执行的类型。
     if name.startswith("大将の刃気"):
-        return 10000, "「総大将の時」の条件無効かつ対象属性の攻撃力増大"
+        return 120, "「総大将の時」の条件無効かつ対象属性の攻撃力増大"
     if name == "神彩回天":
-        return 10000, "部隊の属性種が多いほど全体のHP・回復が上昇"
+        return 126, "部隊の属性種が多いほど全体のHP・回復が上昇"
     if name == "強敵殺し・宝刀":
-        return 10000, "全強敵への自分の攻撃力が増し、かつ幻玉の獲得量増加"
+        return 124, "全強敵への自分の攻撃力が増し、かつ幻玉の獲得量増加"
     if name == "神彩全照":
-        return 10000, "部隊の属性種が多いほど全体のHP・攻撃・回復が上昇"
+        return 126, "部隊の属性種が多いほど全体のHP・攻撃・回復が上昇"
     kinds = {"聖の召喚": 4, "指南の仙人": 5, "商売の達人": 10, "必殺技の達人": 34,
              "畏怖の眼光": 69, "総大将の軍略": 70, "強敵殺し": 102}
     kind = kinds[name]
@@ -96,12 +95,15 @@ def initialize(data):
             stats[key][column] = int(card[field])
         link = links[key]
         link[1:4] = [specials[int(card["geo"])], ids[card["normal"]], ids[card["awake"]]]
-        # 抽卡可附带觉醒值。「最初から」和未标注均不能反推通用门槛。
-        level = {"10": 10, "最初から": 0, "": 0}[card["unlock"]]
+        # 同形态 9013 的攻略记录为 +0/+15/+40。未标注的六星探索卡按同系列 7908 推算。
+        level = {"10": 10, "最初から": 0, "": 10}[card["unlock"]]
         stages.append(["model", model, 1, card["awake"], level])
         for slot in (2, 3):
             if link[slot + 2] in generated:
                 link[slot + 2] = ids["なし"]
+            if link[slot + 2] == ids["なし"]:
                 replaced.add((model, slot))
+                # 0x66B350 从第三槽倒查，空槽不能用 0 遮蔽已配置的第一槽。
+                stages.append(["model", model, slot, "なし", puzzle_rules.NO_AWAKENING])
     rules[:] = [r for r in rules if r[0] != "model" or (r[1], r[2]) not in replaced]
     rules.extend(stages)

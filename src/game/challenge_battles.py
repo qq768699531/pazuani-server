@@ -159,7 +159,9 @@ def _tough(tx, user, action, data, catalog):
             return None
         if damage >= hp:
             count = counters.add(tx, user, f"tough.wins.{difficulty}", 1)
-            raids.give_medals(tx, user, "tough_medal", medals)
+            # 按开战时队伍和助战的最高宝刀档位结算，忽略客户端自报倍率。
+            bonus = run["skill_rates"].get("tough_medal", 10000)
+            raids.give_medals(tx, user, "tough_medal", medals * bonus // 10000)
             money, xp = puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty)
             status = battles.award(tx, user, money, xp)
             run["clear"] = _clear_response(status, count, money, xp, [])

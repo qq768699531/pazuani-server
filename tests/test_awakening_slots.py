@@ -14,6 +14,24 @@ from tests.test_simulated_routes import SignedRequestCase
 class AwakeningSlotTests(SignedRequestCase):
     setUp = test_campaign_protocol.CampaignProtocolTests.setUp
 
+    def test_quest_card_unlock_at_ten_refreshes_equipped_and_owned_skills(self):
+        for serial, level in enumerate((9, 0)):
+            unit = character_definitions.stock_character(self.catalog, 9814, serial, db=self.db)
+            unit["awake_param"]["lv"] = level
+            self.assertTrue(inventory_fixtures.grant(self.db, "1", unit))
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", money=100000)
+        self.post("request_equip", equip_tbl_id=0, tbl_id0_id0=9814, tbl_id0_sn0=0)
+        def leader():
+            return self.post("request_equip_data")["equipData"]["tbl_list"][0]["charaList"][0]
+        self.assertEqual(len(leader()["skill"]), 1)
+        recipe = dict(char_id=9814, serial_no=0, material=[dict(char_id=9814, serial_no=1)])
+        result = self.post("request_awake_synth", synth_json=json.dumps(recipe))["new_param"]
+        owned, = [u for u in self.post("request_stock")["stock_array"] if u["char_id"] == 9814]
+        for unit in (result, owned, leader()):
+            self.assertEqual(unit["awake_param"]["lv"], 10)
+            self.assertEqual([s["em_cnattypeid"] for s in unit["skill"]], [109, 126])
+
     def recruit(self):
         args = dict(area_id=2001, cam_mode=False)
         self.post("request_battleSeq", **args, help_user_id=-1)

@@ -143,6 +143,19 @@ def estimate(kind, label, text):
         start = _number(text, "(?:連激|色)から", lo)
         end = _number(text, "(?:連激|色)で最大", hi)
         values.update(ci=start, countup=max(start + 1, end), cf=full, bossget=1 + 3 * delta)
+    elif kind == 120:
+        # 0x78A608、0x78AAF0：解除总大将限制，沿用属性开关和攻击倍率。
+        values = dict.fromkeys(colors, 1.)
+        values["leaderat"] = full
+    elif kind == 124:
+        # 0x79BB54、0x7A1EF4：countup=0 只增强自身。幻玉增幅按同级强敌增伤推算。
+        values.update(countup=0, cf=full, bossget=full)
+    elif kind == 126:
+        # 0x78BD14 的跳表按部队属性种数选一个倍率，分别与 HP、攻击、回复系数相乘。
+        # 五色取同级神气上限，中间各档线性估计。回天不改攻击。
+        fields = ("leaderdf", "dropdaruma", "dropitem", "dropbox", "bossget")
+        values = {field: 1 + lv * count / 100 for count, field in enumerate(fields, 1)}
+        values.update(cf=1., friendat=1., leaderat=1. if name == "神彩全照" else 0.)
     elif kind == 76:
         # SetGameBattleDataSkillUsed 0x78AAE4：ci=1 允许队员，颜色为开关。
         values = dict.fromkeys(colors or all_colors, 1.)

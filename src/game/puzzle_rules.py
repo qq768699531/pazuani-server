@@ -344,18 +344,24 @@ COLOR_FIELDS = tuple("em_cnat_" + color for color in ("red", "blue", "green", "y
 
 
 AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")
+NO_AWAKENING = 1000  # v63000 0x66B394 不显示此档。
 
 
 def project_awakening(param, rules):
     # 旧图鉴号可能对应异名技能。按槽优先用同名图鉴记录，再查同名立绘记录。
     book = rules.get(("book", param.get("book_no")), {})
     model = rules.get(("model", param.get("model_id")), {})
-    for i, key in enumerate(AWAKE_THRESHOLDS, 1):
+    levels = []
+    for i in range(1, 4):
         skill = param.get(f"em_cnat{i + 1}", {})
         rule = book.get(i)
         if not rule or rule[0] != skill.get("em_cnatname"):
             rule = model.get(i)
-        param[key] = rule[1] if rule and skill.get("em_cnatname") == rule[0] else 0
+        levels.append(rule[1] if rule and skill.get("em_cnatname") == rule[0] else None)
+    # 首槽明示 +0 时补齐空槽。旧图鉴错位造成的首槽缺失不能当作 +0。
+    if levels[0] == 0 or (levels[0] is None and all(levels[1:])):
+        levels = [NO_AWAKENING if n is None else n for n in levels]
+    param.update(zip(AWAKE_THRESHOLDS, (n or 0 for n in levels)))
 
 
 def _active_skill(skill):
@@ -374,10 +380,11 @@ def active_skills(param, level):
     result = [base] if _active_skill(base) else []
     if type(level) is not int or level < 0:
         return result
-    # Client detail priority at 0x66B34C. Zero denotes an unconfigured stage.
+    # Client detail priority at 0x66B34C. Only a complete schedule can start at +0.
     for stage in (3, 2, 1):
-        threshold = param.get(AWAKE_THRESHOLDS[stage - 1], 0)
-        if not 0 < threshold <= level:
+        threshold = param.get(AWAKE_THRESHOLDS[stage - 1], NO_AWAKENING)
+        initial = stage == 1 and threshold == 0 and all(param.get(k, 0) > 0 for k in AWAKE_THRESHOLDS[1:])
+        if not initial and not (0 < threshold < NO_AWAKENING and threshold <= level):
             continue
         skill = param.get(f"em_cnat{stage + 1}", {})
         if _active_skill(skill):
@@ -408,6 +415,7 @@ _REWARD_FIELDS = {
     20: ("xp", "em_cnat_cf"),
     42: ("money", "em_cnat_cf"),
     100: ("grace", "em_cnat_cf"),
+    123: ("tough_medal", "em_cnat_bossget"),
 }
 
 

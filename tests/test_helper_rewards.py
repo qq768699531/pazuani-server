@@ -57,6 +57,22 @@ class HelperRewardTests(SignedRequestCase):
                       damage=10_000, medal_log10=2, medal_boost_rate=1)
         self.assertEqual(self.post("request_mypage")["user_status"]["exp"], 11)
 
+    def test_treasure_blade_snapshots_medals_from_lent_leader_once(self):
+        from database import core
+        from database.activities import Activities
+        from game.player import usable_item_count
+        self.grant("2", 9343)
+        self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=9343, tbl_id0_sn0=0)
+        self.post("request_tough_enemy_event_start", em_tough_enemy_id=1, em_difficulty=0,
+                  area_id=63001, attack_rate=1.0, cam_mode=True, help_user_id=2)
+        self.post("request_tough_enemy_useBp", useBp=1)
+        self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
+        for _ in range(2):
+            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0,
+                      damage=10_000, medal_log10=2, medal_boost_rate=9)
+            with core.transaction(self.db, Activities) as tx:
+                self.assertEqual(usable_item_count(tx, "1", 19), 240)
+
     def test_survival_uses_one_ally_for_the_course_but_does_not_boost_fixed_area_rewards(self):
         self.lend_grace_leader()
         row, = self.post("request_survival")["survival_data"]
@@ -112,8 +128,8 @@ class HelperRewardTests(SignedRequestCase):
         self.assertEqual([s["em_cnattypeid"] for s in team["equip_array"][5]["skill"][-2:]], [9, 21])
         args = dict(area_id=64001, cam_mode=True)
         for helper, drops, xp in ((2, 2, 22), (-1, 1, 20)):
-            # 75% for the three material rolls, 82% with the ally.
-            with patch("game.battle_drops.secrets.randbelow", side_effect=[74, 81, 82, 99]):
+            # Four materials including 魔の木 (75%, 82% with ally), then a starter.
+            with patch("game.battle_drops.secrets.randbelow", side_effect=[74, 81, 82, 99, 99]):
                 self.post("request_battleSeq", help_user_id=helper, **args)
             self.post("request_useStamina", use_stamina=-1, **args)
             result = self.post("request_battle_clr", btlclr_json=json.dumps(args))

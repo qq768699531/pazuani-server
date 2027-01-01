@@ -75,7 +75,7 @@ class PuzzleRulesTests(unittest.TestCase):
             records = [row for row in rows if row["kind"] == "skill"]
             disabled = [r for r in records if r["param"]["em_cnattypeid"] == 10000]
             self.assertIn("なし", {r["name"] for r in disabled})
-            self.assertIn("神彩全照LV4", {r["name"] for r in disabled})
+            self.assertNotIn("神彩全照LV4", {r["name"] for r in disabled})
             for row in disabled:
                 self.assertFalse(puzzle_rules.active_skills({"em_cnat": row["param"]}, 99))
             skills = {row["param"]["em_cnattypeid"]: row for row in records if row not in disabled}
