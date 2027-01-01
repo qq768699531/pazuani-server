@@ -448,6 +448,11 @@ def _report(tx, user, action, data, param, prefix):
     return run["quest_result"] if action.endswith("_result") else {}
 
 
+def selected_helper(view, user, quest_id, helper):
+    selected = view.snapshot(user, f"quest.{quest_id}.helper")
+    return selected if selected and selected["helper_id"] == helper else {}
+
+
 # 原包续战只恢复好友号，可能回传两个零。仅同一探索已验证且资格与队长未变才能沿用。
 def _ally(tx, user, action, data, catalog, quest_id):
     # INetReqQuestUserUpdate alone calls this field help_user_id. The other
@@ -465,7 +470,8 @@ def _ally(tx, user, action, data, catalog, quest_id):
             tx.store(user, selection, None)
         return None
     other = tx.registered_account(helper)
-    if not friends.is_helper(tx, user, other):
+    selected = selected_helper(view, user, quest_id, helper)
+    if not friends.is_helper(tx, user, other, previously_selected=selected.get("wanderer", False)):
         raise LookupError("unavailable quest helper")
     # Reciprocal helpers must not acquire each other's equipment locks.
     leader = friends.helper_leader(view, other, catalog)
@@ -478,9 +484,18 @@ def _ally(tx, user, action, data, catalog, quest_id):
         raise LookupError("quest helper leader changed")
     if action == "quest" or restored:
         borrowed = dict(helper_id=helper, **fields)
-        if view.snapshot(user, selection) != borrowed:
-            if restored:
-                raise LookupError("quest helper selection changed")
+        if selected.get("wanderer") or other in (view.snapshot(user, "support.wanderers") or ()):
+            borrowed["wanderer"] = True
+        if restored and not _matches(selected, helper_id=helper, **fields):
+            raise LookupError("quest helper selection changed")
+        # MyPageResultFriendRequest 复用选人时的 point。连续遇敌没有第二次选人请求。
+        listed = view.value(user, "support.listed")
+        if selected.get("listed") == listed:
+            borrowed.update(listed=listed, point=selected["point"], linked=selected["linked"])
+        else:
+            offer = friends.support_offer(view, user, helper, previously_selected=bool(selected.get("wanderer")))
+            borrowed.update(listed=listed, point=offer["point"], linked=offer["isFriend"])
+        if selected != borrowed:
             tx.store(user, selection, borrowed)
     return leader
 

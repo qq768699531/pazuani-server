@@ -125,8 +125,6 @@ def _start(db, tx, user, action, data, catalog):
     helper = data.get("help_user_id")
     if type(helper) is not int or not -1 <= helper < 2**31:
         raise LookupError("invalid helper ID")
-    if helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper)):
-        raise LookupError("invalid helper")
     encounter = None
     if mode == "quest":
         encounter = quest_maps.encounter(db, tx, user, action, data)
@@ -137,6 +135,11 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish previous roll first")
     else:
         char = event_views.target(tx, user, mode, catalog)
+    selected = (quest_maps.selected_helper(tx.read_only(), user, encounter["quest_id"], helper)
+                if encounter and helper > 0 else {})
+    borrowed = selected.get("wanderer", False)
+    if helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper), previously_selected=borrowed):
+        raise LookupError("invalid helper")
     run = tx.snapshot(user, "board.battle")
     if run and battles.resumable(tx, user, run):
         if run["action"] == action and run["helper"] == helper and run["encounter"] == encounter:
@@ -145,7 +148,10 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish quest encounter first")
     if not encounter and not battles.spend(tx, user)["bp"]:
         raise LookupError("insufficient battle points")
-    support = friends.support_offer(tx, user, helper)
+    support = friends.support_offer(tx, user, helper, previously_selected=borrowed)
+    # 只接受本次选择时显示的点数，入账仍受本场实际额度和冷却限制。
+    if selected and selected.get("linked") == support["isFriend"] and not support["point"]:
+        support["quest_display_point"] = selected["point"]
     rates = friends.battle_rates(tx, user, catalog, support)
     if mode == "sugoroku":
         # 未支付前切换队伍沿用同一组抽签，支付后以战斗快照为准。

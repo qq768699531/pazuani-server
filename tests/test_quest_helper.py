@@ -2,12 +2,65 @@
 
 from database.activities import Activities
 from tests import inventory_fixtures
-from database import core
+from database import accounts, core
 from game import character_definitions, grace
 from tests.test_board_events import BoardEventCase
 
 
 class QuestHelperTests(BoardEventCase):
+    def test_two_encounters_with_one_selection_accept_the_visible_points_but_only_pay_once(self):
+        with core.transaction(self.db, Activities) as tx:
+            accounts.ensure_account(tx, 8)
+        self.act("quest_init")
+        row, = self.act("battle_friend_list", big_boss=False)["drawList"]
+        self.assertEqual(row["point"], 5)
+        ally = dict(helper_id=8, help_chara_id=1, help_chara_awake=0)
+        self.act("quest", **ally)
+        bonus = dict(myId=7, tgtId=8, isFriend=False, point=5)
+        start = dict(help_user_id=8, cam_mode=True, em_quest_id=1)
+        for old, y, kind in [(101, 102, -1), (102, 101, -1), (101, 100, 13), (100, 99, 29)]:
+            self.act("quest_user_move", quest_id=1, map_id=1, is_return=False)
+            self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=old,
+                     pos_id_x=36, pos_id_y=y, help_user_id=8, help_chara_id=1, help_chara_awake=0,
+                     obj_type=kind, param1=int(kind > 0), search_point_id_list="[1]", set_hp_rate=1.0,
+                     is_warp=False, is_symbol_encount=kind == 29)
+            if y not in (101, 99):
+                continue
+            if y == 101:
+                self.act("quest_event_start", **start, ene_encount_table_id=1)
+            else:
+                self.act("quest_event_start_symbol_encount", **start, map_id=1,
+                         pos_id_x=36, pos_id_y=99, obj_type=29)
+            result = self.clear(62004)
+            self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=y == 99,
+                     obj_type=kind, set_hp_rate=1.0)
+            self.act("support_bonus", **dict(bonus, point=4), expected=400)
+            self.assertEqual(self.act("support_bonus", **bonus)["friend_p_add"], 5 if y == 101 else 0)
+            self.assertEqual(self.clear(62004), result)
+            self.act("support_bonus", **bonus, expected=400)
+            self.act("quest_init")
+            self.act("quest", **ally)
+        self.assertEqual(self.act("support_notice", "8")["getPoint"], 5)
+
+    def test_wanderer_remains_selected_on_quest_resume_after_list_refresh(self):
+        from unittest.mock import patch
+
+        with core.transaction(self.db, Activities) as tx:
+            accounts.ensure_account(tx, 8)
+        self.act("quest_init")
+        row, = self.act("battle_friend_list", big_boss=False)["drawList"]
+        self.assertTrue(row["wanderer"])
+        self.assertEqual(row["param"]["friend_id"], 8)
+        self.act("quest", helper_id=8, help_chara_id=1, help_chara_awake=0)
+        with patch.object(Activities, "wanderers", return_value=[]):
+            self.act("battle_friend_list", big_boss=False)
+        restored = dict(helper_id=8, help_chara_id=0, help_chara_awake=0)
+        self.act("quest", **restored)
+        self.act("quest_charge", quest_id=1, **restored)
+        self.act("use_bp_quest", **restored)
+        self.act("quest", helper_id=-1, help_chara_id=0, help_chara_awake=0)
+        self.act("quest", **restored, expected=2502)
+
     def borrow(self, char_id):
         unit = character_definitions.stock_character(self.catalog, char_id, db=self.db)
         inventory_fixtures.grant(self.db, "8", unit)

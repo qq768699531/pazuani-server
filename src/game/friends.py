@@ -15,6 +15,8 @@ from game.domain.numeric_rules import validate_display_name
 
 FRIEND_POINTS = 10
 WANDERER_POINTS = 5
+# 早期三名流浪人见 https://apk.tw/thread-123515-1-1.html 。刷新反馈见 V63000_PLAYER_FEEDBACK.md G04。
+WANDERER_SLOTS = 3
 POINT_INTERVAL = 3600
 NO_HELPER = -1  # MyPageResultFriendRequest 0x5F7804 skips the friend lookup for negative IDs.
 
@@ -101,11 +103,12 @@ def _helper_number():
     return 10_000_000 + secrets.randbelow(90_000_000)
 
 
-def public_id(tx, user):
+def public_id(tx, user, *, preview=False):
     row = tx.stored_number(user)
     if row:
         return row[0]
-    if not tx.save_exists(user):
+    # 两名陌生人同时刷新时各自已锁住自己的存档。列表沿用只读快照，出战再验证。
+    if not (tx.read_only() if preview else tx).save_exists(user):
         raise LookupError("missing player")
     # Player numbers are authoritative across SDK, search, battles and ranking.
     candidate = int(user) if user.isascii() and user.isdecimal() and len(user) <= 10 else 0
@@ -189,8 +192,14 @@ def lock_participants(tx, user, public_id):
         raise LookupError("save unavailable")
 
 
-def is_helper(tx, user, other):
-    return other is not None and other != user and (other in tx.friends(user) or other in tx.builtin_helpers())
+def is_helper(tx, user, other, *, previously_selected=False):
+    if other is None or other == user:
+        return False
+    if other in tx.friends(user) or other in tx.builtin_helpers():
+        return True
+    view = tx.read_only()
+    shown = previously_selected or other in (view.snapshot(user, "support.wanderers") or ())
+    return shown and view.available_wanderer(other)
 
 
 def _support_status(tx, user, helper, linked, now, *, listed=False):
@@ -206,13 +215,13 @@ def _support_status(tx, user, helper, linked, now, *, listed=False):
     return min(maximum, elapsed // POINT_INTERVAL), max(0, maximum * POINT_INTERVAL - elapsed)
 
 
-def support_offer(tx, user, helper):
+def support_offer(tx, user, helper, *, previously_selected=False):
     if helper == NO_HELPER:
         return dict(tgtId=NO_HELPER, isFriend=True, point=0)
     if helper <= 0:
         return None
     other = tx.registered_account(helper)
-    if not is_helper(tx, user, other):
+    if not is_helper(tx, user, other, previously_selected=previously_selected):
         raise LookupError("unavailable helper")
     linked = other in tx.friends(user)
     points, _ = _support_status(tx, user, helper, linked, server_clock.unix_seconds(), listed=True)
@@ -250,9 +259,11 @@ def support_bonus(db, user, payload):
             raise LookupError("unavailable helper")
         offer = tx.snapshot(user, "support.battle")
         if (not offer or offer.get("account") != other
-                or any(payload[field] != offer[field] for field in ("tgtId", "isFriend", "point"))
+                or any(payload[field] != offer[field] for field in ("tgtId", "isFriend"))
+                or payload["point"] not in (offer["point"], offer.get("quest_display_point"))
                 or tx.registered_account(payload["tgtId"]) != other
-                or not is_helper(tx, user, other) or (other in tx.friends(user)) != offer["isFriend"]):
+                or (other in tx.friends(user)) != offer["isFriend"]
+                or not is_helper(tx, user, other, previously_selected=True)):
             raise LookupError("no matching support settlement")
         tx.store(user, "support.battle", None)
         timestamp = server_clock.unix_seconds()
@@ -299,8 +310,6 @@ def _friend_keys(tx, user, linked, action):
         keys = list(linked)
         if action == "stock_friend":
             keys.extend(tx.incoming(user))
-        elif action == "battle_friend_list":
-            keys.extend(key for key in tx.builtin_helpers() if key != user and key not in linked)
     return keys
 
 
@@ -321,21 +330,41 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
     return result
 
 
-def _helper_leaders(tx, user, keys, catalog, assets):
+def _helper_leaders(tx, user, linked, catalog, assets):
     # MyPageQuestHelper.loadStart caches every displayed avatar before selection.
     # Selection is a preview. Locking another save here would invert the
     # account order used by support_bonus and reciprocal list refreshes.
     leaders = {}
-    for key in keys:
+
+    def add(key):
         unit = helper_leader(tx, key, catalog)
         if assets is None or assets.avatar_available(character_inventory.display_model(unit)):
             leaders[key] = unit
+
+    for key in linked:
+        add(key)
+    guests = []
+    for key in tx.wanderers(user, linked):
+        add(key)
+        if key in leaders:
+            guests.append(key)
+            if len(guests) == WANDERER_SLOTS:
+                break
+    # 没有可借真人时保留原有五属性支援。真人不足时只补足空位。
+    if len(guests) < WANDERER_SLOTS:
+        before = len(leaders)
+        for key in tx.builtin_helpers():
+            if key != user and key not in leaders:
+                add(key)
+            if guests and len(leaders) - before == WANDERER_SLOTS - len(guests):
+                break
+    keys = list(leaders)
     if not leaders:
         unit = helper_leader(tx, user, catalog)
         if assets is not None and not assets.avatar_available(character_inventory.display_model(unit)):
             raise LookupError("no published helper avatar")
         leaders[user] = unit
-    return leaders
+    return leaders, keys, guests
 
 
 def handle(db, user, action, payload, catalog, *, assets=None):
@@ -355,11 +384,18 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                     raise LookupError("missing player")
                 view = tx.read_only()
             linked = view.friends(user)
-            keys = _friend_keys(view, user, linked, action)
             if action == "battle_friend_list":
-                leaders = _helper_leaders(view, user, keys, catalog, assets)
-                keys = [key for key in keys if key in leaders]
-            rows = [(key, _summary(view, key, rules, public_id(tx, key))) for key in keys]
+                leaders, keys, guests = _helper_leaders(view, user, linked, catalog, assets)
+                previous = view.snapshot(user, "support.wanderers")
+                # 已锁定本人存档。首次写入不要先删除空范围，避免双方互刷时的间隙锁死锁。
+                if guests and previous is None:
+                    tx.insert_snapshot(user, "support.wanderers", guests)
+                elif guests != (previous or []):
+                    tx.store(user, "support.wanderers", guests or None)
+            else:
+                keys = _friend_keys(view, user, linked, action)
+            numbers = {key: public_id(tx, key, preview=action == "battle_friend_list") for key in sorted(keys)}
+            rows = [(key, _summary(view, key, rules, numbers[key])) for key in keys]
             offers = {row["friend_id"]: _support_status(view, user, row["friend_id"], key in linked, now)
                       for key, row in rows if key in linked or action == "battle_friend_list"}
             if action == "battle_friend_list":

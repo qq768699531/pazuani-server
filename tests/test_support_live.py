@@ -7,9 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from tests import inventory_fixtures, player_fixtures
-from database import core
+from database import accounts, core
 import database.core
-from game import character_definitions
+from game import character_definitions, character_inventory
 from tests.fixtures import publish_campaign
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -49,6 +49,62 @@ class SupportLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_support_notice"), empty)
         self.assertEqual(self.post("request_support_notice", "2"), dict(empty, friendNum=1, getPoint=10))
         self.assertEqual(self.post("request_support_notice", "2"), empty)
+
+    def add_player(self, number, day=1, *, complete=True):
+        user = str(number)
+        character_inventory.acquire_starter(self.db, user, 2, 89, self.catalog)
+        if complete:
+            player_fixtures.mark_tutorial_complete(self.db, user)
+        with core.transaction(self.db, Activities) as tx:
+            accounts.ensure_account(tx, number)
+            counters.put(tx, user, "login.last", day * 86400)
+
+    def test_real_wanderer_battle_payment_refresh_and_friend_request(self):
+        self.add_player(3)
+        self.post("request_invite_code", "3")
+        self.post("request_battle_compo", help=3, discovery=0, big_boss=False, http=409)
+        rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        self.assertEqual([(r["param"]["friend_id"], r["wanderer"], r["point"]) for r in rows],
+                         [(2, False, 10), (3, True, 5)])
+        self.assertEqual(self.post("request_battle_compo", help=3, discovery=0,
+                                   big_boss=False)["equip_array"][5]["char_id"], 89)
+        self.finish(helper=3)
+        for number in (4, 5, 6):
+            self.add_player(number, day=2)
+        refreshed = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        self.assertEqual({r["param"]["friend_id"] for r in refreshed}, {2, 4, 5, 6})
+        self.post("request_battle_compo", help=3, discovery=0, big_boss=False, http=409)
+        bonus = dict(myId=1, tgtId=3, isFriend=False, point=5)
+        self.post("request_support_bonus", **dict(bonus, isFriend=True), expected=400)
+        self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], 5)
+        self.post("request_support_bonus", **bonus, expected=400)
+        self.assertEqual(self.post("request_support_notice", "3")["wandererNum"], 1)
+        self.post("request_request_friend", tgt_id=3)
+        self.post("request_approval_friend", "3", tgt_id=1)
+        rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        member, = [r for r in rows if r["param"]["friend_id"] == 3]
+        self.assertFalse(member["wanderer"])
+        self.assertEqual(member["point"], 0)
+
+    def test_real_wanderers_exclude_ineligible_players_and_fill_open_slots(self):
+        for number in (1, 2):
+            with core.transaction(self.db, Activities) as tx:
+                accounts.ensure_account(tx, number)
+        self.add_player(3)
+        self.add_player(4, complete=False)
+        self.add_player(5)
+        with core.transaction(self.db, Activities) as tx:
+            accounts.schedule_deletion(tx.connection, "5", 2000000000)
+        catalog = character_definitions.load(self.db)
+        self.catalog.update({key: catalog[key] for key in (1, 5, 9, 13, 17)})
+        inventory_fixtures.initialize_helpers(self.db, self.catalog)
+        rows = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+        self.assertEqual([r["param"]["equip"]["char_id"] for r in rows], [73, 89, 1, 5])
+        self.assertTrue(all(r["point"] == 0 for r in rows))
+        self.assertEqual([r["friend_id"] for r in self.post("request_stock_friend")["friends"]], [2])
+        with core.transaction(self.db, Activities) as tx:
+            accounts.schedule_deletion(tx.connection, "3", 2000000000)
+        self.post("request_battle_compo", help=3, discovery=0, big_boss=True, http=409)
 
     def test_points_recover_hourly_and_cannot_be_reused_by_immediate_replay(self):
         def candidate():
@@ -162,6 +218,24 @@ class SupportLiveTests(SignedRequestCase):
             row, = view["drawList"]
             self.assertEqual((row["param"]["friend_id"], row["point"], row["wanderer"]), (peer, 10, False))
             self.assertGreater(row["param"]["equip"]["char_id"], 0)
+
+    def test_reciprocal_first_wanderer_lists_do_not_lock_the_other_save(self):
+        self.add_player(3)
+        self.add_player(4)
+        ready = threading.Barrier(2, timeout=5)
+        original = Activities.wanderers
+
+        def candidates(tx, user, linked):
+            result = original(tx, user, linked)
+            ready.wait()
+            return result
+
+        with patch.object(Activities, "wanderers", candidates):
+            first, second = self.simultaneous(
+                ("request_battle_friend_list", "3", dict(big_boss=False)),
+                ("request_battle_friend_list", "4", dict(big_boss=False)))
+        self.assertEqual(first["drawList"][0]["param"]["friend_id"], 4)
+        self.assertEqual(second["drawList"][0]["param"]["friend_id"], 3)
 
     def test_refresh_during_support_payment_keeps_the_credit_and_notice(self):
         self.finish()

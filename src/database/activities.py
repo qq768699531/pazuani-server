@@ -36,8 +36,11 @@ class Activities(Friends, CharacterInventoryTransaction):
     def store(self, user, slot, data):
         self.connection.remove(tables.BattleNodes, user_id=user, slot=slot)
         if data is not None:
-            self.connection.add_all(
-                tables.BattleNodes(user, slot, *row) for row in structured_values.flatten(data))
+            self.insert_snapshot(user, slot, data)
+
+    def insert_snapshot(self, user, slot, data):
+        self.connection.add_all(
+            tables.BattleNodes(user, slot, *row) for row in structured_values.flatten(data))
 
     def count_above(self, metric, score):
         return self.connection.execute(select(func.count()).select_from(Metric).where(

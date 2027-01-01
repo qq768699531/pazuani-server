@@ -1,9 +1,9 @@
 """Friend operations sharing a save transaction with capacity checks."""
 
-from sqlalchemy import select
+from sqlalchemy import String, and_, cast, func, select
 
 from . import player_queries as queries
-from . import tables
+from . import card_queries, tables
 from .core import connect
 from .inventory import InventoryTransaction
 
@@ -14,7 +14,34 @@ def my_friend_data(db, user):
         return connection.execute(queries.friend_data(user)).fetchall()
 
 
+def _players():
+    user = tables.PlayerSaves.user_id
+    home, formation = tables.PlayerHomeSettings, tables.CharacterFormation
+    slot, card = tables.CharacterFormationSlots, tables.CharacterInstances
+    occupied = (select(slot.user_id).join_from(slot, card, card_queries.same_card(slot, card))
+                .where(slot.user_id == user, slot.tbl_id == formation.equip_tbl_id,
+                       ~card_queries.stored(card)).exists())
+    return (select(user).join(tables.MobageAccounts, cast(tables.MobageAccounts.user_id, String) == user)
+            .join(tables.TutorialCompleted, tables.TutorialCompleted.user_id == user)
+            .join(tables.CommanderExperience, tables.CommanderExperience.user_id == user)
+            .join(home, home.user_id == user).join(formation, formation.user_id == user)
+            .where(home.display_name != "", occupied,
+                   ~select(tables.AccountDeletions.user_id).where(tables.AccountDeletions.user_id == user).exists(),
+                   ~select(tables.BuiltinHelpers.user_id).where(tables.BuiltinHelpers.user_id == user).exists()))
+
+
 class Friends(InventoryTransaction):
+    def wanderers(self, user, linked):
+        key, login = tables.PlayerSaves.user_id, tables.ActivityProgress
+        query = (_players().outerjoin(login, and_(login.user_id == key, login.metric == "login.last"))
+                 .where(key.not_in([user, *linked]))
+                 .order_by(func.floor(login.value / 86400).desc(), func.rand()))
+        return [r[0] for r in self.connection.reader().execute(query)]
+
+    def available_wanderer(self, other):
+        query = _players().where(tables.PlayerSaves.user_id == other)
+        return self.connection.reader().execute(query).fetchone() is not None
+
     def registered_account(self, number):
         """Resolve a previously issued ID without allocating one during battle reads."""
         row = self.connection.fetch(tables.FriendIds, tables.FriendIds.user_id, public_id=number).fetchone()
