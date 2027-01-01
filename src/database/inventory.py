@@ -151,6 +151,13 @@ class InventoryTransaction(Operations):
     def initialize_account_display_name(self, user_id, display_name):
         return self.connection.add(tables.AccountDisplayNames(user_id, display_name), ignore=True).rowcount
 
+    def set_account_name(self, user_id, name):
+        return self.connection.change(tables.AccountDisplayNames, dict(display_name=name),
+                                      user_id=user_id).rowcount
+
+    def set_home_name(self, user_id, name):
+        return self.connection.change(Home, dict(display_name=name), user_id=user_id).rowcount
+
     def tutorial_resource_use(self, user_id):
         return self.connection.fetch(
                    tables.TutorialResourceUses, tables.TutorialResourceUses.bp_after,

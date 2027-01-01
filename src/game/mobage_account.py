@@ -78,6 +78,22 @@ def profile(db, device_id, session_id):
         return _profile(tx, current[0], session_id)
 
 
+def rename(db, device_id, session_id, name):
+    _identifier(device_id)
+    _identifier(session_id)
+    validate_display_name(name)
+    with core.transaction(db, InventoryTransaction) as tx:
+        current = tx.mobage_device(device_id)
+        if not current or current[1] != session_id:
+            raise ValueError("inactive Mobage session")
+        user_id = current[0]
+        if not tx.save_exists(user_id) or tx.set_account_name(user_id, name) != 1:
+            raise ValueError("account unavailable")
+        if tx.set_home_name(user_id, name) != 1:
+            raise ValueError("home unavailable")
+        return tx.account_display_name(user_id)
+
+
 def logout(db, device_id, session_id):
     _identifier(device_id)
     _identifier(session_id)

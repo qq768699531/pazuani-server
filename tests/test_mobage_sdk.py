@@ -12,7 +12,10 @@ from game import mobage_account
 from client import mobage_billing
 from client import mobage_extras
 from client import mobage_sdk
-from . import fixtures
+from . import fixtures, home_fixtures
+from database import core
+from database.inventory import InventoryTransaction
+from game import numeric_rules
 
 
 class MobageSDKTests(unittest.TestCase):
@@ -40,6 +43,34 @@ class MobageSDKTests(unittest.TestCase):
         response = conn.getresponse()
         self.assertEqual(response.status, status)
         return json.loads(response.read())
+
+    def test_account_rename(self):
+        user = "100000000"
+        settings = numeric_rules.load_home_menu(self.db)["initial_settings"]
+        home_fixtures.save_settings(self.db, user, "Old", settings)
+        mobage_account.login(self.db, "phone", "Old", user)
+        auth = dict(device_id="phone", session_id=self.post("CheckLoginStatus", device_id="phone")["session_id"])
+        def profile():
+            return json.loads(self.post("GetCurrentUser", **auth)["message"])
+        self.assertEqual(profile()["nickname"], "Old")
+        for extra in [dict(argument=" "), dict(argument="a\nb"), dict(argument="界"*86),
+                      dict(argument="Other", user_id="100000001"),
+                      dict(argument="Other", session_id="expired")]:
+            self.post("UpdateNickname", status=400, **(auth | extra))
+        self.assertEqual(profile()["nickname"], "Old")
+        for _ in range(2):
+            self.assertEqual(self.post("UpdateNickname", argument="小虎", **auth), {"nickname": "小虎"})
+        self.assertEqual(profile()["displayName"], "小虎")
+        self.assertEqual(self.post("CheckLoginStatus", device_id="phone")["nickname"], "小虎")
+        self.post("UpdateNickname", status=400, argument="Old", **auth)
+        with core.transaction(self.db, InventoryTransaction, write=False) as tx:
+            self.assertEqual(tx.home_settings(user), ("小虎", settings))
+
+    def test_rename_missing_home_rolls_back(self):
+        login = mobage_account.login(self.db, "phone", "Old", "100000000")
+        auth = dict(device_id="phone", session_id=login["session_id"])
+        self.post("UpdateNickname", status=400, argument="New", **auth)
+        self.assertEqual(mobage_account.profile(self.db, **auth)["nickname"], "Old")
 
     def test_user_page_keeps_requested_order_duplicates_and_save_status(self):
         user = mobage_account.login(self.db, "one", "One", "100000000")

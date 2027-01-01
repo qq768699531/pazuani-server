@@ -51,6 +51,10 @@ def dispatch(db, data):
     if not isinstance(action, str) or not isinstance(argument, str):
         raise ValueError("invalid SDK request")
     device, session = data.get("device_id"), data.get("session_id")
+    if action == "UpdateNickname":
+        if set(data) != {"action", "device_id", "session_id", "argument"}:
+            raise ValueError("invalid nickname request")
+        return {"nickname": mobage_account.rename(db, device, session, argument)}
     bank = BANK.get(action, action)
     error = "addLoginListenerError"
     try:
