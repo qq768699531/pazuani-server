@@ -6,7 +6,7 @@ from database import core
 from database import definitions as definition_database
 from database.activities import Activities
 from game import (
-    character_definitions, character_evolution, character_inventory, grace, numeric_rules,
+    character_definitions, character_inventory, grace, numeric_rules,
     puzzle_rules, server_clock,
 )
 from game.domain import numeric_rules as growth, synthesis, training_cats
@@ -119,7 +119,7 @@ def level_data(catalog, path):
             "em_getexprate": synthesis.inheritance_rate(rules, cat=star_id not in normal_ids),
             "em_base_exp": prices[star_id][0],
             "em_needmoneypu": prices[star_id][1],
-            "em_needmoneyev": character_evolution.fee(stars[star_id]), "rarity_name": f"★{stars[star_id]}",
+            "em_needmoneyev": synthesis.evolution_fee(stars[star_id]), "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],
         "lvupNew": [
             {"em_uptableid": table, "exp_array": [xp - 1 for xp in

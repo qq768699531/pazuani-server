@@ -213,6 +213,13 @@ def load(path):
     return apply_model_rules(catalog, rules)
 
 
+def player_parameters(row):
+    param = copy.deepcopy(row["param"])
+    param["has_description"] = has_description(row)
+    param.update(character_growth.player_rates(param))
+    return param
+
+
 def stock_character(catalog, character_id, serial_no=0, *, db):
     return new_instance(catalog, character_id, serial_no, values(db))
 
@@ -244,9 +251,7 @@ def new_instance(catalog, character_id, serial_no, defaults):
         raise LookupError(f"complete character definition unavailable: character_id={character_id}")
     if not is_client_int(serial_no):
         raise ValueError("invalid character serial number")
-    param = copy.deepcopy(catalog[character_id]["param"])
-    param["has_description"] = has_description(catalog[character_id])
-    param.update(character_growth.player_rates(param))
+    param = player_parameters(catalog[character_id])
     # v63000 ARM64 的 AwakeParam 构造函数 (0x6D6AFC) 将三围加成清零。未觉醒的初始值应沿用零值。
     # 快捷窗 (0x75EE08) 直接计入加成，详情 (0x66A4C8) 仅在 lv > 0 或 is_restaurant 时另列加成。
     awake = copy.deepcopy(catalog[character_id]["awake_param"])

@@ -9,7 +9,7 @@ from database import core, gift_store
 from game import (
     character_inventory, counters, evolution_materials, gacha, gifts, server_clock, shop_limits, wallet,
 )
-from game.event_boards import number
+from game.request_fields import number
 
 
 class ItemType(IntEnum):

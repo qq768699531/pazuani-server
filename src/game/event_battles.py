@@ -9,6 +9,7 @@ from game import (
     battle_drops, battles, counters, event_boards, event_views, friends, gifts, puzzle_rules, quest_maps,
 )
 from game.domain.formation import FORMATION_SLOTS
+from game.request_fields import number
 
 ACTIONS = frozenset("""
 awake_event awake_event_reward awake_event_special awake_event_special_reward
@@ -130,7 +131,7 @@ def _start(db, tx, user, action, data, catalog):
     mode = START[action]
     if data.get("cam_mode") is not True or not tx.party_members(user, FORMATION_SLOTS):
         raise LookupError("invalid event start")
-    if mode != "quest" and event_boards.number(data, "area_id") != AREA[mode]:
+    if mode != "quest" and number(data, "area_id") != AREA[mode]:
         raise LookupError("unknown area")
     helper = data.get("help_user_id")
     if type(helper) is not int or not -1 <= helper < 2**31:
@@ -140,7 +141,7 @@ def _start(db, tx, user, action, data, catalog):
         encounter = quest_maps.encounter(db, tx, user, action, data)
         char = encounter["char"]
     elif mode == "sugoroku":
-        if (event_boards.number(data, "em_sugoroku_id") != 1 or not tx.value(user, "sugoroku.joined")
+        if (number(data, "em_sugoroku_id") != 1 or not tx.value(user, "sugoroku.joined")
                 or any(tx.value(user, key) for key in ("sugoroku.left", "sugoroku.again", event_boards.DICE))):
             raise LookupError("finish previous roll first")
     else:

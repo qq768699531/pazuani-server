@@ -369,6 +369,23 @@ def check_team_cost(slots, limit):
         raise LookupError("formation exceeds commander cost limit")
 
 
+def replace_formation_member(inv, user, catalog, source, target):
+    tables = {}
+    changed = set()
+    for table, pos, char, serial, _ in inv.formation_data(user):
+        if pos is None:
+            continue
+        slots = tables.setdefault(table, [None] * FORMATION_SLOTS)
+        if (char, serial) == source:
+            char, serial = target
+            changed.add(table)
+        if char is not None:
+            slots[pos] = dict(id=char, sn=serial)
+    for table in changed:
+        replace_formation(inv, user, table, tables[table])
+    validate_formation_costs(inv, user, catalog, changed)
+
+
 def replace_formation(tx, user, table, slots):
     if any(slot is not None and not can_equip(tx, user, slot["id"], slot["sn"]) for slot in slots):
         raise LookupError("formation character not owned")

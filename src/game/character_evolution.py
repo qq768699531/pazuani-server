@@ -3,14 +3,12 @@
 from collections import Counter
 
 from database import definitions, gift_store
-from game import gifts, grace
-from game.domain.synthesis import awakening_bonus
-
-
-def fee(stars):
-    # MyPageUICharaEvolutionConfirm 读取进化前 Rarity.em_needmoneyev。
-    # docs/BILIBILI.md P3 01:35、07:57，P4 03:46。其余档沿用项目费率。
-    return {4: 30000, 5: 80000, 6: 300000}.get(stars, 100)
+from game import (
+    character_definitions, character_growth, character_inventory, character_synthesis, gifts, grace,
+    puzzle_rules, wallet,
+)
+from game.domain.synthesis import awakening_bonus, evolution_fee
+from game.request_fields import array, number
 
 
 def routes(db, catalog):
@@ -92,3 +90,56 @@ def awakening(source, target, level, rules):
         awake[field] = value
     awake.update(lv=retained, lv_max=retained >= maximum)
     return awake
+
+
+def preview(tx, user, catalog, data):
+    src = number(data, "em_id")
+    dst, recipe = available(tx, user, catalog)[src]
+    row = catalog[src]
+    rules = character_synthesis.load_rules(tx)
+    awake = awakening(row, catalog[dst], number(data, "awake_lv"), rules)
+    materials = preview_materials(tx, user, row, recipe)
+    param = dict(catalog[dst]["param"])
+    param.update(character_growth.player_rates(param))
+    _, previous = character_inventory.inventory_capacity(tx, user, dst)
+    return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
+                look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)
+
+
+def evolve(tx, user, catalog, data):
+    src = number(data, "src_id")
+    # Match sales and synthesis: reserve this save before locking the source and recipe items.
+    if not tx.save_exists(user):
+        raise LookupError("player save unavailable")
+    dst, recipe = available(tx, user, catalog)[src]
+    row = catalog[src]
+    rules = character_synthesis.load_rules(tx)
+    if number(data, "dst_id") != dst:
+        raise ValueError("wrong evolution target")
+    source_sn = number(data, "src_sn")
+    unit = character_inventory.stock_instance(tx, user, src, source_sn)
+    if not unit:
+        raise LookupError("unavailable source")
+    # MyPageCharaEvolution 0x553250–0x553284, 0x55340C–0x553430.
+    if unit["grace_num"] or unit["grace"]:
+        maximum = tx.grace_capability(dst)
+        if (catalog[dst]["param"]["grace_slot_get_list_id"] != -1 or not maximum
+                or not len(unit["grace"]) <= unit["grace_num"] <= maximum):
+            raise LookupError("evolution would lose existing grace")
+    if unit["lv"] != row["param"]["em_maxlv"]:
+        raise ValueError("evolution requires maximum level")
+    awake = awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
+    consume(tx, user, recipe, array(data, "material_array"))
+    balance = wallet.change(tx, user, money=-evolution_fee(row["star_level"]))
+    tx.delete_character(user, src, source_sn)
+    evolved = character_inventory.GrantBatch(tx, user, catalog).grant(dst, level=1)
+    evolved["favorites"] = unit["favorites"]
+    evolved["grace_num"] = unit["grace_num"]
+    evolved["grace"] = unit["grace"]
+    character_definitions.project_awake_model(awake, catalog[dst])
+    evolved["awake_param"] = awake
+    evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
+    tx.update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
+    if tx.in_formation(user, src, source_sn):
+        character_inventory.replace_formation_member(tx, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
+    return balance["money"]

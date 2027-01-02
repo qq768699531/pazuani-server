@@ -8,6 +8,7 @@ from secrets import randbelow as draw_reward
 
 from database import core, gift_store
 from game import character_inventory, counters, friends, gifts, numeric_rules, server_clock, wallet
+from game.request_fields import number
 from game.automatic_rewards import CHARACTER_ATTACHMENT, credit, deliver_mail
 
 # docs/SUGOROKU_VIDEO.md。drawInit 用 pos_id 查网格，GetNextPosId 按 index 行走。
@@ -65,13 +66,6 @@ def _lap_prize(tx, lap):
         return f"{LAP_MONEY}両", LAP_MONEY, None, 0
     name = _key_name(gift_store.items(tx), key)
     return f"{name}×1", 0, key, 1
-
-
-def number(data, key, default=None):
-    value = data.get(key, default)
-    if type(value) is not int or not 0 <= value < 2**31:
-        raise ValueError("invalid " + key)
-    return value
 
 
 def _list(data, key, *, unique=True):

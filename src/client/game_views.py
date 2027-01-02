@@ -5,7 +5,7 @@ from copy import deepcopy
 from client import action_fields
 from client.simulated_catalog import VIEWS
 from game import draw_panels, draw_pools, gacha, play_actions, server_clock
-from game.event_boards import number
+from game.request_fields import number
 
 
 def character_boosts(rows):

@@ -3,11 +3,11 @@
 from database import core
 from database.activities import Activities
 from game import (
-    character_collection, character_definitions, character_evolution, character_growth, character_inventory,
-    character_synthesis, counters, friends, gacha, grace, missions, puzzle_rules, server_clock,
-    shop_catalog, stock_actions, story_progress, wallet,
+    character_definitions, character_evolution, character_inventory,
+    character_synthesis, counters, friends, gacha, grace, missions, server_clock,
+    shop_catalog, stock_actions, story_progress,
 )
-from game.event_boards import number
+from game.request_fields import array, number
 
 ACTIONS = frozenset("""
 box_gacha_reset
@@ -17,79 +17,6 @@ exchange_anitama exchange_anitama_execute grace_equip invitecode_check
 mission_cancel_sheet mission_element_data_update mission_userdata_update
 syn_cam
 """.split())
-
-
-def _array(data, key):
-    rows = data.get(key)
-    if not isinstance(rows, list) or len(rows) > 100:
-        raise ValueError("invalid array")
-    return rows
-
-
-def _evolution(tx, user, action, data, catalog):
-    src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
-    # Match sales and synthesis: reserve this save before locking the source
-    # and recipe items. The preview never spends inventory or money.
-    if action == "evo_compo" and not tx.save_exists(user):
-        raise LookupError("player save unavailable")
-    dst, recipe = character_evolution.available(tx, user, catalog)[src]
-    row = catalog[src]
-    rules = character_synthesis.load_rules(tx)
-    if action == "evo_chara_id":
-        awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv"), rules)
-        materials = character_evolution.preview_materials(tx, user, row, recipe)
-        param = dict(catalog[dst]["param"])
-        param.update(character_growth.player_rates(param))
-        _, previous = character_inventory.inventory_capacity(tx, user, dst)
-        return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
-                    look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)
-    if number(data, "dst_id") != dst:
-        raise ValueError("wrong evolution target")
-    source_sn = number(data, "src_sn")
-    unit = character_inventory.stock_instance(tx, user, src, source_sn)
-    if not unit:
-        raise LookupError("unavailable source")
-    # MyPageCharaEvolution 0x553250–0x553284, 0x55340C–0x553430.
-    if unit["grace_num"] or unit["grace"]:
-        maximum = tx.grace_capability(dst)
-        if (catalog[dst]["param"]["grace_slot_get_list_id"] != -1 or not maximum
-                or not len(unit["grace"]) <= unit["grace_num"] <= maximum):
-            raise LookupError("evolution would lose existing grace")
-    if unit["lv"] != row["param"]["em_maxlv"]:
-        raise ValueError("evolution requires maximum level")
-    awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
-    character_evolution.consume(tx, user, recipe, _array(data, "material_array"))
-    balance = wallet.change(tx, user, money=-character_evolution.fee(row["star_level"]))
-    tx.delete_character(user, src, source_sn)
-    evolved = character_inventory.GrantBatch(tx, user, catalog).grant(dst, level=1)
-    evolved["favorites"] = unit["favorites"]
-    evolved["grace_num"] = unit["grace_num"]
-    evolved["grace"] = unit["grace"]
-    character_definitions.project_awake_model(awake, catalog[dst])
-    evolved["awake_param"] = awake
-    evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
-    tx.update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
-    if tx.in_formation(user, src, source_sn):
-        _replace_evolved_slots(tx, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
-    # MyPageCharaEvolution replaces user_status.ryo with this field.
-    return {"ryo": balance["money"]}
-
-
-def _replace_evolved_slots(inv, user, catalog, source, target):
-    tables = {}
-    changed = set()
-    for table, pos, char, serial, _ in inv.formation_data(user):
-        if pos is None:
-            continue
-        slots = tables.setdefault(table, [None] * character_inventory.FORMATION_SLOTS)
-        if (char, serial) == source:
-            char, serial = target
-            changed.add(table)
-        if char is not None:
-            slots[pos] = dict(id=char, sn=serial)
-    for table in changed:
-        character_inventory.replace_formation(inv, user, table, tables[table])
-    character_inventory.validate_formation_costs(inv, user, catalog, changed)
 
 
 def _equipment(tx, user, action, data, catalog, *, preview=False):
@@ -104,7 +31,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
     if not unit or char not in catalog or char in grace.FOX_IDS:
         raise LookupError("missing or ineligible unit")
     if is_grace:
-        grace.equip(tx, user, unit, action, data, _array(data, "grace_id_array"), catalog)
+        grace.equip(tx, user, unit, action, data, array(data, "grace_id_array"), catalog)
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]
@@ -142,8 +69,11 @@ def handle(db, user, action, data, catalog, *, resources=None):
     with core.transaction(db, Activities) as tx:
         if action.startswith("exchange_anitama"):
             return shop_catalog.exchange(tx, user, action, data, catalog, resources)
-        if action.startswith("evo_"):
-            return _evolution(tx, user, action, data, catalog)
+        if action == "evo_chara_id":
+            return character_evolution.preview(tx, user, catalog, data)
+        if action == "evo_compo":
+            # MyPageCharaEvolution replaces user_status.ryo with this field.
+            return {"ryo": character_evolution.evolve(tx, user, catalog, data)}
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
@@ -159,8 +89,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
             row = catalog[number(data, "em_id")]
             if row.get("resource_only"):
                 raise LookupError("unknown character")
-            return {**row["param"], **character_growth.player_rates(row["param"]),
-                    "has_description": character_collection.has_description(row)}
+            return character_definitions.player_parameters(row)
         if action == "syn_cam":
             return character_synthesis.campaign(tx, user)
         raise LookupError("unknown action")

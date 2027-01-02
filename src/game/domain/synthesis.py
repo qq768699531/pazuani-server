@@ -10,6 +10,12 @@ from .numeric_rules import MAX_CLIENT_INT as MAX_INT, single_precision
 SALE_RATE = 0.5  # Project estimate, applied by MaterialList.CalcCompositionMoney.
 
 
+def evolution_fee(stars):
+    # MyPageUICharaEvolutionConfirm 读取进化前 Rarity.em_needmoneyev。
+    # docs/BILIBILI.md P3 01:35、07:57，P4 03:46。其余档沿用项目费率。
+    return {4: 30000, 5: 80000, 6: 300000}.get(stars, 100)
+
+
 def same_form(target, material):
     # MaterialList.addToGraceNum (0x7517B0) compares the character ID.
     # A catalog correction can change both the display name and book number.
