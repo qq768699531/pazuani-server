@@ -32,8 +32,9 @@ def program_files(root):
         for path in sorted((source / name).glob("*.py")):
             if path.name != "copy_preview_assets.py":
                 yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
-    for extension in ("module", "endpoint", "hook", "interface", "players", "operations", "models"):
-        for filename in ("index.js", "package.json"):
+    for extension in ("module", "endpoint", "hook", "interface", "models"):
+        components = ("players.js", "operations.js", "pools.js") if extension == "module" else ()
+        for filename in ("index.js", "package.json", *components):
             path = source / "admin/directus" / ("directus-extension-pazuani-" + extension) / filename
             yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
     for tool in ("directus_avatars.py", "directus_characters.py", "render_avatars.py", "pazuani-avatar-sync.service"):

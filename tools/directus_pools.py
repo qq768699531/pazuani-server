@@ -14,12 +14,7 @@ KINDS = {"stepup": "独立特赏（自动分配编号）", "gold": "金券", "si
          "box": "活动箱", "boss": "指定首领", "medal": "幻玉", "tough_medal": "强敌幻玉", "paid": "普通订单"}
 COLUMNS = ("sequence_no", "kind", "title", "description", "starts_at", "ends_at", "enabled")
 LABELS = {"kind": "入口", "title": "卡池名称", "description": "说明", "enabled": "启用开关",
-          "cost": "抽取消耗", "starts_at": "开始时间", "ends_at": "结束时间", "daily_free": "每日免费单抽次数",
-          "price": "首领价格", "stock": "首领 stock", "sequence_no": "武将名单与权重",
-          "entries": "名单", "form_revision": "保存版本", "conflicts": "共用入口", "empty": "无可用成员"}
-NOTES = {"kind": "新增特赏会分配新编号。固定入口仅可在删除后重建。新建卡池默认关闭。",
-         "starts_at": "Unix 时间戳（秒），留空不限。", "ends_at": "Unix 时间戳（秒），留空不限。",
-         "sequence_no": "权重为 1 至 1000000 的整数，活动箱固定为 1。清空名单会关闭关联卡池。百分比为名单权重占比。"}
+          "starts_at": "开始时间", "ends_at": "结束时间", "sequence_no": "编号"}
 
 
 def dump(value):
@@ -31,35 +26,12 @@ def translations(text):
 
 
 def register_field(c, field, label, index):
-    interface, options, conditions = "input", {}, []
-    fixed = field in ("cost", "sequence_no", "form_revision", "entries", "conflicts", "empty")
-    if field == "kind":
-        interface = "select-dropdown"
-        options = dict(choices=[dict(text=title, value=kind) for kind, title in KINDS.items()])
-        conditions.append(dict(name="入口固定", rule={"sequence_no": {"_nnull": True}},
-                               readonly=True, options={"allowOther": True}))
-    elif field == "enabled":
-        interface = "select-dropdown"
-        options = dict(choices=[dict(text="关闭", value=0), dict(text="启用", value=1)])
-    elif field == "description":
-        interface, options = "input-multiline", {"maxLength": 1000}
-    elif field == "title":
-        options = {"maxLength": 100}
-    elif field == "sequence_no":
-        interface = "pazuani-item-identity"
-    if field not in ("kind", "title"):
-        conditions.append(dict(name="创建后配置", rule={"sequence_no": {"_null": True}}, hidden=True))
-    if field in ("price", "stock"):
-        conditions.append(dict(name="仅首领", rule={"kind": {"_neq": "boss"}}, hidden=True))
-    if field == "daily_free":
-        conditions.append(dict(name="仅支持免费单抽的入口", rule={"daily_free": {"_null": True}}, hidden=True))
+    choices = [dict(text=title, value=kind) for kind, title in KINDS.items()]
     c.execute("""INSERT INTO directus_fields
-        (collection,field,special,interface,readonly,hidden,sort,width,translations,required,options,note,conditions)
-        VALUES ('draw_pool_config',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-              (field, None if field in COLUMNS else "alias,no-data", interface, fixed,
-               field in ("form_revision", "entries", "conflicts", "empty"), index,
-               "full" if field in ("sequence_no", "description") else "half", translations(label),
-               field in ("kind", "title"), dump(options), NOTES.get(field), dump(conditions)))
+        (collection,field,interface,readonly,sort,width,translations,options)
+        VALUES ('draw_pool_config',%s,%s,1,%s,'half',%s,%s)""",
+        (field, "select-dropdown" if field == "kind" else "input", index, translations(label),
+         dump(dict(choices=choices)) if field == "kind" else None))
 
 
 # 按整组校验权重和版本。修改名单不追溯修改既有凭据，抽取时仍需过滤不可用定义。

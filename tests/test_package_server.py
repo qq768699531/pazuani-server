@@ -136,8 +136,9 @@ assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.mo
                               "database/tables.py", "database/mysql_store.py",
                               "admin/directus/directus-extension-pazuani-module/index.js",
                               "admin/directus/directus-extension-pazuani-hook/index.js",
-                              "admin/directus/directus-extension-pazuani-players/index.js",
-                              "admin/directus/directus-extension-pazuani-operations/index.js",
+                              "admin/directus/directus-extension-pazuani-module/players.js",
+                              "admin/directus/directus-extension-pazuani-module/operations.js",
+                              "admin/directus/directus-extension-pazuani-module/pools.js",
                               "admin/directus/directus-extension-pazuani-models/index.js",
                               "admin/directus/directus-extension-pazuani-interface/index.js",
                               "admin/directus/directus-extension-pazuani-endpoint/package.json"):

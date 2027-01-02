@@ -26,7 +26,7 @@ const css=`
 `;
 
 // Each instance edits one versioned schedule, including an initially empty collection.
-const Schedule={
+export default {
   props:['source'],
   setup(props){
     const table=props.source, calendar=table==='login_rewards', boost=table==='chara_boost';
@@ -54,7 +54,7 @@ const Schedule={
         error.value=e.response?.data?.error||e.message;
       }finally{busy.value=false;}
     }
-    onMounted(()=>{window.addEventListener('beforeunload',prevent);request();});
+    onMounted(()=>{window.addEventListener('beforeunload',prevent);return request();});
     const identities=new WeakMap();
     let serial=0;
     function key(row){
@@ -149,15 +149,5 @@ const Schedule={
       h('p',calendar?'按当月累计登录次数发放，须配置完整月份。':'日期与时间按 UTC 保存。仅选日期时请核对默认时间，开放区间不含结束时刻。'),
       ...(data.value?(calendar?calendarForm:boost?boosts:gifts)(data.value.rows):[])
     ])]);
-  }
-};
-
-export default {
-  id:'pazuani-operations',name:'运营表单',icon:'event_note',
-  slots:{options:()=>null,sidebar:()=>null,actions:()=>null},
-  setup(props){return {source:computed(()=>props.collection)};},
-  component:{
-    inheritAttrs:false,props:['source'],
-    setup(p){return ()=>Object.hasOwn(routes,p.source)?h(Schedule,{key:p.source,source:p.source}):h('p','此布局仅适用于运营集合。');}
   }
 };

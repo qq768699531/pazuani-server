@@ -13,11 +13,17 @@ async function studio(t) {
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (name === '@directus/extensions-sdk')
-        return {shortCircuit:true,url:'data:text/javascript,export const api={}; export const useApi=()=>api'};
+        return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(`
+          export const api={}, useApi=()=>api, useStores=()=>({useFieldsStore:()=>({
+            getField:(table,key)=>table==='draw_pool_config' && key==='kind'
+              ? {meta:{options:{choices:[{value:'stepup',text:'独立特赏'}]}}} : undefined
+          })});`)};
       if (name !== 'vue') return next(name, context);
       const stub = `export const h=(tag,props,children)=>({tag,props,children:children??props}),
-          ref=value=>({value}), resolveComponent=name=>name, values=ref({}), inject=()=>values;
-        export let change, mount, unmount;
+          ref=value=>({value}), resolveComponent=name=>name, values=ref({}), inject=()=>values,
+          computed=fn=>({get value(){return fn()}}),
+          getCurrentInstance=()=>({proxy:{$router:{beforeEach(fn){guard=fn;return ()=>{guard=null}}}}});
+        export let change, mount, unmount, guard;
         export const onMounted=fn=>{mount=fn}, onBeforeUnmount=fn=>{unmount=fn};
         export function watch(values, callback) { change=callback; }`;
       return { shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(stub) };
@@ -59,6 +65,35 @@ function links(node) {
   return links(node.children);
 }
 
+function nodes(node){
+  if(Array.isArray(node))return node.flatMap(nodes);
+  return node?.tag?[node,...nodes(node.children)]:[];
+}
+
+test('management routes mount editors only for managers, not Content links',async t=>{
+  const {api,vue}=await studio(t);
+  const {default:module}=await import('../src/admin/directus/directus-extension-pazuani-module/index.js');
+  const pages={'':'玩家操作',players:'存档管理',pools:'卡池管理',login:'登录奖励',gifts:'礼包管理',boost:'武将加成'};
+  for(const [path,title] of Object.entries(pages)){
+    const route=module.routes.find(r=>r.path===path);
+    assert.ok(route,title);
+    for(const access of ['guest','editor','admin']){
+      api.get=async()=>({data:{access}});
+      const render=route.component.setup();
+      await vue.mount();
+      const body=render().children.default();
+      const editors=nodes(body).filter(n=>n.tag?.setup);
+      if(access!=='admin'){
+        assert.deepEqual(links(body),[]);
+        assert.equal(editors.length,0);
+      }else{
+        assert.deepEqual(links(body),Object.entries(pages).map(([p,label])=>[p?'/pazuani/'+p:'/pazuani',label]));
+        if(path)assert.equal(editors.length,1);
+      }
+    }
+  }
+});
+
 test('Studio keeps player actions out of the editor view and exposes no table directory',async t=>{
   const {api,vue}=await studio(t);
   const requests=[];
@@ -70,6 +105,96 @@ test('Studio keeps player actions out of the editor view and exposes no table di
   const body=render().children.default();
   assert.deepEqual(links(body),[]);
   assert.doesNotMatch(JSON.stringify(body),/公开图鉴|赠送道具|官方发信|\/content\//);
+});
+
+async function panel(t,path,handlers){
+  const {api,vue}=await studio(t);
+  globalThis.window={addEventListener(){},removeEventListener(){}};
+  globalThis.confirm=()=>false;
+  t.after(()=>{vue.unmount();delete globalThis.window;delete globalThis.confirm;});
+  api.get=async()=>({data:{access:'admin'}});
+  const {default:module}=await import('../src/admin/directus/directus-extension-pazuani-module/index.js');
+  const page=module.routes.find(r=>r.path===path).component.setup();
+  await vue.mount();
+  const editor=nodes(page().children.default()).find(n=>n.tag?.setup);
+  Object.assign(api,handlers);
+  const render=editor.tag.setup(editor.props);
+  await vue.mount();
+  const find=(tag,text)=>nodes(render()).find(n=>n.tag===tag && (!text || String(n.children).includes(text)));
+  return {vue,render,find,click:text=>find('button',text).props.onClick()};
+}
+
+test('store changes are saved before leaving and a conflict keeps the same player open',async t=>{
+  let done;
+  const {click,find,vue}=await panel(t,'players',{
+    get:async path=>({data:path.endsWith('/players')?
+      {page:1,total:1,page_size:30,players:[{user_id:'123',character_id:1}]}:
+      {home:{revision:'v1',values:{display_name:'原名'}}}}),
+    post:(path,body)=>{
+      assert.equal(path,'/pazuani/api/player-section');
+      assert.deepEqual(body,{user_id:'123',section:'home',expected:'v1',changes:{display_name:'新名'}});
+      return new Promise((_,reject)=>{done=()=>reject({response:{data:{error:'存档冲突'}}});});
+    }
+  });
+  await click('123');
+  find('v-form').props['onUpdate:modelValue']({display_name:'新名'});
+  const leaving=vue.guard();
+  assert.equal(find('fieldset').props.disabled,true);
+  done();
+  assert.equal(await leaving,false);
+  assert.equal(find('h2').children,'123');
+  assert.equal(find('v-form').props.modelValue.display_name,'新名');
+  assert.ok(find('span','存档冲突'));
+});
+
+test('schedule pages load the right groups and retain staged edits on conflict',async t=>{
+  for(const [page,route] of [['login','login-rewards'],['boost','chara-boost'],['gifts','gifts']]){
+    await t.test(page,async sub=>{
+      const {click,find,vue}=await panel(sub,page,{
+        get:async(path,{params})=>{
+          assert.equal(path,'/pazuani/api/'+route);
+          return {data:{revision:'v2',month:params.month,rows:[],materials:[],characters:[{name:'松',id:1}]}};
+        },
+        post:async(path,body)=>{
+          assert.equal(path,'/pazuani/api/'+route);
+          assert.equal(body.expected,'v2');
+          assert.ok(body.rows.length);
+          throw {response:{data:{error:'版本冲突'}}};
+        }
+      });
+      click({login:'配置全月',boost:'+ 松',gifts:'+ 全员礼包'}[page]);
+      assert.equal(vue.guard(),false);
+      await click('保存修改');
+      assert.ok(find('span','版本冲突'));
+      assert.equal(find('button','保存修改').props.disabled,false);
+      assert.equal(vue.guard(),false);
+    });
+  }
+});
+
+test('pool editor sends a single versioned roster edit and deletes with the refreshed version',async t=>{
+  const calls=[],base='/pazuani/pools',kind='stepup6';
+  const pool={kind,title:'春',description:'春季',enabled:0,entries:[],form_revision:'old'};
+  const {vue,click,find,render}=await panel(t,'pools',{
+    get:async path=>({data:{data:path===base?[pool]:pool}}),
+    post:async(path,data)=>{calls.push([path,data]);return {data:{data:{kind}}};},
+    patch:async(path,data)=>{calls.push([path,data]);return {data:{data:{...pool,entries:data.entries,form_revision:'new'}}};},
+    delete:async(path,opts)=>{calls.push([path,opts]);}
+  });
+  click('新建卡池');
+  nodes(render()).filter(n=>n.tag==='select')[1].props.onChange({target:{value:'stepup'}});
+  find('input').props.onInput({target:{value:'春'}});
+  await click('创建卡池');
+  const entries=[{id:5,weight:9}];
+  nodes(render()).find(n=>n.tag?.setup).props.onChange({field:'entries',value:entries});
+  assert.equal(vue.guard(),false);
+  assert.equal(find('button','删除卡池').props.disabled,true);
+  await click('保存修改');
+  assert.equal(vue.guard(),true);
+  globalThis.confirm=()=>true;
+  await click('删除卡池');
+  assert.deepEqual(calls,[[base,{kind:'stepup',title:'春'}],[base+'/'+kind,{entries,_original:'old'}],
+    [base+'/'+kind,{headers:{'X-Pazuani-Revision':'new'}}]]);
 });
 
 test('manager reviews one recipient and cannot resubmit an in-flight or stale gift',async t=>{
@@ -91,10 +216,6 @@ test('manager reviews one recipient and cannot resubmit an in-flight or stale gi
   const {default:module}=await import('../src/admin/directus/directus-extension-pazuani-module/index.js');
   const render=module.routes[0].component.setup();
   await vue.mount();
-  function nodes(node){
-    if(Array.isArray(node))return node.flatMap(nodes);
-    return node?.tag?[node,...nodes(node.children)]:[];
-  }
   const body=()=>render().children.default();
   const find=(tag,text)=>nodes(body()).find(n=>n.tag===tag && (!text || String(n.children).includes(text)));
   const click=text=>find('button',text).props.onClick();
@@ -254,6 +375,19 @@ test('pool commands require a loaded version and normalize only supported fields
     assert.equal(allowed('editor','GET',path),false);
   }
   assert.equal(allowed('admin','GET','gacha-pools'),true);
+});
+
+test('Content uses record layouts without changing unrelated preferences or exposing pool CRUD',()=>{
+  const filters={};
+  register({init:()=>{},filter:(name,fn)=>{filters[name]=fn;}},{});
+  const presets=[{layout:'pazuani-players'},{layout:'pazuani-operations'},{layout:'cards'}];
+  assert.deepEqual(filters['presets.read'](presets).map(p=>p.layout),['tabular','tabular','cards']);
+  assert.equal(presets[0].layout,'pazuani-players');
+  const rows=filters['collections.read']([{collection:'draw_pool_config',hidden:false},
+    {collection:'player_saves',translations:[{translation:'玩家管理'}]},{collection:'characters',hidden:false}]);
+  assert.equal(rows[0].hidden,true);
+  assert.equal(rows[1].translations[0].translation,'玩家存档');
+  assert.equal(rows[2].hidden,false);
 });
 
 test('default writes cannot bypass protected collection handlers', () => {

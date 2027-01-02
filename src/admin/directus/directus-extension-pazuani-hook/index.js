@@ -306,20 +306,12 @@ export function poolCommand(kind, body) {
 }
 
 function registerPools({init,filter},{services,env,database}) {
-  // The stored switch alone cannot represent expired or unavailable pools.
-  filter(pools+'.items.read',async rows=>{
-    if (!rows.some(row=>Object.hasOwn(row,'enabled') && row.kind)) return rows;
-    const {kinds}=await gameRequest(env,null,{route:'gacha-kinds'});
-    const active=new Map(kinds.map(pool=>[pool.kind,Number(pool.enabled)]));
-    return rows.map(row=>Object.hasOwn(row,'enabled') && active.has(row.kind)
-      ? {...row,enabled:active.get(row.kind)} : row);
-  });
   for (const action of ['create','update','delete'])
     filter(pools+'.items.'+action, () => {
-      throw Object.assign(Error('卡池仅允许单条操作'),{name:'DirectusError',code:'FORBIDDEN',status:403});
+      throw Object.assign(Error('卡池只可在游戏管理中保存'),{name:'DirectusError',code:'FORBIDDEN',status:403});
     });
   init('routes.before',({app}) => {
-    const path = '/items/'+pools;
+    const path = '/pazuani/pools';
     async function handle(req,res,next) {
       const reject = (status,message) => res.status(status).json({errors:[{message}]});
       const actor = req.accountability, kind = req.params.id;
@@ -327,14 +319,25 @@ function registerPools({init,filter},{services,env,database}) {
       if (!actor?.user || !(actor.admin || (actor.role && actor.role === env.PAZUANI_MANAGER_ROLE)) ||
           (req.method !== 'GET' && req.get('Origin') !== new URL(env.PUBLIC_URL).origin))
         return reject(403,'需要游戏管理员权限');
-      if (!create && !/^[a-z0-9_]{1,96}$/.test(kind)) return reject(400,'卡池入口无效');
+      const list=req.method==='GET' && kind===undefined;
+      if (!create && !list && (typeof kind!=='string' || !/^[a-z0-9_]{1,96}$/.test(kind))) return reject(400,'卡池入口无效');
       if ((create || req.method === 'PATCH') && (!req.is('application/json') || !req.body || Array.isArray(req.body)))
         return reject(400,'仅支持单个卡池');
       const options = {accountability:actor,schema:req.schema};
       const items = new services.ItemsService(pools,options);
       try {
         let op;
-        if (create) {
+        if (list) {
+          const rows=await items.readByQuery({fields:['kind'],sort:['sequence_no'],limit:-1});
+          // Only the game knows the effective switch and cost. Respect the visible row set.
+          let result;
+          try { result=await gameRequest(env,req,{route:'gacha-kinds'}); }
+          catch { return reject(502,'游戏服务未返回卡池列表，请刷新核对'); }
+          if (Array.isArray(result)) return reject(...result);
+          const byKind=new Map(result.kinds.map(row=>[row.kind,row]));
+          if(rows.some(row=>!byKind.has(row.kind)))return reject(409,'卡池列表已变更，请重新读取');
+          return res.set('Cache-Control','private, no-store').json({data:rows.map(row=>byKind.get(row.kind))});
+        } else if (create) {
           // Only the dedicated manager policy grants unrestricted pool creation.
           if (!actor.admin && !await database('directus_access as a')
             .join('directus_permissions as p','p.policy','a.policy')
@@ -372,6 +375,7 @@ function registerPools({init,filter},{services,env,database}) {
         res.set('Cache-Control','private, no-store').json({data:result});
       } catch(error) { next(error); }
     }
+    app.get(path,handle);
     app.post(path,handle);
     app.get(path+'/:id',handle);
     app.patch(path+'/:id',handle);
@@ -382,6 +386,16 @@ function registerPools({init,filter},{services,env,database}) {
 export default function register(events, context) {
   registerAbilities(events, context);
   registerPools(events, context);
+  // Project old Studio presets at read time without rewriting personal bookmarks.
+  events.filter('presets.read',rows=>rows.map(row=>
+    (row.layout==='pazuani-players' || row.layout==='pazuani-operations') ? {...row,layout:'tabular'} : row));
+  events.filter('collections.read',rows=>rows.map(row=>{
+    // Pool permissions authorize versioned commands, not the generic create/delete controls.
+    if(row.collection===pools)return {...row,hidden:true};
+    const label={player_saves:'玩家存档',gift_campaigns:'礼包记录'}[row.collection];
+    return label && Array.isArray(row.translations)?{...row,translations:row.translations.map(t=>
+      ['玩家管理','礼包管理'].includes(t.translation)?{...t,translation:label}:t)}:row;
+  }));
   for (const action of ['create','update','delete'])
     events.filter('stars.items.'+action, () => {
       throw Object.assign(Error('星级映射只读，请在武将资料中选择星级'),{name:'DirectusError',code:'FORBIDDEN',status:403});
@@ -390,12 +404,12 @@ export default function register(events, context) {
   for (const collection of ['chara_boost','login_rewards','gift_campaigns'])
     for (const action of ['create','update','delete'])
       events.filter(collection+'.items.'+action, () => {
-        throw Object.assign(Error('请切换到运营表单整组保存'),{name:'DirectusError',code:'FORBIDDEN',status:403});
+        throw Object.assign(Error('请在游戏管理中整组保存'),{name:'DirectusError',code:'FORBIDDEN',status:403});
       });
   // Saves are game-owned. Even Studio administrators must use versioned commands.
   for (const action of ['create','update','delete'])
     events.filter('player_saves.items.'+action, () => {
-      throw Object.assign(Error('存档只读，请使用玩家分栏中的业务表单'),
+      throw Object.assign(Error('存档只读，请使用游戏管理中的存档管理'),
         {name:'DirectusError',code:'FORBIDDEN',status:403});
     });
   events.init('routes.before',({app})=>{

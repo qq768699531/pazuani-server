@@ -10,7 +10,7 @@ KEYS = {"chara_boost": ("chara_id", "start_date"), "login_rewards": ("period", "
 CONFIG = {
     "chara_boost": ("武将加成", "trending_up", ["chara_id", "start_date", "end_date", "atk_rate"]),
     "login_rewards": ("登录奖励", "calendar_month", ["period", "ordinal", "kind", "amount"]),
-    "gift_campaigns": ("礼包管理", "redeem", ["title", "kind", "starts", "ends", "offline_days"]),
+    "gift_campaigns": ("礼包记录", "redeem", ["title", "kind", "starts", "ends", "offline_days"]),
 }
 LABELS = dict(id="编号", chara_id="武将 ID", start_date="开始时间", end_date="结束时间", atk_rate="攻击倍率",
               normal_stage="普通关卡", bigboss_stage="讨伐", survival_stage="生存", tough_enemy_stage="强敌",
@@ -87,7 +87,7 @@ def configure(pool, *, apply=False):
                          VALUES (%s,%s,'read','*','{}')""", (policy, table))
             layout = {"tabular": {"fields": columns, "sort": columns[:2]}}
             c.execute("""INSERT INTO directus_presets (collection,layout,layout_query)
-                VALUES (%s,'pazuani-operations',%s)""", (table, dump(layout)))
+                VALUES (%s,'tabular',%s)""", (table, dump(layout)))
         db.commit()
 
 

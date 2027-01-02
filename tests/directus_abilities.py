@@ -72,7 +72,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint", "players", "operations", "models"):
+    for kind in ("interface", "hook", "module", "endpoint", "models"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -228,9 +228,10 @@ def verify(url, env, game):
             api(path, user, expected=200 if index else 403)
             api(path, user, "POST", {"id":1}, expected=403)
             api(path, admin, "POST", {"id":1}, expected=403)
-        pools = "/items/draw_pool_config"
+        pools = "/pazuani/pools"
         create = {"kind": "stepup", "title": "Test festival"}
         api(pools, expected=403)
+        api("/items/draw_pool_config", user, "POST", create, 403)
         if index == 0:
             api(pools, user, expected=403)
             api(pools + "/friend", user, expected=403)
@@ -254,7 +255,7 @@ def verify(url, env, game):
             assert saved["enabled"] and saved["entries"] == entries and saved["daily_free"] == 2
             api(url4, user, "PATCH", edit, 409)
             api(url4, user, "DELETE", expected=409, version=new["form_revision"])
-            api(pools, user, "PATCH", dict(keys=["stepup4"], data={"title":"bulk"}), 403)
+            api("/items/draw_pool_config", user, "PATCH", dict(keys=["stepup4"], data={"title":"bulk"}), 403)
             api(url4, user, "DELETE", expected=204, version=saved["form_revision"])
             assert api(pools, user, "POST", create)["kind"] == "stepup5"
             print("Pool API OK")
@@ -627,9 +628,10 @@ def verify_operations(browser, url, env):
     page.locator("input[type=password]").press("Enter")
     page.wait_for_url("**/content**")
     root = page.locator(".pz-ops")
-    def open_form(table):
-        page.goto(url + "/admin/content/" + table)
+    def open_form(route):
+        page.goto(url + "/admin/pazuani/" + route)
         page.wait_for_load_state("networkidle")
+        expect(root).to_be_visible()
         expect(root.locator(".error")).to_have_count(0)
     def click(label):
         root.get_by_role("button", name=label, exact=True).first.click()
@@ -650,7 +652,7 @@ def verify_operations(browser, url, env):
         assert result.value.status == 200, result.value.text()[:180]
         expect(root.get_by_text("已保存",exact=True)).to_be_visible()
         return result.value.json()
-    open_form("login_rewards")
+    open_form("login")
     click("配置全月")
     root.locator('[data-field="kind"] .v-select').first.click()
     page.get_by_text("金币",exact=True).last.click()
@@ -662,7 +664,7 @@ def verify_operations(browser, url, env):
     click("清空当月")
     assert not publish("login-rewards")["rows"]
     print("Calendar OK")
-    open_form("chara_boost")
+    open_form("boost")
     root.locator("button").filter(has_text="#").first.click()
     fill("atk_rate","1.5")
     fill("start_date","2028-01-01")
@@ -675,7 +677,7 @@ def verify_operations(browser, url, env):
     click("移除")
     assert not publish("chara-boost")["rows"]
     print("Boost OK")
-    open_form("gift_campaigns")
+    open_form("gifts")
     click("+ 全员礼包")
     fill("title","Test")
     click("+ 金币")
@@ -736,7 +738,7 @@ def verify_player_form(browser, url, env, game):
     page.locator("input[type=password]").press("Enter")
     page.wait_for_url("**/content**")
     verify_workbench(page, url, game)
-    page.goto(url + "/admin/content/player_saves")
+    page.goto(url + "/admin/pazuani/players")
     root = page.locator(".pz-players")
     root.get_by_text("player-a", exact=False).first.click()
     title = root.locator('[data-field="display_name"] input').first
@@ -790,42 +792,40 @@ def verify_pool_form(browser, url, env):
     page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
     page.locator("input[type=password]").press("Enter")
     page.wait_for_url("**/content**")
-    page.goto(url + "/admin/content/draw_pool_config/stepup5")
-    page.wait_for_load_state("networkidle")
-    page.locator('[data-field="enabled"] .v-select').first.click()
-    page.get_by_text("启用", exact=True).last.click()
+    page.goto(url + "/admin/pazuani/pools")
+    root = page.locator(".pz-pools")
+    root.get_by_label("选择卡池").select_option("stepup5")
+    root.get_by_label("开放状态").select_option("1")
     page.locator(".pz-roster button").first.click()
     weight = page.locator(".pz-roster input[type=number]").first
     weight.fill("9")
     title = page.locator('[data-field="title"] input').first
     title.fill("Spring")
-    with page.expect_response(lambda r:r.request.method=="PATCH" and "/items/draw_pool_config/" in r.url) as saved:
-        page.keyboard.press("Control+s")
+    with page.expect_response(lambda r:r.request.method=="PATCH" and "/pazuani/pools/" in r.url) as saved:
+        root.get_by_role("button", name="保存修改").click()
     assert saved.value.json()["data"]["enabled"] == 1, saved.value.text()[:300]
     assert saved.value.status == 200 and saved.value.json()["data"]["entries"][0]["weight"] == 9
     page.reload()
+    root.get_by_label("选择卡池").select_option("stepup5")
     expect(title).to_have_value("Spring")
     expect(weight).to_have_value("9")
     print("Pool form OK")
-    page.goto(url + "/admin/content/draw_pool_config/+")
-    page.wait_for_load_state("networkidle")
+    root.get_by_role("button", name="新建卡池").click()
     assert not page.locator(".pz-roster").count()
-    page.locator('[data-field="kind"] .v-select').first.click()
-    page.get_by_text("独立特赏",exact=False).last.click()
+    root.get_by_label("入口", exact=True).select_option("stepup")
     title.fill("New step")
     title.blur()
-    expect(page.locator('[data-field="kind"] input').first).to_have_value("独立特赏（自动分配编号）")
+    expect(root.get_by_label("入口", exact=True)).to_have_value("stepup")
     expect(title).to_have_value("New step")
-    with page.expect_response(lambda r:r.request.method=="POST" and "/items/draw_pool_config" in r.url) as created:
-        page.get_by_role("button", name="Save", exact=True).first.click()
+    with page.expect_response(lambda r:r.request.method=="POST" and "/pazuani/pools" in r.url) as created:
+        root.get_by_role("button", name="创建卡池").click()
     print("Pool create",created.value.status,created.value.text()[:250])
     assert created.value.status == 200 and created.value.json()["data"]["kind"] == "stepup6"
-    page.goto(url + "/admin/content/draw_pool_config/stepup6")
     page.locator(".pz-roster").wait_for()
     page.wait_for_load_state("networkidle")
-    page.locator('button:has([data-icon="delete"])').first.click()
-    with page.expect_response(lambda r: r.request.method == "DELETE" and "/items/draw_pool_config/stepup6" in r.url) as deleted:
-        page.get_by_role("button",name="Delete",exact=True).last.click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response(lambda r: r.request.method == "DELETE" and "/pazuani/pools/stepup6" in r.url) as deleted:
+        root.get_by_role("button",name="删除卡池",exact=True).click()
     assert deleted.value.status == 204, deleted.value.text()[:200]
     print("Pool deletion OK")
 

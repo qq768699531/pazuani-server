@@ -1,4 +1,4 @@
-"""Register the read-only native saves collection and manager layout. No game DDL."""
+"""Register read-only player records in Content. No game DDL."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -7,7 +7,6 @@ from tools.directus_pools import translations, dump
 
 
 # 原生列表只读。涉及余额、库存和关联行的操作交给业务事务，不能通过逐字段写入绕过版本检查。
-# 玩家列表和分组编辑区分栏。切换玩家或标签前等待保存队列完成。
 def configure(pool, *, apply=False):
     with pool.lease() as db, db.cursor() as c:
         c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
@@ -31,7 +30,7 @@ def configure(pool, *, apply=False):
             return
         c.execute("""INSERT INTO directus_collections
             (collection,icon,display_template,translations,accountability,sort)
-            VALUES ('player_saves','manage_accounts','{{user_id}}',%s,NULL,10)""", (translations("玩家管理"),))
+            VALUES ('player_saves','manage_accounts','{{user_id}}',%s,NULL,10)""", (translations("玩家存档"),))
         for index, (field, label) in enumerate([("user_id", "存档 ID"), ("character_id", "初始武将 ID")], 1):
             c.execute("""INSERT INTO directus_fields
                 (collection,field,interface,readonly,sort,width,translations)
@@ -40,7 +39,7 @@ def configure(pool, *, apply=False):
                      VALUES (%s,'player_saves','read','*','{}')""", (policy,))
         layout = {"tabular": {"fields": ["user_id", "character_id"], "sort": ["user_id"]}}
         c.execute("""INSERT INTO directus_presets (collection,layout,layout_query)
-            VALUES ('player_saves','pazuani-players',%s)""", (dump(layout),))
+            VALUES ('player_saves','tabular',%s)""", (dump(layout),))
         db.commit()
 
 

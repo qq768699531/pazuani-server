@@ -1,5 +1,27 @@
-import {h,ref,onMounted,resolveComponent} from 'vue';
+import {h,ref,onMounted,onBeforeUnmount,getCurrentInstance,resolveComponent} from 'vue';
 import {useApi} from '@directus/extensions-sdk';
+import Players from './players.js';
+import Schedule from './operations.js';
+import Pools from './pools.js';
+
+const pages=[
+  {path:'',group:'玩家服务',title:'玩家操作'},
+  {path:'players',group:'玩家服务',title:'存档管理',panel:Players},
+  {path:'pools',group:'抽卡运营',title:'卡池管理',panel:Pools},
+  {path:'login',group:'活动配置',title:'登录奖励',panel:Schedule,source:'login_rewards'},
+  {path:'gifts',group:'活动配置',title:'礼包管理',panel:Schedule,source:'gift_campaigns'},
+  {path:'boost',group:'活动配置',title:'武将加成',panel:Schedule,source:'chara_boost'}
+];
+
+function navigation(current){
+  const link=resolveComponent('router-link');
+  return h('nav',{'aria-label':'游戏管理',style:'display:flex;flex-wrap:wrap;gap:18px;padding:0 var(--content-padding,24px) 20px'},
+    [...new Set(pages.map(p=>p.group))].map(group=>h('section',null,[
+      h('small',{style:'color:var(--theme--foreground-subdued)'},group),
+      h('div',{style:'display:flex;gap:14px;margin-top:6px'},pages.filter(p=>p.group===group).map(p=>
+        h(link,{to:p.path?'/pazuani/'+p.path:'/pazuani',style:p===current?'color:var(--theme--primary);font-weight:600':''},()=>p.title)))
+    ])));
+}
 
 const actions={mail:'官方发信',gift:'赠送道具',rename:'修改昵称'};
 const endpoint='/pazuani/api/player-operation';
@@ -23,10 +45,14 @@ const css=`
 .pz-desk pre{white-space:pre-wrap;font:inherit;margin:16px 0}
 `;
 
-const Studio={
-  setup(){
+function studio(page){
     const api=useApi(),access=ref(null),busy=ref(false),error=ref(''),notice=ref('');
     const query=ref(''),results=ref(null),player=ref(null),action=ref('mail'),draft=ref({}),review=ref(null);
+    const discard=()=>!Object.values(draft.value).some(Boolean)||confirm('放弃未提交的玩家操作？');
+    if(!page.panel){
+      const leave=getCurrentInstance().proxy.$router.beforeEach(()=>!busy.value&&discard());
+      onBeforeUnmount(leave);
+    }
     function reset(key){
       action.value=key;
       draft.value={};
@@ -115,7 +141,7 @@ const Studio={
           h('pre',null,review.value.text),
           h('nav',null,[button('返回修改',()=>{review.value=null;}),button('确认提交',submit,{class:'primary'})])
         ]) : h('div',null,[
-          h('nav',null,Object.entries(actions).map(([id,title])=>button(title,()=>{error.value='';reset(id);},
+          h('nav',null,Object.entries(actions).map(([id,title])=>button(title,()=>{if(id!==key&&discard()){error.value='';reset(id);}},
             {'aria-pressed':key===id}))),
           key==='mail' ? [field('邮件主题','subject',{maxlength:100}),field('正文（纯文本，无附件）','body',{maxlength:4000,rows:5},'textarea')]
           : key==='gift' ? [field('道具','item',{},'select',[h('option',{value:''},'请选择道具'),
@@ -126,11 +152,10 @@ const Studio={
         ])
       ]);
     }
-    return ()=>h(resolveComponent('private-view'),{title:'游戏管理'},{default:()=>h('div',{class:'pz-desk'},[
+    function desk(){return h('div',{class:'pz-desk'},[
       h('style',null,css),
-      access.value==='admin' ? [
         h('section',null,[h('h2',null,'选择一名玩家'),
-          player.value ? button('更换玩家',()=>{player.value=null;reset('mail');error.value='';})
+          player.value ? button('更换玩家',()=>{if(discard()){player.value=null;reset('mail');error.value='';}})
           : h('form',{onSubmit:search},[
             h('input',{'aria-label':'昵称或玩家 ID',placeholder:'输入昵称或完整玩家 ID',value:query.value,disabled:busy.value,
               onInput:e=>{query.value=e.target.value;results.value=null;}}),
@@ -138,11 +163,14 @@ const Studio={
           results.value && !results.value.players.length && h('p',null,'没有匹配的玩家'),
           results.value?.players.map(row=>button(identity(row),()=>select(row),{class:'match'})),
           results.value?.more && h('p',null,'仅显示前 20 人，请输入更完整的昵称或玩家 ID。')]),
-        player.value && operations(player.value)
-      ] : access.value && h('p',null,access.value==='editor'?'此账号仅可编辑资料，请从内容区进入。':'此账号没有游戏管理权限。'),
+        player.value && operations(player.value),
       error.value && h('p',{role:'alert'},error.value),
       h('p',{role:'status'},busy.value?'处理中…':notice.value)
-    ])});
-  }
-};
-export default {id:'pazuani',name:'游戏管理',icon:'sports_esports',routes:[{path:'',component:Studio}]};
+    ]);}
+    return ()=>h(resolveComponent('private-view'),{title:'游戏管理 · '+page.title},{default:()=>
+      access.value==='admin' ? [navigation(page),page.panel?h(page.panel,page.source?{source:page.source}:{}):desk()]
+        : h('p',{role:'status'},error.value || (busy.value?'读取权限中…':access.value==='editor'
+          ?'此账号仅可编辑资料，请从内容区进入。':'此账号没有游戏管理权限。'))});
+}
+export default {id:'pazuani',name:'游戏管理',icon:'sports_esports',
+  routes:pages.map(page=>({path:page.path,component:{setup:()=>studio(page)}}))};
