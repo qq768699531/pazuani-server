@@ -181,7 +181,13 @@ def _offers(catalog, resources, items, materials):
         yield (offer, 0, key, name, catalog[key]["model_id"], param["em_attribute"],
                param["rarity_id"], picture, price, amount)
     ordinary = {row[0] for row in evolution_materials.BY_NAME.values()}
-    for key, (_, icon, _, _, name, _) in materials.items():
+
+    def material_order(key):
+        _, icon, _, _, name, _ = materials[key]
+        return evolution_materials.EXCHANGE_ORDER.get((name, icon), 0)
+
+    for key in sorted(materials, key=material_order):
+        _, icon, _, _, name, _ = materials[key]
         price = evolution_materials.EXCHANGE_PRICES.get((name, icon))
         if price is None and key in ordinary:
             price = _PRICE
