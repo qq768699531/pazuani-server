@@ -46,3 +46,5 @@ SPECIAL_MATERIALS = {
 EXCHANGE_PRICES = {
     (name, icon): price for name, (icon, _, price) in _SPECIAL.items() if price is not None
 }
+# docs/BILIBILI.md P4 07:10–07:26：素材页按货架顺序展示，物品编号不是排序号。
+EXCHANGE_ORDER = {item: index for index, item in enumerate(EXCHANGE_PRICES, 1)}
