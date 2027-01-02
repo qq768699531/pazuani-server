@@ -6,7 +6,8 @@ from pathlib import Path
 from sqlalchemy import DDL, MetaData, column, func, inspect, select, table
 
 from database import tables as models
-from database.mysql_store import Pool, PRIMARY, TABLES, directus_table
+from database.mysql_store import MySQLDatabase, Pool, PRIMARY, TABLES, directus_table
+from game import character_definitions, evolution_materials, gifts
 from tools import mysql_definitions
 
 BACKUP = "pazuani-backup"
@@ -84,10 +85,31 @@ def install_game_rules(pool):
     pool.verify()
 
 
+def install_dragon_orbs(db):
+    """只补缺失的普通属性龙玉；已有编号或名称指向其他素材时停止，沿用礼包发布的版本和库存校验。"""
+    catalog = character_definitions.load(db)
+    version, _, campaigns, materials = gifts.configuration(db, catalog)
+    added = []
+    for values in mysql_definitions.initial_rows():
+        row = models.GiftMaterials(*values)
+        if row.name not in evolution_materials.ATTRIBUTE_ORBS:
+            continue
+        matches = [m for m in materials if m["id"] == row.id or m["name"] == row.name]
+        if matches:
+            if [(m["id"], m["name"], m["icon"]) for m in matches] != [(row.id, row.name, row.icon)]:
+                raise ValueError(f"进化素材 {row.id} 与已有龙玉定义冲突")
+            continue
+        materials.append(row.record())
+        added.append(row.id)
+    if added:
+        gifts.configuration(db, catalog, dict(expected=version, rows=campaigns, materials=materials))
+    return added
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "compare", "initialize", "backup", "restore",
-                                           "add-boss-offer", "install-game-rules"))
+                                           "add-boss-offer", "install-game-rules", "install-dragon-orbs"))
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
     with closing(Pool.from_runtime(args.runtime)) as pool:
@@ -97,6 +119,9 @@ def main():
             print(f"Verified {sum(counts.values())} rows in {len(counts)} definition tables")
         elif args.action == "install-game-rules":
             install_game_rules(pool)
+        elif args.action == "install-dragon-orbs":
+            pool.verify()
+            print("Added dragon orbs:", install_dragon_orbs(MySQLDatabase(pool, args.runtime, args.runtime)))
         elif args.action == "add-boss-offer":
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):
