@@ -28,7 +28,7 @@ class HelperRewardTests(SignedRequestCase):
         inventory_fixtures.grant(self.db, "2", unit)
         self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0)
 
-    def test_raid_uses_the_borrowed_leaders_experience_skill_but_preserves_points(self):
+    def test_raid_ignores_borrowed_experience_boost(self):
         self.lend_grace_leader()
         self.summon_raid()
         boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
@@ -41,9 +41,9 @@ class HelperRewardTests(SignedRequestCase):
         self.post("request_useBp")
         clear = dict(damage=500, medal_boost_rate=1)
         result = self.post("request_bigboss_result", **clear)
-        self.assertEqual((result["exp"], result["damagePoint"], result["findPoint"]), (22, 50, 10))
+        self.assertEqual((result["exp"], result["damagePoint"], result["findPoint"]), (20, 50, 10))
         self.assertEqual(self.post("request_bigboss_result", **clear), result)
-        self.assertEqual(self.post("request_mypage")["user_status"]["exp"], 22)
+        self.assertEqual(self.post("request_mypage")["user_status"]["exp"], 20)
 
     def test_tough_enemy_kill_applies_ally_experience_once(self):
         self.lend_grace_leader()

@@ -1,13 +1,14 @@
 """Persistent shared raid. Only the finder and invited friends can join."""
 import math
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import auto, Enum
 
 from database import core
 from database.activities import Activities
 from game import (
-    battles, character_inventory, counters, draw_pools, friends, gacha, gifts, puzzle_rules, server_clock,
+    battles, character_inventory, counters, draw_pools, friends, gacha, gifts, server_clock,
     automatic_rewards,
 )
 from game.battle_drops import BIG_BOSS_TICKET
@@ -21,13 +22,41 @@ from game.player import consume_item, usable_item_count
 _raid_gate = threading.Lock()
 POINT_INTERVAL = 50
 POINT_MONEY = 100
+KILL_MONEY = 500
 FINDER_POINTS = 10
 MAX_LEVEL = 200
 RATES = {1: 1.0, 2: 2.5, 3: 5.5}
 
 
-def _next_level(own):
-    if not own:
+@dataclass(frozen=True)
+class Discovery:
+    starts: int
+    ends: int
+    enemies: tuple[int, ...]
+
+
+# Historical footage is not a schedule for this server. See docs/BILIBILI.md.
+DISCOVERY: Discovery | None = None
+
+
+def discovery(now):
+    if DISCOVERY and DISCOVERY.starts <= now < DISCOVERY.ends:
+        return DISCOVERY
+    return None
+
+
+def standings(reader, user, now):
+    period = discovery(now)
+    metric = f"raid_points.{period.starts}" if period else reader.last_raid_metric()
+    if metric is None:
+        return 0, 0
+    points = reader.value(user, metric)
+    return points, counters.rank(reader, metric, points)
+
+
+def _next_level(own, now):
+    # BV1WU2kBCEKq 00:24: the saved clock is the last ticket use, not the last list refresh.
+    if not own or now - own["boss"]["currentTime"] >= 5 * 86400:
         return 1
     boss = own["boss"]
     return min(MAX_LEVEL, boss["lv"] + int(boss["hp"] == 0))
@@ -43,10 +72,11 @@ def _themed(key, unit):
             and unit.get("name") == "にゃんたくろーす")
 
 
-def _enemy(tx, user, catalog):
-    # 公开目录中的录像形态启用主题轮换，其余目录沿用常驻公开池。
-    themed = {k: catalog[k] for k in (100030, 100032) if k in catalog and _themed(k, catalog[k])}
-    return battles.enemy(tx, user, "raid", tx.value(user, "raid.sequence") + 1, themed or catalog)
+def _enemy(tx, user, catalog, period):
+    pool = {k: catalog[k] for k in period.enemies if k in catalog}
+    if not pool or len(gacha.pool_ids(pool)) != len(period.enemies):
+        raise LookupError("missing raid enemy definition")
+    return battles.enemy(tx, user, "raid", tx.value(user, "raid.sequence") + 1, pool)
 
 
 class RaidFailure(Enum):
@@ -63,17 +93,12 @@ class RaidError(LookupError):
         self.reason = reason
 
 
-def available(catalog):
-    return bool(gacha.pool_ids(catalog))
-
-
 def give_medals(tx, user, kind, amount):
     gifts.grant_item(tx, user, draw_pools.UNIT_COSTS[kind].item, amount)
 
 
-def _new(tx, user, catalog, level, now):
-    # 讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
-    char = _enemy(tx, user, catalog)
+def _new(tx, user, catalog, level, now, period):
+    char = _enemy(tx, user, catalog, period)
     # GameDirector 0x78F830 treats the single enemy's race 1 as an ordinary fight.
     param = dict(catalog[char]["param"], em_race=2, em_race_name="妖魔")
     if _themed(char, catalog[char]):
@@ -87,7 +112,7 @@ def _new(tx, user, catalog, level, now):
                 hp=maximum, hpMax=maximum, currentTime=now, escapeTime=now+3600,
                 escaped=False, finderID=number, finderName=friends._name(tx, user),
                 helpUsable=True, uniqueID=f"{number}-{serial}")
-    raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={}, fighting={})
+    raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={}, fighting={}, season=period.starts)
     tx.store(user, "raid", raid)
     return raid
 
@@ -152,7 +177,6 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     # when the same helper would have points on the ordinary list.
     support = (dict(account=account, tgtId=helper, isFriend=account in tx.friends(user), point=0)
                if account is not None else friends.support_offer(tx, user, helper))
-    ally_skills = friends.helper_skills(tx, account, catalog)
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hpMax"], cost,
@@ -161,7 +185,6 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     raid["fighting"][user] = seq["return_key"]
     tx.store(owner, "raid", raid)
     tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper, support=support,
-                                   skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills),
                                    key=seq["return_key"], response=response))
     tx.store(user, "raid_result", None)
     tx.store(user, "battle.mission", None)
@@ -218,11 +241,11 @@ def _settle(tx, raid, owner, metric, killer, now):
                                        f"討伐点 {points}pt・友情ポイント {credited}pt 加算済み", received, 0, 0, 0)
         if bonus:
             automatic_rewards.deliver_mail(tx, account, uid + "-point", "妖魔討伐ポイント報酬",
-                                           f"{after}pt 達成", received, 0, bonus, 0)
+                                           f"{after}pt 達成\n{bonus}両", received, 0, bonus, 0)
         if account == killer:
             # 录像还见到氷の魂，概率未知，按确认方案固定采用両样本。
             automatic_rewards.deliver_mail(tx, account, uid + "-kill", "妖魔討伐撃破報酬",
-                                           raid["boss"]["name"], received, 0, 500, 0)
+                                           f'{raid["boss"]["name"]}\n{KILL_MONEY}両', received, 0, KILL_MONEY, 0)
 
     _finish_attacks(tx, raid)
 
@@ -234,6 +257,8 @@ def _finish_attacks(tx, raid):
         run = tx.snapshot(account, "raid_run")
         if run and run["key"] == key:
             outcome = dict(boss=raid["boss"], shared=raid["shared"])
+            if "season" in raid:
+                outcome["season"] = raid["season"]
             tx.store(account, "raid_run", dict(run, outcome=outcome))
     raid["fighting"].clear()
 
@@ -264,13 +289,15 @@ def result(tx, reader, user, data, now):
     raid["boss"]["hp"] = boss["hp"]
     victory = actual > 0 and not boss["hp"]
     find = points = 0
-    metric = f"raid_points.{now // 604800}"
+    # Pre-schedule encounters already use weekly ledgers; keep them on their original one.
+    season = raid.get("season", raid["boss"]["currentTime"] // 604800)
+    metric = f"raid_points.{season}"
     before = tx.value(user, metric)
     level = boss["lv"]
     money, xp = (25, 5) if actual else (0, 0)
     if victory:
         money, xp = _scale(level, 100, 1000), _scale(level, 20, 600)
-    money, xp = puzzle_rules.rewards(run, money, xp)
+    # BV1WU2kBCEKq 00:24: abilities, awakening and grace do not boost raid money or EXP.
     if "outcome" not in run and not boss["escaped"]:
         del raid["fighting"][user]
         if actual:
@@ -319,7 +346,7 @@ def active_count(tx, user, now):
     return int(_active(tx.snapshot(user, "raid"), now)) + sum(1 for _ in shared_bosses(tx, user, now))
 
 
-def _summon(tx, user, own, catalog, now):
+def _summon(tx, user, own, catalog, now, period):
     # A retry of INetReqUseItem has no request key. The active encounter is
     # the receipt. MyPageRaidList fetches its details with bigboss_list.
     if _active(own, now):
@@ -332,7 +359,7 @@ def _summon(tx, user, own, catalog, now):
         if own["boss"]["hp"]:
             _finish_attacks(tx, own)
         tx.store(user, "raid_previous", own)
-    _new(tx, user, catalog, _next_level(own), now)
+    _new(tx, user, catalog, _next_level(own, now), now, period)
     return {}
 
 
@@ -347,7 +374,8 @@ def handle(db, user, action, data, catalog):
         if action == "use_item":
             if type(data.get("num")) is not int or data["num"] != 1:
                 raise ValueError("invalid summon quantity")
-            if not available(catalog):
+            period = discovery(now)
+            if not period:
                 raise RaidError(RaidFailure.CLOSED)
             # Summoning retires an escaped boss. Take save locks in the
             # same order as lethal attacks, before any lock on the finder.
@@ -374,7 +402,7 @@ def handle(db, user, action, data, catalog):
             raise ValueError("invalid page")
         own = tx.snapshot(user, "raid")
         if action == "use_item":
-            return _summon(tx, user, own, catalog, now)
+            return _summon(tx, user, own, catalog, now, period)
         if action in ("bigboss_top", "bigboss_list"):
             # PanelManager.start renders a null first entry as 未発見.
             personal = _boss(own, now, True) if _active(own, now) else None
@@ -384,20 +412,20 @@ def handle(db, user, action, data, catalog):
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
                             bossNum=count, itemNum=usable_item_count(tx, user, BIG_BOSS_TICKET))
-            season = now // 604800
-            end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
-            metric = f"raid_points.{season}"
-            points = reader.value(user, metric)
-            if personal:
-                model = personal["modelID"]
-            else:
-                model = catalog[_enemy(tx, user, catalog)]["param"]["model_id"]
-            return dict(num=count, rank=counters.rank(reader, metric, points), point=points, noEntry=False, onSeason=True,
-                        failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
-                        e_month=end.strftime("%m"), e_day=end.strftime("%d"),
-                        e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",
-                        reward_name=f"{POINT_MONEY}両", next_point=(points//POINT_INTERVAL+1)*POINT_INTERVAL,
-                        model_id=model, remaining_num=count)
+            period = discovery(now)
+            points, rank = standings(reader, user, now)
+            # MyPageRaidTop.start formats 582 as points remaining and hides 903 only at -1.
+            top = dict(num=count, rank=rank, point=points, noEntry=not rank, onSeason=bool(period),
+                       failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
+                       e_month="", e_day="", e_hour="", e_minute="", next_txt="", reward_name="",
+                       next_point=0, model_id=0, remaining_num=-1)
+            if period:
+                end = datetime.fromtimestamp(period.ends, timezone.utc)
+                model = personal["modelID"] if personal else catalog[_enemy(tx, user, catalog, period)]["param"]["model_id"]
+                top.update(e_month=end.strftime("%m"), e_day=end.strftime("%d"), e_hour=end.strftime("%H"),
+                           e_minute=end.strftime("%M"), model_id=model, reward_name=f"{POINT_MONEY}両",
+                           next_point=POINT_INTERVAL - points % POINT_INTERVAL)
+            return top
         if action == "bigboss_help":
             if own and own["boss"]["uniqueID"] != data.get("uid"):
                 # MyPageRaidConfirmation can still show the previous encounter.

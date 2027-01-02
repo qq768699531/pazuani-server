@@ -98,7 +98,13 @@
 
 [01:25–01:34](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=85) 确认前持有 10648 张。列表分三页，自己的妖魔和其他玩家的妖魔同屏，可见约 1 小时的倒计时和 13,544,000、11,372,000 两个血量读数。[04:15](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=255) 确认页显示 13,544,000 / 13,544,000 和三个倍率。
 
-[03:43](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=223)、[04:45](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=285)、[06:46](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=406) Lv200「[神族]にゃんたくろーす」击破结算均见 1000 両、600 EXP、发现 1100 分，伤害分分别为 341、7502、10461。未见低等级成长表，无法从结算倒推出原始伤害分公式。
+[00:24](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=24) 零伤害不获参加分，五日以上未使用妖魔符重置等级，能力、觉醒和加护不影响両与经验。发现期结束后，已发现的妖魔仍可讨伐并计分，全部击破或逃走后才结榜。积分奖与排名奖通过邮件发放。
+
+[03:43](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=223)、[04:45](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=285)、[06:46](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=406) Lv200「[神族]にゃんたくろーす」击破结算均见 1000 両、600 EXP、发现 1100 分，伤害分分别为 3410、7502、10461。[炎](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=143)、[嵐](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=315) 两种形态的最大 HP 分别为 13,544,000、18,927,000。未见低等级成长表，无法从结算倒推出原始伤害分公式。
+
+[07:01–07:19](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=421) 该期积分奖包括 1 分不可思議な神符 ×1、300 分 10000 両、500 分炎の闘志 ×1、200000 分 1000000 両、240000 分大召集令状 ×1。不能据此确定其他期次的奖励。
+
+推算：按累计分而非剪辑顺序排列[五场](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=169)（169、357、225、287、410 秒），228198 → 230701 → 234924 → 240164 → 249505 → 263310。逐场扣除发现 1100 和伤害 682、951、3410、7502、10461 后，余 721、2172、730、739、2244，后三笔与参加信逐笔相符，误差 0 分。该期 Lv200 炎的伤害分为 682 × (1、5、11)，嵐为 951 × (1、11)，均无余数；缺少相同实际伤害的对照，不能把比值直接当作闘志倍率或推广至其他等级。
 
 [08:33–08:55](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=513) 参加邮件注明 739、2244 分已加算，另见友情点 ×50。击破信和 240000 分达标信分列，击破赠品分别见 500 両和氷の魂 ×1。未见完整奖励池与权重。
 

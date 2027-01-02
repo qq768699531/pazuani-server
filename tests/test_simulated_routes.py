@@ -51,8 +51,15 @@ class SignedRequestCase(unittest.TestCase):
             character_inventory.acquire_starter(self.db, user, i, (41, 73, 89)[i], self.catalog)
         self.config = (b"local-cipher", b"local-signature", 63000)
 
+    def open_raid(self, enemy=73):
+        from game import raids, server_clock
+        start = server_clock.unix_seconds() - 60
+        self.enterContext(mock.patch.object(raids, "DISCOVERY", raids.Discovery(start, start + 14*86400, (enemy,))))
+
     def summon_raid(self, user="1"):
-        from game import gifts
+        from game import gifts, raids
+        if raids.DISCOVERY is None:
+            self.open_raid()
         with core.transaction(self.db, Activities) as tx:
             gifts.grant_item(tx, user, 10, 1)
         self.post("request_use_item", user, item_id=10, num=1)
@@ -1706,7 +1713,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_open", uid=reward["uid"])["money"], 100)
         self.assertEqual(wallet.balance(self.db, "1")["money"], old + 100)
 
-    def test_raid_and_event_use_entry_skill_rates(self):
+    def test_only_non_raid_event_uses_entry_skill_rates(self):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         self.catalog[25] = character_definitions.load(self.db)[25]
         skill = self.catalog[41]["param"]["em_cnat"]
@@ -1718,7 +1725,7 @@ class SimulationTests(SignedRequestCase):
                   lv=boss["lv"], use_bp=1, helper_id=0)
         skill.update(em_cnattypeid=43, em_cnat_cf=1.5)
         result = self.post("request_bigboss_result", damage=100)
-        self.assertEqual((result["ryo"], result["exp"]), (25, 10))
+        self.assertEqual((result["ryo"], result["exp"]), (25, 5))
         self.assertEqual(self.post("request_bigboss_result", damage=100), result)
         before = wallet.balance(self.db, "1")["money"]
         self.post("request_awake_event_special_start", area_id=62002, cam_mode=True, help_user_id=-1)
@@ -1757,6 +1764,7 @@ class SimulationTests(SignedRequestCase):
                     self.assertEqual(tx.snapshot("1", slot), run)
 
     def test_raid_lifecycle(self):
+        self.open_raid()
         player_fixtures.mark_tutorial_complete(self.db, "1")
         top = self.post("request_bigboss_top")
         self.assertTrue(top["onSeason"])
@@ -1794,7 +1802,8 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(win["resultType"], 1)
         self.assertEqual(win["bossParam"]["hp"], 0)
         top = self.post("request_bigboss_top")
-        self.assertEqual((top["point"], top["next_point"], top["rank"]), (75, 100, 1))
+        self.assertEqual((top["point"], top["next_point"], top["rank"]), (75, 25, 1))
+        self.assertEqual(top["remaining_num"], -1)
         self.assertEqual(win["ryo"], 100)
         self.assertEqual(self.post("request_bigboss_result", damage=2**50, medal_boost_rate=1), win)
         self.post("request_bigboss_ready", **target, expected=2008)

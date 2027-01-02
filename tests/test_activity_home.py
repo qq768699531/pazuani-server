@@ -3,7 +3,7 @@
 from tests import player_fixtures
 from database import core
 from database.activities import Activities
-from game import character_inventory, server_clock
+from game import character_inventory
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -21,7 +21,7 @@ class ActivityHomeTests(SignedRequestCase):
         page = self.post("request_mypage", "2")
         self.assertEqual([page[key] for key in keys], [1] * 4)
         self.assertEqual(page["campaign"]["bigBoss"], self.post("request_bigboss_top", "2")["num"])
-        self.assertEqual(page["campaign"]["bigbossEndTime"], server_clock.week_end(page["now_unix_time"]))
+        self.assertEqual((page["campaign"]["bigbossStartTime"], page["campaign"]["bigbossEndTime"]), (0, 0))
         self.catalog.pop(21)
         page = self.post("request_mypage", "2")
         self.assertEqual([page[key] for key in (*keys, "quest_id")], [0] * 5)

@@ -156,12 +156,11 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
     campaign = dict(cam_anitama=[], bigBoss=0, bigbossStartTime=0, bigbossEndTime=0,
                     sugoroku_present_num=len(tx.inbox(user, "sugoroku")),
                     quest_present_num=len(tx.inbox(user, "quest")))
-    if raids.available(events):
-        # A home read must not
-        # create an encounter, start its timer or consume a reward.
-        count = raids.active_count(tx, user, now)
-        end = server_clock.week_end(now)
-        campaign.update(bigBoss=count, bigbossStartTime=end - 604800, bigbossEndTime=end)
+    if events:
+        campaign["bigBoss"] = raids.active_count(tx, user, now)
+        period = raids.discovery(now)
+        if period:
+            campaign.update(bigbossStartTime=period.starts, bigbossEndTime=period.ends)
     configs = gacha.visible_configs(tx, catalog, now) if catalog else {}
     return dict(friend_p=tx.value(user, "friend"), campaign=campaign,
                 gachaPossible=any(draw_pools.is_open(c, now) for c in configs.values()),

@@ -450,9 +450,8 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 raise LookupError("friend unavailable")
             summary = _summary(tx, other, rules, public_id(tx, other))
             if action == "teaminfo":
-                metric = f"raid_points.{now // 604800}"
-                score = tx.value(other, metric)
-                rank = counters.rank(tx, metric, score)
+                from game import raids
+                score, rank = raids.standings(tx.read_only(), other, now)
             full = summary["num_friend"] >= summary["max_friend"]
             if changing:
                 return _change_friendship(db, tx, user, other, action, tx.friends(user), rules, full)
@@ -470,7 +469,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             raise LookupError("missing leader")
         if action == "teaminfo":
             return {"user_id": row["friend_id"], "name": row["name"], "rank": rank,
-                    "point": score, "equip_array": party, "noEntry": False, "failure": False}
+                    "point": score, "equip_array": party, "noEntry": not rank, "failure": False}
         if action == "check_friend":
             return {"lv": row["lv"], "last_login": row["last_login"], "equip": party[0], "name": row["name"],
                     "full": full, "friend_num": row["num_friend"], "friend_max": row["max_friend"]}

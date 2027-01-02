@@ -28,6 +28,45 @@ class CooperativeRaid(SignedRequestCase):
     def start(self, user):
         return self.post("request_bigboss_battleSeq", user, **self.target, use_bp=1, helper_id=-1)
 
+    def test_five_days_without_using_a_ticket_resets_level_not_serial(self):
+        self.start("1")
+        self.post("request_bigboss_result", damage=500)
+        with core.read(self.db, Activities) as tx:
+            found = tx.snapshot("1", "raid")["boss"]["currentTime"]
+        with patch("game.server_clock.unix_seconds", return_value=found + 5*86400 - 1):
+            self.summon_raid()
+            second, = self.post("request_bigboss_list", page_no=1)["bossList"]
+            self.assertEqual(second["lv"], 2)
+        with patch("game.server_clock.unix_seconds", return_value=second["currentTime"] + 5*86400):
+            self.post("request_bigboss_top")
+            self.summon_raid()
+            reset, = self.post("request_bigboss_list", page_no=1)["bossList"]
+            self.assertEqual(reset["lv"], 1)
+            self.assertNotEqual(reset["uniqueID"], self.boss["uniqueID"])
+
+    def test_raid_mail_explains_combined_rewards_even_after_claim(self):
+        before = self.balances()["1"][0]
+        self.post("request_bigboss_ready", **self.target)
+        self.post("request_bigboss_battleSeq", **self.target, use_bp=3, helper_id=-1)
+        self.post("request_useBp")
+        result = self.post("request_bigboss_result", damage=500)
+        self.assertEqual(self.post("request_bigboss_result", damage=500), result)
+        self.assertEqual(self.balances()["1"][0], before + result["ryo"])
+        letters = self.post("request_mail_list", page=1)["mailList"]
+        self.assertEqual(len(letters), 3)
+        keys = {row["subject"]: row["uid"] for row in letters}
+        notice = self.post("request_mail_open", uid=keys["妖魔討伐参加報酬"])
+        self.assertEqual(notice["money"], 0)
+        self.assertIn("285pt", notice["mail"]["body"])
+        self.assertEqual(self.post("request_mail_all_open")["money"], 1000)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 0)
+        for subject in ("妖魔討伐ポイント報酬", "妖魔討伐撃破報酬"):
+            reopened = self.post("request_mail_open", uid=keys[subject])
+            self.assertEqual(reopened["money"], 0)
+            self.assertIn("500両", reopened["mail"]["body"])
+        self.assertEqual(self.balances()["1"][0], before + result["ryo"] + 1000)
+        self.assertEqual(self.post("request_bigboss_top")["point"], 285)
+
     def test_escape_repeats_level_then_kills_reach_cap_with_distinct_receipts(self):
         with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
             self.summon_raid()

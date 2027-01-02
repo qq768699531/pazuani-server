@@ -21,6 +21,7 @@ class RaidTests(SignedRequestCase):
             player_fixtures.mark_tutorial_complete(self.db, user)
 
     def target(self):
+        self.open_raid()
         self.assertTrue(self.post("request_bigboss_top")["onSeason"])
         self.summon_raid()
         boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
@@ -103,6 +104,9 @@ class RaidTests(SignedRequestCase):
 
     def test_finder_pays_once_and_recovers_the_same_raid(self):
         target = self.target()
+        top = self.post("request_bigboss_top")
+        self.assertEqual((top["num"], top["remaining_num"]), (1, -1))
+        self.assertTrue(top["noEntry"])
         ready = self.post("request_bigboss_ready", **target)
         self.assertEqual([item["point"] for item in ready["bpRates"]], [1, 2, 3])
         args = dict(target, use_bp=2, helper_id=-1)
@@ -129,7 +133,8 @@ class RaidTests(SignedRequestCase):
             self.assertEqual(usable_item_count(tx, "1", 18), 135)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + result["ryo"])
         self.assertFalse(self.post("request_battle_return_check", **key)["bigboss"])
-        self.assertEqual(self.post("request_bigboss_top")["point"], 135)
+        top = self.post("request_bigboss_top")
+        self.assertEqual((top["point"], top["next_point"], top["noEntry"]), (135, 15, False))
         hit, = self.post("request_bigboss_history", page_no=1, **target)["historys"]
         self.assertEqual((hit["attackNum"], hit["attackTotalValue"]), (1, 500))
 

@@ -46,6 +46,12 @@ class Activities(Friends, CharacterInventoryTransaction):
         return self.connection.execute(select(func.count()).select_from(Metric).where(
             Metric.metric == metric, Metric.value > score)).fetchone()[0]
 
+    def last_raid_metric(self):
+        row = self.connection.execute(select(Metric.metric).where(
+            Metric.metric.regexp_match(r"^raid_points[.][0-9]+$"))
+            .order_by(func.length(Metric.metric).desc(), Metric.metric.desc()).limit(1)).fetchone()
+        return row[0] if row else None
+
     def decrement_item(self, user, item, count):
         result = self.connection.execute(update(Item).where(
             Item.user_id == user, Item.item_id == item, Item.num >= count).values(num=Item.num - count))
