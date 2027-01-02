@@ -597,7 +597,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual((param["em_name"], param["em_attribute"]), ("武将73", 2))
         self.assertEqual((param["em_atmini"], param["em_def"]), (10, 0))
         result = self.post("request_bigboss_result", damage=500)
-        self.assertEqual(result["ryo"], 200)
+        self.assertEqual(result["ryo"], 100)
         self.assertEqual(result, self.post("request_bigboss_result", damage=500))
         self.assertEqual(self.post("request_stock"), stock)
         rows = self.post("request_dukan")["chara_array"]
@@ -1794,8 +1794,8 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(win["resultType"], 1)
         self.assertEqual(win["bossParam"]["hp"], 0)
         top = self.post("request_bigboss_top")
-        self.assertEqual((top["point"], top["next_point"], top["rank"]), (60, 100, 1))
-        self.assertEqual(win["ryo"], 200)
+        self.assertEqual((top["point"], top["next_point"], top["rank"]), (75, 100, 1))
+        self.assertEqual(win["ryo"], 100)
         self.assertEqual(self.post("request_bigboss_result", damage=2**50, medal_boost_rate=1), win)
         self.post("request_bigboss_ready", **target, expected=2008)
         rows = self.post("request_bigboss_history", **target, page_no=1)["historys"]

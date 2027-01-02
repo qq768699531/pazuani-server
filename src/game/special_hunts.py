@@ -16,7 +16,35 @@ POOLS = {
     66105: ("五色の進化素材＋", ((21, 20), (25, 20), (29, 20), (33, 20), (37, 20))),
     66106: ("妖魔符とあに玉", ((21, 40), (25, 30), (29, 30))),
 }
-AREAS = frozenset(POOLS)
+# docs/BILIBILI.md 妖魔符。以三次结算作基础值，配兵与属性顺序为项目拟定。
+TICKET_STAGE = 662
+TICKETS = {
+    66203: ("上級", 30, 5200, 1388, ((21, 25, 29, 33, 37, 21), (25, 29, 33, 37, 21, 25), (21, 25, 29, 33, 37))),
+    66202: ("中級", 20, 5850, 618, ((21, 25, 29, 33, 37), (25, 29, 33, 37, 21, 25))),
+    66201: ("初級", 10, 750, 152, ((37, 37, 25, 33, 33), (29,))),
+}
+AREAS = frozenset(POOLS).union(TICKETS)
+
+
+def ticket_row(area, catalog):
+    tier, cost, money, exp, groups = TICKETS[area]
+    name = "【妖魔符】を獲得せよ！"
+    enemies, drops = [], []
+    for wave, group in enumerate(groups, 1):
+        units = []
+        for slot, char in enumerate(group):
+            source = catalog.get(char)
+            if not source or source.get("model_id") != char or not source.get("param"):
+                raise LookupError("missing hunt enemy")
+            units.append(dict(chara_id=char, lv=1, start_turns=3))
+            drops.append(dict(currency="ticket", chance=100, wave=wave, slot=slot))
+        enemies.append(dict(units[0], companions=units[1:]))
+    return dict(stage_id=TICKET_STAGE, stage_name=name, area_id=area, area_name=f"{name}（{tier}）",
+                adv_part_id=0, no_story=True, requires=[], area_consumption=cost,
+                money=money, exp=exp, bg_id=1, bgm_id=1, boss_bgm_id=2, game_time=60,
+                enemies=enemies, drops=drops)
+
+
 ELEMENTS = {21: "炎", 25: "氷", 29: "嵐", 33: "聖", 37: "魔"}
 # CharaRace.NASHI = 20. 黒猫族未见枚举，单独拟定 21，不能套用全体 ETC。
 RACES = {5004: 20, 5005: 20, 5010: 20, 5071: 21}
@@ -38,6 +66,8 @@ def choose(area, roll, rates):
 
 
 def row(area, catalog, *, rolls=(0, 0, 0), rates=None):
+    if area in TICKETS:
+        return ticket_row(area, catalog)
     name, pool = POOLS[area]
     for char, _ in pool:
         source = catalog.get(char)
@@ -66,7 +96,7 @@ def row(area, catalog, *, rolls=(0, 0, 0), rates=None):
 
 def rows(catalog):
     result = {}
-    for area in POOLS:
+    for area in (*POOLS, *TICKETS):
         try:
             result[area] = row(area, catalog)
         except LookupError:
@@ -75,6 +105,8 @@ def rows(catalog):
 
 
 def encounter(tx, user, area, catalog, rates):
+    if area in TICKETS:
+        return ticket_row(area, catalog)
     key = f"battle.rolls.{area}"
     state = tx.snapshot(user, key) or {}
     if "hunt" not in state:

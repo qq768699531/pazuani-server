@@ -309,7 +309,7 @@ def validate_schedule(db, raw, catalog):
                 or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
                 or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
                 or area in grace_battles.AREAS or area in cat_battles.AREAS
-                or area in special_hunts.AREAS or stage == special_hunts.STAGE
+                or area in special_hunts.AREAS or stage in (special_hunts.STAGE, special_hunts.TICKET_STAGE)
                 or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
                 or names.setdefault(stage, identity) != identity
                 or not isinstance(row["requires"], list)

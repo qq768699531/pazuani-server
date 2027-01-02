@@ -399,10 +399,10 @@ def handle(db, user, action, payload, catalog):
                     rows = grace_battles.rows(catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
-            if payload["stage_id"] == special_hunts.STAGE:
+            if payload["stage_id"] in (special_hunts.STAGE, special_hunts.TICKET_STAGE):
                 with core.transaction(db, Activities) as tx:
                     rows = special_hunts.rows(catalog)
-                    if not rows:
+                    if not any(r["stage_id"] == payload["stage_id"] for r in rows.values()):
                         raise LookupError("missing special hunts")
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}

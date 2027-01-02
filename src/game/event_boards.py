@@ -96,6 +96,12 @@ def _box(tx, user, mode):
                 raise LookupError("missing quest gift contents")
             item.update(name=reward["name"], num=reward["num"], icon_id=reward["icon"],
                         isMoney=not reward["char"], is_from_tresure_box=sender == user)
+        elif mode == "sugoroku":
+            reward = tx.snapshot(user, f"sugoroku.present.{uid}")
+            if not reward:
+                raise LookupError("missing board gift contents")
+            item.update(name=reward["name"], num=reward["em_num"], icon_id=reward["icon"],
+                        isMoney=reward["em_item_type"] == 0)
         items.append(item)
     return {mode + "_present": items, mode + "_present_num": len(items)}
 
@@ -125,8 +131,19 @@ def claim_presents(tx, user, mode, data, catalog=None):
             else:
                 wallet.change(tx, user, money=reward["num"])
             tx.store(user, slot, None)
-    elif ids:
-        wallet.change(tx, user, money=GIFT * len(ids))
+    elif mode == "sugoroku":
+        for uid in ids:
+            slot = f"sugoroku.present.{uid}"
+            reward = tx.snapshot(user, slot)
+            if not reward:
+                raise LookupError("missing board gift contents")
+            if reward["em_item_type"] == 0:
+                wallet.change(tx, user, money=reward["em_num"])
+            elif reward["em_item_type"] == 3:
+                gifts.grant_item(tx, user, reward["em_id"], reward["em_num"])
+            else:
+                raise LookupError("invalid board gift contents")
+            tx.store(user, slot, None)
     return _box(tx, user, mode)
 
 
@@ -136,6 +153,8 @@ def _deliver(tx, user, target, mode, key, box=None):
     if sent and mode == "quest":
         reward = dict(name=box["name"], num=box["param3"], icon=box["icon_id"], char=box["param2"])
         tx.insert_snapshot(target, f"quest.present.{sent}", reward)
+    elif sent and mode == "sugoroku":
+        tx.insert_snapshot(target, f"sugoroku.present.{sent}", box)
     return full, bool(sent)
 
 
@@ -165,12 +184,12 @@ def quest_present(tx, user, data, prefix, box):
 
 def _board_present(tx, user, data):
     grant = tx.snapshot(user, "sugoroku.gift")
-    if not grant or any(type(data.get(k)) is not int or data[k] != v for k, v in grant.items()):
+    if not grant or any(type(data.get(k)) is not int or data[k] != v for k, v in grant.items() if k.startswith("em_")):
         raise LookupError("invalid board gift")
     target = tx.registered_account(number(data, "friend_id"))
     if target == user or target not in tx.friends(user):
         raise LookupError("not a friend")
-    full, _ = _deliver(tx, user, target, "sugoroku", server_clock.unix_seconds() // 86400)
+    full, _ = _deliver(tx, user, target, "sugoroku", server_clock.unix_seconds() // 86400, grant)
     if not full:
         tx.store(user, "sugoroku.gift", None)
     return dict(is_stock_max=full)
@@ -304,6 +323,8 @@ def _map(tx, user, catalog, moving):
         tx.store(user, POTS, pots)
     items = gift_store.items(tx)
     for cell in cells:
+        if cell["effect_id"] == 10 and cell["index"] == SEASON_POS - 1:
+            _charm_gift(cell, items)
         if cell["effect_id"] == 6:
             key = season if cell["index"] == SEASON_POS - 1 else pots[str(cell["index"])]
             _pot_cell(cell, key, catalog, items)
@@ -324,6 +345,12 @@ def _grant_pot(tx, user, catalog, items, cell, lap, pos):
         counters.put(tx, user, CHARACTER_ATTACHMENT + uid, key)
     else:
         mail_prize(tx, user, uid, title, cell["item_name"], 0, item_id=key, item_num=amount)
+
+
+def _charm_gift(cell, items):
+    # BV1RtWCzxEnb P4 03:32。赠品和数量见录像，固定在非活动第七格为项目决定。
+    cell.update(effect_param1=3, effect_param2=17, effect_param3=3, item_num=3,
+                item_name=_key_name(items, 17), icon_id=items[17][4])
 
 
 def _cell(pos, season=0):
@@ -463,7 +490,11 @@ def handle(tx, user, action, data, catalog, area):
         counters.put(tx, user, "sugoroku.again", 0)
         counters.put(tx, user, "sugoroku.again_friend", 0)
         if cell["effect_id"] == 10:
-            tx.store(user, "sugoroku.gift", dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0))
+            if new == SEASON_POS:
+                _charm_gift(cell, gift_store.items(tx))
+            tx.store(user, "sugoroku.gift", dict(em_item_type=cell["effect_param1"], em_id=cell["effect_param2"],
+                                                em_num=cell["item_num"], em_level=0, em_awake=0,
+                                                name=cell["item_name"], icon=cell["icon_id"]))
         if coins or bonus:
             _pickup(tx, user, laps + int(goal), new, money=coins, anitama=bonus)
         if new in (BP_ONE, BP_FULL):

@@ -28,6 +28,36 @@ class CooperativeRaid(SignedRequestCase):
     def start(self, user):
         return self.post("request_bigboss_battleSeq", user, **self.target, use_bp=1, helper_id=-1)
 
+    def test_escape_repeats_level_then_kills_reach_cap_with_distinct_receipts(self):
+        with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
+            self.summon_raid()
+            boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        self.assertEqual(boss["lv"], 1)
+        self.assertNotEqual(boss["uniqueID"], self.target["uid"])
+        with core.transaction(self.db, Activities) as tx:
+            raid = tx.snapshot("1", "raid")
+            raid["boss"].update(lv=199, hp=0)
+            tx.store("1", "raid", raid)
+            before = tx.value("1", "friend")
+        self.summon_raid()
+        boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        self.assertEqual((boss["lv"], boss["hp"]), (200, 13544000))
+        self.target.update(uid=boss["uniqueID"], lv=200)
+        self.start("1")
+        result = self.post("request_bigboss_result", damage=20000000)
+        self.assertEqual((result["ryo"], result["exp"], result["findPoint"], result["damagePoint"]),
+                         (1000, 600, 1100, 10000))
+        self.assertEqual(result, self.post("request_bigboss_result", damage=20000000))
+        with core.transaction(self.db, Activities) as tx:
+            self.assertEqual(tx.value("1", "friend"), before + 50)
+        from database.mail import mail_details
+        with core.read(self.db) as reader:
+            self.assertEqual(sum(row[6] == 500 for row in mail_details(reader, "1")), 1)
+        self.summon_raid()
+        other, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        self.assertEqual(other["lv"], 200)
+        self.assertNotEqual(boss["uniqueID"], other["uniqueID"])
+
     def test_removed_contributor_does_not_block_final_hit(self):
         self.start("2")
         self.post("request_bigboss_result", "2", damage=490)
@@ -124,9 +154,9 @@ class CooperativeRaid(SignedRequestCase):
         enter("2", 3, 204)
         kill = dict(damage=4424, medal_boost_rate=1.0)
         final = self.post("request_bigboss_result", "2", **kill)
-        self.assertEqual((final["resultType"], final["damagePoint"]), (1, 21))
+        self.assertEqual((final["resultType"], final["damagePoint"]), (1, 113))
         settled = self.balances()
-        for user, money, xp, points in (("1", 25, 5, 40), ("2", 100, 20, 21)):
+        for user, money, xp, points in (("1", 25, 5, 40), ("2", 100, 20, 113)):
             self.assertEqual(settled[user], (before[user][0] + money, before[user][1] + xp, points))
         self.assertEqual(self.post("request_bigboss_result", "2", **kill), final)
         late = self.post("request_bigboss_result", damage=337, medal_boost_rate=1.0)
@@ -151,7 +181,7 @@ class CooperativeRaid(SignedRequestCase):
                          (100, 20, 0, 10))
         after = self.balances()
         # Round each attack independently. 21 + 20 + 10 finder points crosses 50.
-        self.assertEqual(after["1"], (before["1"][0]+150, before["1"][1]+10, 51))
+        self.assertEqual(after["1"], (before["1"][0]+50, before["1"][1]+10, 51))
         self.assertEqual(after["2"], (before["2"][0]+100, before["2"][1]+20, 10))
         self.assertEqual(self.post("request_bigboss_result", "1", damage=199), first)
         self.assertEqual(self.post("request_bigboss_result", "2", damage=500), last)
@@ -182,7 +212,7 @@ class CooperativeRaid(SignedRequestCase):
         self.assertEqual(self.balances()["2"][2], 10)
         result = self.post("request_bigboss_result", "2", damage=500)
         self.assertEqual((result["beforeTotalPoint"], result["damagePoint"], result["findPoint"],
-                          result["ryo"]), (10, 50, 10, 200))
+                          result["ryo"]), (10, 50, 10, 100))
         self.assertEqual(self.balances()["2"][2], 70)
 
     def test_uninvolved_finder_and_late_attacker_do_not_receive_credit(self):
@@ -265,9 +295,9 @@ class CooperativeRaid(SignedRequestCase):
                 self.assertTrue(settling.wait(10))
             return result
 
-        def finish(tx, raid, owner, metric):
+        def finish(tx, raid, owner, metric, killer, now):
             settling.set()
-            return settle(tx, raid, owner, metric)
+            return settle(tx, raid, owner, metric, killer, now)
 
         with patch.object(Activities, "snapshot", read), patch.object(raids, "_settle", finish):
             with ThreadPoolExecutor(max_workers=1) as pool:

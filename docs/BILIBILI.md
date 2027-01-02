@@ -1,6 +1,6 @@
 # 《戦国パズル!!あにまる大合戦》B 站录像摘录
 
-[按主题查找 25 个投稿、142 个分集](evidence/bilibili.csv)。在 B 站搜「战国拼图」找到七星进化录像，再沿「パズあに_留存」关联投稿整理。全部来自 QS的LYL，投稿日期覆盖 2025-10-16 至 2026-01-19，合计 17 小时 10 分 45 秒。投稿日不能代替录制日。九集[大冒险](SOURCES.md#探索)沿用已有记录。
+[按主题查找 26 个投稿、143 个分集](evidence/bilibili.csv)。在 B 站搜「战国拼图」找到七星进化录像，再沿「パズあに_留存」关联投稿整理。全部来自 QS的LYL，投稿日期覆盖 2025-10-16 至 2026-01-19，合计 17 小时 20 分 24 秒。投稿日不能代替录制日。九集[大冒险](SOURCES.md#探索)沿用已有记录。
 
 下列时间按分集计。除注明高清复核的段落外，取自 B 站公开首帧和进度条缩略图，可能与实际切换时刻相差数秒。未逐帧通看，未见客户端版本号。分集标题保留作者的简称和疑问。武将日文写法按[角色对照表](../tools/character_data/character_reference.csv)核名，括号中的模型号仅供查找。未把图鉴号与模型号互换。
 
@@ -88,6 +88,18 @@
 | [初级 01:21](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=81) | 10 | 2 | 750 | 152 | 6 |
 | [中级 02:19](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=139) | 20 | 2 | 5850 | 618 | 11 |
 | [上级 03:37](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=217) | 30 | 3 | 5200 | 1388 | 17 |
+
+### 妖魔讨伐
+
+[限期活动演示 00:08–00:18](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=8) 高清说明页，活动期为 2025 年 12 月 3 日 11:00 至 12 月 7 日 23:59。普通和活动合战可得妖魔符，点击「未発見」消耗符发现妖魔。闘志每小时回复 1 点，「炎の闘志」回 1 点，「黄金の闘志」回满。投入 1、2、3 点对应攻击力 1、2.5、5.5 倍，伤害分加成也随之增加。战斗期间逃走计时继续，剩余 HP 跨战保留，可向好友「応援要請」。击败后等级提高。发现者须参战，参加过的妖魔被讨伐后计分，最后一击另有赠品。
+
+[01:25–01:34](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=85) 确认前持有 10648 张。列表分三页，自己的妖魔和其他玩家的妖魔同屏，可见约 1 小时的倒计时和 13,544,000、11,372,000 两个血量读数。[04:15](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=255) 确认页显示 13,544,000 / 13,544,000 和三个倍率。
+
+[03:43](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=223)、[04:45](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=285)、[06:46](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=406) Lv200「[神族]にゃんたくろーす」击破结算均见 1000 両、600 EXP、发现 1100 分，伤害分分别为 341、7502、10461。未见低等级成长表，无法从结算倒推出原始伤害分公式。
+
+[08:33–08:55](https://www.bilibili.com/video/BV1WU2kBCEKq/?t=513) 参加邮件注明 739、2244 分已加算，另见友情点 ×50。击破信和 240000 分达标信分列，击破赠品分别见 500 両和氷の魂 ×1。未见完整奖励池与权重。
+
+### 双六赠礼
 
 [双六 P5](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=5) 展示骰子 1 至 6 的演出，不能判断概率。[P4 00:53](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=53)、[01:56](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=116)、[03:09](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=189) 三次战点结算分别为 63946 両和 0 EXP、0 両和 0 EXP、17320 両和 906 EXP，第三次另见两张武将图标。[03:32–03:36](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=212) 在地图选择好友赠送「不可思議な神符」×3，出现送达提示。未见收件方入库画面。
 

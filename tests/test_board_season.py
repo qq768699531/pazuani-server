@@ -29,17 +29,25 @@ class SeasonalBoard(test_board_events.BoardEventCase):
         self.act("sugoroku", "8")
         board = self.roll(6)
         cell = board["map_param"][6]
-        self.assertEqual((cell["pos_id"], cell["effect_id"], cell["effect_param3"]), (79, 10, 20))
+        self.assertEqual((cell["pos_id"], cell["effect_id"], cell["effect_param3"]), (79, 10, 3))
         self.assertEqual([c["effect_id"] for c in board["map_param"][1:8]], [7, 6, 6, 8, 6, 10, 9])
         self.act("sugoroku_user_update", sugoroku_id=1, pos_id=79, mass_id=6, add_lap_num=0,
                  move_cnt=0, friendStepItemIdList="[]", expected=2501)
-        send = dict(sugoroku_id=1, friend_id=8, em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
+        send = dict(sugoroku_id=1, friend_id=8, em_item_type=3, em_id=17, em_num=3, em_level=0, em_awake=0)
         self.land(board, 7)
         self.act("sugoroku_user_add_present", **send)
         self.land(board, 7)
         self.act("sugoroku_user_add_present", expected=2501, **send)
         gift, = self.act("sugoroku", "8")["sugoroku_present"]
-        self.assertEqual(gift["num"], 20)
+        self.assertEqual((gift["name"], gift["num"], gift["icon_id"], gift["isMoney"]),
+                         ("不可思議な神符", 3, 140, False))
+        from game.player import usable_item_count
+        with core.transaction(self.db, Activities) as tx:
+            before = usable_item_count(tx, "8", 17)
+        self.act("sugoroku_user_get_present", "8", uid_list=str([gift["uid"]]))
+        self.act("sugoroku_user_get_present", "8", uid_list=str([gift["uid"]]), expected=2501)
+        with core.transaction(self.db, Activities) as tx:
+            self.assertEqual(usable_item_count(tx, "8", 17), before + 3)
         self.assertEqual(len(self.act("stock")["stock_array"]), 1)
 
     def test_schedule_boundaries_and_no_login_or_replay_grant(self):

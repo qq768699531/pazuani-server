@@ -124,12 +124,12 @@ class RaidTests(SignedRequestCase):
         result = self.post("request_bigboss_result", **args)
         self.assertEqual(result, self.post("request_bigboss_result", **args))
         self.assertEqual((result["now_bp"], result["resultType"]), (1, 1))
-        self.assertEqual(result["damagePoint"], 50)
+        self.assertEqual(result["damagePoint"], 125)
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(usable_item_count(tx, "1", 18), 60)
+            self.assertEqual(usable_item_count(tx, "1", 18), 135)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + result["ryo"])
         self.assertFalse(self.post("request_battle_return_check", **key)["bigboss"])
-        self.assertEqual(self.post("request_bigboss_top")["point"], 60)
+        self.assertEqual(self.post("request_bigboss_top")["point"], 135)
         hit, = self.post("request_bigboss_history", page_no=1, **target)["historys"]
         self.assertEqual((hit["attackNum"], hit["attackTotalValue"]), (1, 500))
 

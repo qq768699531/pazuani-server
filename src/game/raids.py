@@ -8,7 +8,7 @@ from database import core
 from database.activities import Activities
 from game import (
     battles, character_inventory, counters, draw_pools, friends, gacha, gifts, puzzle_rules, server_clock,
-    wallet,
+    automatic_rewards,
 )
 from game.battle_drops import BIG_BOSS_TICKET
 from game.domain.formation import FORMATION_SLOTS
@@ -22,6 +22,31 @@ _raid_gate = threading.Lock()
 POINT_INTERVAL = 50
 POINT_MONEY = 100
 FINDER_POINTS = 10
+MAX_LEVEL = 200
+RATES = {1: 1.0, 2: 2.5, 3: 5.5}
+
+
+def _next_level(own):
+    if not own:
+        return 1
+    boss = own["boss"]
+    return min(MAX_LEVEL, boss["lv"] + int(boss["hp"] == 0))
+
+
+def _scale(level, first, last):
+    # docs/BILIBILI.md 妖魔讨伐。仅 Lv200 是录像实值，中间按项目 Lv1 起点线性推算。
+    return first + (last - first) * (level - 1) // (MAX_LEVEL - 1)
+
+
+def _themed(key, unit):
+    return (key in (100030, 100032) and unit.get("model_id") == key
+            and unit.get("name") == "にゃんたくろーす")
+
+
+def _enemy(tx, user, catalog):
+    # 公开目录中的录像形态启用主题轮换，其余目录沿用常驻公开池。
+    themed = {k: catalog[k] for k in (100030, 100032) if k in catalog and _themed(k, catalog[k])}
+    return battles.enemy(tx, user, "raid", tx.value(user, "raid.sequence") + 1, themed or catalog)
 
 
 class RaidFailure(Enum):
@@ -48,16 +73,20 @@ def give_medals(tx, user, kind, amount):
 
 def _new(tx, user, catalog, level, now):
     # 讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
-    char = battles.enemy(tx, user, "raid", level, catalog)
+    char = _enemy(tx, user, catalog)
     # GameDirector 0x78F830 treats the single enemy's race 1 as an ordinary fight.
     param = dict(catalog[char]["param"], em_race=2, em_race_name="妖魔")
+    if _themed(char, catalog[char]):
+        # BV1WU2kBCEKq 03:43 / 06:46，GlobalWork.CharaRace.SIN。
+        param.update(em_race=5, em_race_name="神族")
     number = friends.public_id(tx, user)
-    maximum = 500 * min(level, 100)
+    maximum = _scale(level, 500, 13544000)
+    serial = counters.add(tx, user, "raid.sequence", 1)
     boss = dict(name=param["em_name"], lv=level, modelID=param["model_id"],
                 attributeID=param["em_attribute"], raceName=param["em_race_name"],
                 hp=maximum, hpMax=maximum, currentTime=now, escapeTime=now+3600,
                 escaped=False, finderID=number, finderName=friends._name(tx, user),
-                helpUsable=True, uniqueID=f"{number}-{level}")
+                helpUsable=True, uniqueID=f"{number}-{serial}")
     raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={}, fighting={})
     tx.store(user, "raid", raid)
     return raid
@@ -102,7 +131,7 @@ def _history(tx, db, user, raid, now, page, catalog):
 
 def _start(tx, user, owner, boss, raid, data, catalog):
     cost, helper = data.get("use_bp"), data.get("helper_id", 0)
-    if (type(cost) is not int or cost not in battles.RATES or type(helper) is not int
+    if (type(cost) is not int or cost not in RATES or type(helper) is not int
             or not -1 <= helper < 2**31):
         raise ValueError("invalid raid choice")
     active = tx.snapshot(user, "raid_run")
@@ -127,7 +156,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hpMax"], cost,
-                              battles.RATES[cost], enemy_param=raid["battle_param"], hp_now=boss["hp"])
+                              RATES[cost], enemy_param=raid["battle_param"], hp_now=boss["hp"])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     raid["fighting"][user] = seq["return_key"]
     tx.store(owner, "raid", raid)
@@ -163,14 +192,17 @@ def _lock_attack(tx, reader, user, damage, now):
     return pending
 
 
-def _settle(tx, raid, owner, metric):
+def _settle(tx, raid, owner, metric, killer, now):
     """Called only on the live-to-defeated transition, inside the attack transaction."""
+    stamp = datetime.fromtimestamp(now, timezone.utc)
+    received = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+    uid = "raid-" + raid["boss"]["uniqueID"]
     for hit in sorted(raid["hits"].values(), key=lambda row: row["account"]):
         account = hit["account"]
         if not tx.save_exists(account):
             # Keep damage already taken; there is no ledger to credit.
             continue
-        finder = FINDER_POINTS if account == owner else 0
+        finder = _scale(raid["boss"]["lv"], FINDER_POINTS, 1100) if account == owner else 0
         points = hit["damage_points"] + finder
         before = tx.value(account, metric)
         after = counters.add(tx, account, metric, points)
@@ -179,9 +211,18 @@ def _settle(tx, raid, owner, metric):
         give_medals(tx, account, "medal", points)
         bonus = POINT_MONEY * (after // POINT_INTERVAL - before // POINT_INTERVAL)
         hit["points"] = points
-        hit["bonus"] = bonus
+        reward = automatic_rewards.credit(tx, account, "friend", 50, uid=uid, title="妖魔討伐参加報酬",
+                                          timestamp=stamp)
+        credited = reward.amount if reward else 0
+        automatic_rewards.deliver_mail(tx, account, uid, "妖魔討伐参加報酬",
+                                       f"討伐点 {points}pt・友情ポイント {credited}pt 加算済み", received, 0, 0, 0)
         if bonus:
-            wallet.change(tx, account, money=bonus)
+            automatic_rewards.deliver_mail(tx, account, uid + "-point", "妖魔討伐ポイント報酬",
+                                           f"{after}pt 達成", received, 0, bonus, 0)
+        if account == killer:
+            # 录像还见到氷の魂，概率未知，按确认方案固定采用両样本。
+            automatic_rewards.deliver_mail(tx, account, uid + "-kill", "妖魔討伐撃破報酬",
+                                           raid["boss"]["name"], received, 0, 500, 0)
 
     _finish_attacks(tx, raid)
 
@@ -222,10 +263,13 @@ def result(tx, reader, user, data, now):
     boss["hp"] -= actual
     raid["boss"]["hp"] = boss["hp"]
     victory = actual > 0 and not boss["hp"]
-    find = points = bonus = 0
+    find = points = 0
     metric = f"raid_points.{now // 604800}"
     before = tx.value(user, metric)
-    money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
+    level = boss["lv"]
+    money, xp = (25, 5) if actual else (0, 0)
+    if victory:
+        money, xp = _scale(level, 100, 1000), _scale(level, 20, 600)
     money, xp = puzzle_rules.rewards(run, money, xp)
     if "outcome" not in run and not boss["escaped"]:
         del raid["fighting"][user]
@@ -234,16 +278,18 @@ def result(tx, reader, user, data, now):
                 account=user, count=0, damage=0, damage_points=0, points=0))
             hit["count"] += 1
             hit["damage"] += actual
-            hit["damage_points"] += (actual+9)//10
+            # 推算：沿用 Lv1 满血 50 分基准，按等级、实扣血占比和开战斗志倍率向上取整。
+            num, den = RATES[run["cost"]].as_integer_ratio()
+            divisor = boss["hpMax"] * den
+            hit["damage_points"] += (actual * 50 * level * num + divisor - 1) // divisor
         if victory:
-            _settle(tx, raid, owner, metric)
+            _settle(tx, raid, owner, metric, user, now)
             points = hit["damage_points"]
             find = hit["points"] - points
-            bonus = hit["bonus"]
         tx.store(owner, "raid", raid)
     status = battles.award(tx, user, money, xp)
     result = dict(status, resultType=3 if boss["escaped"] else 1 if not boss["hp"] else 2,
-                  ryo=money+bonus, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
+                  ryo=money, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
                   bossParam=_boss(raid, now, owner == user), activeBoss=active_count(reader, user, now))
     tx.store(user, "raid_result", dict(damage=damage, rate=rate, result=result))
     # MyPageRaidResult 0x6311A0 opens the support screen for this attack.
@@ -286,7 +332,7 @@ def _summon(tx, user, own, catalog, now):
         if own["boss"]["hp"]:
             _finish_attacks(tx, own)
         tx.store(user, "raid_previous", own)
-    _new(tx, user, catalog, own["boss"]["lv"] + 1 if own else 1, now)
+    _new(tx, user, catalog, _next_level(own), now)
     return {}
 
 
@@ -345,8 +391,7 @@ def handle(db, user, action, data, catalog):
             if personal:
                 model = personal["modelID"]
             else:
-                level = own["boss"]["lv"] + 1 if own else 1
-                model = catalog[battles.enemy(tx, user, "raid", level, catalog)]["param"]["model_id"]
+                model = catalog[_enemy(tx, user, catalog)]["param"]["model_id"]
             return dict(num=count, rank=counters.rank(reader, metric, points), point=points, noEntry=False, onSeason=True,
                         failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
@@ -389,7 +434,7 @@ def handle(db, user, action, data, catalog):
             return _history(tx, db, user, raid, now, page, catalog)
         _check(boss, data)
         if action == "bigboss_ready":
-            return dict(bossParam=boss, bpRates=[dict(point=p, atkRate=r) for p,r in battles.RATES.items()],
+            return dict(bossParam=boss, bpRates=[dict(point=p, atkRate=r) for p,r in RATES.items()],
                         userID=str(friends.public_id(tx, user)))
         if action == "bigboss_battleSeq":
             return _start(tx, user, owner, boss, raid, data, catalog)

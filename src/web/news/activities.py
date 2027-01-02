@@ -43,7 +43,9 @@ def raid(name, db):
     return event_page("妖魔討伐の遊び方", section("仲間と妖魔に挑もう", "妖魔を発見したらフレンドに救援を頼めます。"
                       "合戦ごとに与えたダメージが記録されます。") +
                       section("討伐成功時", "体力がなくなると、ダメージを与えた参加者に討伐点と幻玉が一度だけ入ります。"
-                              f"そのうち発見者には{raids.FINDER_POINTS}点が加算されます。逃走した場合は討伐点が入りません。"))
+                              f"発見者の加算はLv1で{raids.FINDER_POINTS}点、Lv200で1100点です。逃走した場合は討伐点が入りません。"
+                              "参加者には友情ポイント50pt、撃破した人にはメッセージで500両を贈ります。") +
+                      table((f"闘志{cost}", f"攻撃力 {rate:g}倍") for cost, rate in raids.RATES.items()))
 
 
 def tough(name, db):
