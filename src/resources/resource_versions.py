@@ -7,6 +7,9 @@ import re
 import tempfile
 
 
+ROOT_PATH = "/~app03/AssetBundles/v63000"
+
+
 class ResourceVersions:
     def __init__(self, path):
         self.path = path

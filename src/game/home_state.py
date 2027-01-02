@@ -5,7 +5,7 @@ from database.activities import Activities
 from database.commander import CommanderTransaction
 from game import (
     cat_battles, challenge_battles, character_inventory, commander_state, draw_pools, event_battles, gacha,
-    mobage_account, numeric_rules, raids, recovery, restaurant, server_clock, shop_catalog, shop_limits,
+    mobage_account, numeric_rules, raid_season, raids, recovery, restaurant, server_clock, shop_catalog, shop_limits,
 )
 from game import tutorial as tutorial_rules
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, validate_display_name, validate_home_settings
@@ -158,7 +158,7 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
                     quest_present_num=len(tx.inbox(user, "quest")))
     if events:
         campaign["bigBoss"] = raids.active_count(tx, user, now)
-        period = raids.discovery(now)
+        period = raid_season.discovery(now)
         if period:
             campaign.update(bigbossStartTime=period.starts, bigbossEndTime=period.ends)
     configs = gacha.visible_configs(tx, catalog, now) if catalog else {}

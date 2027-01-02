@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from database import core
 from database.activities import Activities
 from game import (
-    battle_drops, battles, cat_battles, challenge_battles, character_definitions, counters, event_battles,
+    battle_drops, battle_stages, battles, cat_battles, challenge_battles, character_definitions, counters, event_battles,
     friends, gacha, grace_battles, normal_battles, player, puzzle_rules, server_clock, special_hunts, stage_rewards,
     story_progress, tutorial_catalog, weekday_battles,
 )
@@ -102,7 +102,7 @@ def _stages(db, user, campaign, story, catalog):
                 if not result and not challenge_battles.available(catalog):
                     raise LookupError("missing battle schedule")
                 return result
-            stage, = normal_battles.listing(tx, user, rows)
+            stage, = battle_stages.listing(tx, user, rows)
             # MyPageBattle.StageInit renders the first entry as the grace banner.
             # A later non-zero mode still activates the banner but opens row zero.
             stage.update(mode_grace=1, cam_end_date=server_clock.week_end())
@@ -111,7 +111,7 @@ def _stages(db, user, campaign, story, catalog):
         raise LookupError("missing battle schedule")
     rows = normal_battles.schedule(db, user, catalog)
     with core.transaction(db, Activities) as tx:
-        return normal_battles.listing(tx, user, rows, catalog=catalog)
+        return battle_stages.listing(tx, user, rows, catalog=catalog)
 
 
 def _clear_response(state, count, levels, units, money, xp, materials=None):
@@ -214,10 +214,10 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             support = friends.support_offer(tx, user, helper)
         rates = friends.battle_rates(tx, user, catalog, support)
         row, ordinary = normal_battles.battle_area(db, tx, user, catalog, area, roll_hunt=True, rates=rates)
-        row, rates = normal_battles.apply_bonus(row, rates)
+        row, rates = battle_stages.apply_bonus(row, rates)
         row = battle_drops.apply_rates(row, rates)
         preview = normal_battles.preview(row)
-        offer = normal_battles.capture_offer(tx, user, row, catalog, rates)
+        offer = battle_stages.capture_offer(tx, user, row, catalog, rates)
         if offer:
             preview.update(area_bossgetrate=offer["chance"], gacha_free=offer["free"])
         if action == "mypage_battle_start":
@@ -392,35 +392,35 @@ def handle(db, user, action, payload, catalog):
             if payload["stage_id"] == grace_battles.FLOWER_STAGE:
                 with core.transaction(db, Activities) as tx:
                     row = grace_battles.flower_battle(tx, user, catalog)
-                    areas = normal_battles.listing(tx, user, {row["area_id"]: row}, row["stage_id"])
+                    areas = battle_stages.listing(tx, user, {row["area_id"]: row}, row["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] == grace_battles.STAGE:
                 with core.transaction(db, Activities) as tx:
                     rows = grace_battles.rows(catalog)
-                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    areas = battle_stages.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in (special_hunts.STAGE, special_hunts.TICKET_STAGE):
                 with core.transaction(db, Activities) as tx:
                     rows = special_hunts.rows(catalog)
                     if not any(r["stage_id"] == payload["stage_id"] for r in rows.values()):
                         raise LookupError("missing special hunts")
-                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    areas = battle_stages.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] == cat_battles.STAGE:
                 with core.transaction(db, Activities) as tx:
                     rows = cat_battles.rows(catalog)
-                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    areas = battle_stages.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in weekday_battles.STAGES:
                 with core.transaction(db, Activities) as tx:
                     rows = normal_battles.weekday_rows(tx, payload["stage_id"], catalog)
-                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    areas = battle_stages.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in normal_battles.KEY_STAGES:
                 with core.transaction(db, Activities) as tx:
                     entry = normal_battles.KEY_STAGES[payload["stage_id"]]
                     rows = normal_battles.key_rows(tx, user, catalog, entry)
-                    areas = normal_battles.listing(tx, user, rows, entry.stage)
+                    areas = battle_stages.listing(tx, user, rows, entry.stage)
                     return {"bSDCampaign": False, "area_array": areas}
             rows = story_progress.parts(db)
             areas = [area for stage_info, area, _ in _stories(db, user, rows)
@@ -430,7 +430,7 @@ def handle(db, user, action, payload, catalog):
         if payload["cam_mode"] is False and type(payload.get("stage_id")) is int:
             rows = normal_battles.schedule(db, user, catalog)
             with core.transaction(db, Activities) as tx:
-                areas = normal_battles.listing(tx, user, rows, payload["stage_id"], catalog=catalog)
+                areas = battle_stages.listing(tx, user, rows, payload["stage_id"], catalog=catalog)
                 return {"bSDCampaign": False, "area_array": areas}
         raise LookupError("missing battle area")
     area = payload.get("area_id")

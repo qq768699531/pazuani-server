@@ -3,8 +3,10 @@
 import json
 from unittest.mock import patch
 
+from database import core
+from database.activities import Activities
 from tests import inventory_fixtures
-from game import character_definitions, character_inventory
+from game import character_definitions, character_inventory, commander_state
 from tools import restore_characters
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -19,6 +21,26 @@ class CatBattleTests(SignedRequestCase):
 
     def stages(self):
         return self.post("request_mypage_stage", cam_mode=True, adv_event_mode=False)["stage_array"]
+
+    def reserve_gold_stamina(self):
+        with core.transaction(self.db, Activities) as tx:
+            commander_state.edit_progress(tx, "1", dict(experience="0", stamina=20, bp=tx.read("1")[2]),
+                                          {"stamina"})
+
+    def pay_gold_stamina(self):
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.read("1")[0], 20)
+        self.post("request_useStamina", use_stamina=20, area_id=66002, cam_mode=True)
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.read("1")[0], 0)
+
+    @patch("game.server_clock.unix_seconds", return_value=OPEN)
+    def test_initial_stamina_cannot_enter_gold_area(self, clock):
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.read("1")[0], 15)
+        self.post("request_battleSeq", area_id=66002, cam_mode=True, help_user_id=-1, expected=400)
+        with core.transaction(self.db, Activities, write=False) as tx:
+            self.assertEqual(tx.read("1")[0], 15)
 
     @patch("game.server_clock.unix_seconds", return_value=OPEN - 1)
     def test_hourly_window_home_indicator_and_independent_events(self, clock):
@@ -54,6 +76,7 @@ class CatBattleTests(SignedRequestCase):
 
     @patch("game.server_clock.unix_seconds", return_value=OPEN + 3599)
     def test_terminal_formations_and_paid_clear_after_end(self, clock):
+        self.reserve_gold_stamina()
         bosses = (
             [(426, 3, 12873, 251, 4, 2), (425, 4, 4873, 171, 3, 2)],
             [(424, 3, 51391, 580, 4, 2), (426, 3, 15955, 640, 3, 2), (425, 4, 5955, 390, 2, 2)])
@@ -69,7 +92,7 @@ class CatBattleTests(SignedRequestCase):
             self.assertEqual([(s["chara_id"], s["param"]["em_attribute"], s["param"]["em_hpmini"],
                                s["param"]["em_atmini"], s["em_startcnt"], s["param"]["em_cnt"])
                               for s in waves[-1]["slot_array"]], expected)
-        self.post("request_useStamina", use_stamina=20, **args)
+        self.pay_gold_stamina()
         clock.return_value += 1
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(self.post("request_battleSeq", help_user_id=-1, **args), seq)
@@ -110,10 +133,11 @@ class CatBattleTests(SignedRequestCase):
     @patch("game.server_clock.unix_seconds", return_value=OPEN)
     @patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_material_preview_and_actual_experience_with_same_element_bonus(self, clock):
+        self.reserve_gold_stamina()
         args = dict(area_id=66002, cam_mode=True)
         with patch("game.battle_drops.secrets.randbelow", return_value=0):
             self.post("request_battleSeq", help_user_id=-1, **args)
-        self.post("request_useStamina", use_stamina=20, **args)
+        self.pay_gold_stamina()
         clear = self.post("request_battle_clr", btlclr_json=json.dumps(args))
         copies = {u["char_id"]: u["serial_no"] for u in clear["chara_array"]}
         for key in (16, 4):

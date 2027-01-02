@@ -102,7 +102,7 @@ class NormalCampaignTests(SignedRequestCase):
         }
         row = next(r for r in schedule if r["area_id"] == 2091)
         drops = [dict(wave=i, slot=0, char_id=char, chance=100) for i, char in enumerate(generals, 1)]
-        publish_campaign(self.db, [dict(row, requires=[], drops=drops)])
+        publish_campaign(self.db, [dict(row, requires=[], area_consumption=3, drops=drops)])
         self.request("battleSeq", area_id=2091, cam_mode=False, help_user_id=0)
         recruits = self.clear(2091)["chara_array"]
         self.assertEqual([u["char_id"] for u in recruits], list(generals))
@@ -120,7 +120,8 @@ class NormalCampaignTests(SignedRequestCase):
         campaign = ordinary(self.db)
         for area, team in ((2086, [414, 178, 73]), (2091, [416, 175, 417, 60, 60, 60])):
             row = next(r for r in campaign if r["area_id"] == area)
-            publish_campaign(self.db, [dict(row, requires=[])])
+            # A fresh commander has 15 stamina; both late areas normally cost 20.
+            publish_campaign(self.db, [dict(row, requires=[], area_consumption=3)])
             args = dict(area_id=area, cam_mode=False)
             preview = self.request("mypage_battle_start", **args)["area_param"]["battle_array"][-1]
             self.assertEqual((preview["em_nummini"], preview["em_nummax"]), (len(team), len(team)))

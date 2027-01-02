@@ -7,11 +7,10 @@ import re
 
 from resources import avatars
 from resources.bundle_cache import BundleCache
-from resources.resource_versions import ResourceVersions
+from resources.resource_versions import ROOT_PATH, ResourceVersions
 from resources.quest_map_assets import MAP_IDS
 
 
-ROOT_PATH = "/~app03/AssetBundles/v63000"
 ANDROID_LIST = f"{ROOT_PATH}/AssetList_android.txt"
 MESSAGE_TIMESTAMP_NAME = "Message/MessageTimeStamp.txt"
 MESSAGE_TIMESTAMP_PATH = f"{ROOT_PATH}/Android/{MESSAGE_TIMESTAMP_NAME}"

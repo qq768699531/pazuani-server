@@ -6,6 +6,7 @@ from itertools import permutations
 
 from database import definition_fields
 from game import character_inventory
+from game.skill_definitions import ATTRIBUTES, COLOR_FIELDS
 
 FOX_IDS = (4039, 4040, 4041)
 _OFFER = "grace.offer"
@@ -49,7 +50,6 @@ def _advance(rank):
 
 
 def ability(icon_id, rank, *, kind="summon"):
-    from game.puzzle_rules import ATTRIBUTES
     if (type(icon_id) is not int or not 1 <= icon_id <= len(ATTRIBUTES)
             or type(rank) is not int or not 1 <= rank <= 12 or kind not in _EFFECTS):
         raise ValueError("invalid grace ability")
@@ -79,7 +79,6 @@ def reward_skill(effect, rank):
 
 
 def _color_skill(skill, effect, rank, color):
-    from game.puzzle_rules import COLOR_FIELDS
     # Pink uses integer percentage points, the five attack colors use doubles.
     if effect in (15, 31, 42, 51):
         skill.update(dict.fromkeys(COLOR_FIELDS, 1.0))
@@ -107,7 +106,6 @@ def _color_skill(skill, effect, rank, color):
 
 
 def _skill(item):
-    from game.puzzle_rules import COLOR_FIELDS
     effect = item["em_effect_id"]
     rank = item["em_rarity"]
     skill = dict.fromkeys(definition_fields.SKILL, 0)

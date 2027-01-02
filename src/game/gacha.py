@@ -447,37 +447,27 @@ def _stepup_result(tx, user, kind, request, catalog, receipt=None):
     return DrawResult(units, bonus=bonus)
 
 
-def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
-    """Read the order once under the same lock as replay and inventory writes."""
-    from game import orders
-    if product not in ("boss_gacha", "stepup_gacha", "gacha"):
-        raise LookupError("unknown draw product")
-    with core.transaction(db, GachaTransaction) as transaction:
-        if not transaction.save_exists(user):
-            raise LookupError("missing save")
-        order = orders.lookup(transaction, user, receipt, product)
-        if not order:
-            raise LookupError("unknown draw receipt")
-        if not catalog:
-            raise LookupError("unavailable pool")
-        sale, count, target = order
-        _validate_draw(user, count, None)
-        if product == "stepup_gacha":
-            if sale != target or count != 1 or step_group != target:
-                raise LookupError("invalid step-up order")
-            return _stepup_result(transaction, user, step_kind(sale), orders.BILL + receipt, catalog, receipt)
-        if product == "gacha":
-            if sale not in BILL_TABS or count != BILL_TABS[sale][1] or target != 1:
-                raise LookupError("invalid draw order")
-            kind = BILL_TABS[sale][0]
-            units = _draw(transaction, user, count, orders.BILL + receipt, catalog,
-                          kind, None, kind, receipt=receipt)
-            return DrawResult(units)
-        if count != 1 or sale <= 0:
-            raise LookupError("invalid boss order")
-        units = _draw(transaction, user, count, orders.BILL + receipt, catalog, "boss", target,
-                      "boss", sale=sale, receipt=receipt)
-        return DrawResult(units, target=target)
+def draw_order(transaction, user, product, order, request, receipt, catalog, step_group):
+    if not catalog:
+        raise LookupError("unavailable pool")
+    sale, count, target = order
+    _validate_draw(user, count, None)
+    if product == "stepup_gacha":
+        if sale != target or count != 1 or step_group != target:
+            raise LookupError("invalid step-up order")
+        return _stepup_result(transaction, user, step_kind(sale), request, catalog, receipt)
+    if product == "gacha":
+        if sale not in BILL_TABS or count != BILL_TABS[sale][1] or target != 1:
+            raise LookupError("invalid draw order")
+        kind = BILL_TABS[sale][0]
+        units = _draw(transaction, user, count, request, catalog,
+                      kind, None, kind, receipt=receipt)
+        return DrawResult(units)
+    if count != 1 or sale <= 0:
+        raise LookupError("invalid boss order")
+    units = _draw(transaction, user, count, request, catalog, "boss", target,
+                  "boss", sale=sale, receipt=receipt)
+    return DrawResult(units, target=target)
 
 
 def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, *,

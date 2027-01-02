@@ -8,7 +8,7 @@ from database.friends import Friends
 import database.friends
 from game import (
     character_inventory, commander_state, counters, draw_pools, numeric_rules, player, preferences, puzzle_rules,
-    server_clock, shop_limits,
+    raid_season, server_clock, shop_limits,
 )
 from game.domain.numeric_rules import validate_display_name
 
@@ -450,8 +450,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 raise LookupError("friend unavailable")
             summary = _summary(tx, other, rules, public_id(tx, other))
             if action == "teaminfo":
-                from game import raids
-                score, rank = raids.standings(tx.read_only(), other, now)
+                score, rank = raid_season.standings(tx.read_only(), other, now)
             full = summary["num_friend"] >= summary["max_friend"]
             if changing:
                 return _change_friendship(db, tx, user, other, action, tx.friends(user), rules, full)

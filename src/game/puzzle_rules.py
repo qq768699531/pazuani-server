@@ -7,7 +7,7 @@ import copy
 
 from game import grace
 from game.domain.formation import FORMATION_SLOTS
-from game.skill_definitions import SKILLS
+from game.skill_definitions import ATTRIBUTES, COLOR_FIELDS, SKILLS
 
 
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.
@@ -36,7 +36,6 @@ SPECIALS = (
     ("KAIZANGEKI", "海斬激", "##./.##/##.", 3),
     ("TENTOTU", "天突", "###/###/###", 6),
 )
-ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
 # Published ability examples, not a one-to-one mapping from type to character.
 # Keep attribute-specific names out of generic presets.
 SKILL_EXAMPLES = {
@@ -357,7 +356,6 @@ def description(index):
     return _DESCRIPTIONS[index]
 
 
-COLOR_FIELDS = tuple("em_cnat_" + color for color in ("red", "blue", "green", "yellow", "purple"))
 
 
 AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")

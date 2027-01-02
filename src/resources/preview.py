@@ -404,7 +404,7 @@ def character_image(catalog, character, kind, metadata):
     folder = "img_character/texture_char" if kind == "portrait" else "img_character_s/texture_char_s"
     name = f"{prefix}{model_id}"
     resource = f"UI/{folder}/{name}.assetbundle"
-    from resources.resource_catalog import ROOT_PATH
+    from resources.resource_versions import ROOT_PATH
     key = f"{ROOT_PATH}/Android/{resource}"
     if key not in catalog.files:
         raise PreviewError(catalog.unavailable.get(key, "resource_not_registered"))

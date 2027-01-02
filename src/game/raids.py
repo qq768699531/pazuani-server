@@ -1,14 +1,13 @@
 """Persistent shared raid. Only the finder and invited friends can join."""
 import math
 import threading
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import auto, Enum
 
 from database import core
 from database.activities import Activities
 from game import (
-    battles, character_inventory, counters, draw_pools, friends, gacha, gifts, server_clock,
+    battles, character_inventory, counters, draw_pools, friends, gacha, gifts, raid_season, server_clock,
     automatic_rewards,
 )
 from game.battle_drops import BIG_BOSS_TICKET
@@ -26,32 +25,6 @@ KILL_MONEY = 500
 FINDER_POINTS = 10
 MAX_LEVEL = 200
 RATES = {1: 1.0, 2: 2.5, 3: 5.5}
-
-
-@dataclass(frozen=True)
-class Discovery:
-    starts: int
-    ends: int
-    enemies: tuple[int, ...]
-
-
-# Historical footage is not a schedule for this server. See docs/BILIBILI.md.
-DISCOVERY: Discovery | None = None
-
-
-def discovery(now):
-    if DISCOVERY and DISCOVERY.starts <= now < DISCOVERY.ends:
-        return DISCOVERY
-    return None
-
-
-def standings(reader, user, now):
-    period = discovery(now)
-    metric = f"raid_points.{period.starts}" if period else reader.last_raid_metric()
-    if metric is None:
-        return 0, 0
-    points = reader.value(user, metric)
-    return points, counters.rank(reader, metric, points)
 
 
 def _next_level(own, now):
@@ -374,7 +347,7 @@ def handle(db, user, action, data, catalog):
         if action == "use_item":
             if type(data.get("num")) is not int or data["num"] != 1:
                 raise ValueError("invalid summon quantity")
-            period = discovery(now)
+            period = raid_season.discovery(now)
             if not period:
                 raise RaidError(RaidFailure.CLOSED)
             # Summoning retires an escaped boss. Take save locks in the
@@ -412,8 +385,8 @@ def handle(db, user, action, data, catalog):
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
                             bossNum=count, itemNum=usable_item_count(tx, user, BIG_BOSS_TICKET))
-            period = discovery(now)
-            points, rank = standings(reader, user, now)
+            period = raid_season.discovery(now)
+            points, rank = raid_season.standings(reader, user, now)
             # MyPageRaidTop.start formats 582 as points remaining and hides 903 only at -1.
             top = dict(num=count, rank=rank, point=points, noEntry=not rank, onSeason=bool(period),
                        failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,

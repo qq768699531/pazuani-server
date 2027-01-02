@@ -2,7 +2,7 @@
 import re
 
 from client import draw_protocol
-from game import gacha, orders
+from game import orders
 
 _COSTUME_APPLY = {"costume_change_bill_apply", "costume_change_bill_unity"}
 APPLY = {*_COSTUME_APPLY, "apply_bill_item", "apply_bill_item_unity", "apply_bill_gacha",
@@ -66,6 +66,6 @@ def apply(db, user, action, data, catalog):
         step = data.get("real_gacha_id")
         if data.get("select_stepup") is not True or type(step) is not int:
             raise LookupError("missing step-up selection")
-    draw = gacha.fulfill_order(db, user, action.removeprefix("apply_bill_"), receipt, catalog,
+    draw = orders.fulfill_order(db, user, action.removeprefix("apply_bill_"), receipt, catalog,
                                step_group=step)
     return draw_protocol.response(draw)

@@ -24,6 +24,9 @@ class ActivityHomeTests(SignedRequestCase):
         self.assertEqual((page["campaign"]["bigbossStartTime"], page["campaign"]["bigbossEndTime"]), (0, 0))
         self.catalog.pop(21)
         page = self.post("request_mypage", "2")
+        self.assertEqual([page[key] for key in (*keys, "quest_id")], [0, 1, 0, 0, 0])
+        self.catalog.pop(1381)
+        page = self.post("request_mypage", "2")
         self.assertEqual([page[key] for key in (*keys, "quest_id")], [0] * 5)
 
     def test_friend_points_and_available_draw_tabs_are_not_stale(self):

@@ -1,7 +1,7 @@
 """Android 6.3.0 WebView paths. Public guides read definitions only, never player saves."""
 from html import escape
 
-from game import battles, challenge_battles as challenge, event_views, quest_maps, raids, restaurant, server_clock
+from game import battles, challenge_battles as challenge, event_views, quest_maps, raid_season, raids, restaurant, server_clock
 from web.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
 
 
@@ -30,7 +30,7 @@ def army(name, db):
 
 
 def raid(name, db):
-    notice = "" if raids.discovery(server_clock.unix_seconds()) else section(
+    notice = "" if raid_season.discovery(server_clock.unix_seconds()) else section(
         "現在、妖魔は召喚出来ません。", "すでに発見した妖魔は逃走まで討伐でき、討伐点も加算されます。")
     # MyPageRaidTop.button_tokuten opens absolute_reward (ranking perks).
     if name == "ranking/absolute_reward":

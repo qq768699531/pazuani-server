@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from client.network_response import NETWORK_RESPONSE_ID
 from database import core
-from game import gifts, raids
+from game import gifts, raid_season
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -130,7 +130,7 @@ class RaidTicketTests(SignedRequestCase):
             del raid["season"]
             tx.store("1", "raid", raid)
             tx.put("1", f'raid_points.{raid["boss"]["currentTime"] // 604800}', 60)
-        with patch.object(raids, "DISCOVERY", None):
+        with patch.object(raid_season, "DISCOVERY", None):
             self.assertEqual(self.post("request_bigboss_top")["point"], 60)
             first = self.post("request_bigboss_result", damage=500)
             self.assertEqual(first["beforeTotalPoint"], 60)
@@ -142,7 +142,7 @@ class RaidTicketTests(SignedRequestCase):
     def test_discovery_ends_without_canceling_the_fight_or_rolling_over_its_points(self):
         self.clear()
         end = 3000 * 604800
-        with patch.object(raids, "DISCOVERY", raids.Discovery(end - 100, end, (73,))), \
+        with patch.object(raid_season, "DISCOVERY", raid_season.Discovery(end - 100, end, (73,))), \
                 patch("game.server_clock.unix_seconds") as clock:
             clock.return_value = end - 101
             self.assertFalse(self.post("request_bigboss_top")["onSeason"])

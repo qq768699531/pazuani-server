@@ -52,13 +52,13 @@ class SignedRequestCase(unittest.TestCase):
         self.config = (b"local-cipher", b"local-signature", 63000)
 
     def open_raid(self, enemy=73):
-        from game import raids, server_clock
+        from game import raid_season, server_clock
         start = server_clock.unix_seconds() - 60
-        self.enterContext(mock.patch.object(raids, "DISCOVERY", raids.Discovery(start, start + 14*86400, (enemy,))))
+        self.enterContext(mock.patch.object(raid_season, "DISCOVERY", raid_season.Discovery(start, start + 14*86400, (enemy,))))
 
     def summon_raid(self, user="1"):
-        from game import gifts, raids
-        if raids.DISCOVERY is None:
+        from game import gifts, raid_season
+        if raid_season.DISCOVERY is None:
             self.open_raid()
         with core.transaction(self.db, Activities) as tx:
             gifts.grant_item(tx, user, 10, 1)
@@ -1743,8 +1743,8 @@ class SimulationTests(SignedRequestCase):
 
         self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        catalog = character_definitions.load(self.db)
-        self.catalog.update({k: catalog[k] for k in (21, 25, 29)})
+        # Both pot prizes and battle waves use the board's full cat and tanuki roster.
+        self.catalog = character_definitions.load(self.db) | self.catalog
         self.post("request_sugoroku")
         self.summon_raid()
         boss = self.post("request_bigboss_list")["bossList"][0]

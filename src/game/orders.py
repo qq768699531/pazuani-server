@@ -4,6 +4,7 @@ import uuid
 
 from database import core
 from database.activities import Activities
+from database.gacha import GachaTransaction
 from game import counters, draw_pools, gacha, play_actions, server_clock, shop_catalog
 
 RETRY_SECONDS = 60
@@ -90,6 +91,19 @@ def create(db, user, key, product, data, catalog):
         if capture:
             tx.store(user, "battle.capture", dict(capture, order=order_id))
         return order_id
+
+
+def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
+    """Read the order once under the same lock as replay and inventory writes."""
+    if product not in ("boss_gacha", "stepup_gacha", "gacha"):
+        raise LookupError("unknown draw product")
+    with core.transaction(db, GachaTransaction) as transaction:
+        if not transaction.save_exists(user):
+            raise LookupError("missing save")
+        order = lookup(transaction, user, receipt, product)
+        if not order:
+            raise LookupError("unknown draw receipt")
+        return gacha.draw_order(transaction, user, product, order, BILL + receipt, receipt, catalog, step_group)
 
 
 def fulfill_purchase(db, user, receipt, catalog, *, costume, params):

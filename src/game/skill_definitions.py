@@ -6,6 +6,8 @@ import math
 from game.domain.numeric_rules import MIN_CLIENT_INT, index_definitions, is_client_int
 
 
+ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
+COLOR_FIELDS = tuple("em_cnat_" + color for color in ("red", "blue", "green", "yellow", "purple"))
 SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
 SPECIAL_STRINGS = frozenset(("em_spatname", "em_spatinst"))
 SPECIAL_FIELDS = ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")

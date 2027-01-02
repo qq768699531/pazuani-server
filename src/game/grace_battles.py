@@ -3,7 +3,7 @@
 # [资料来源](../../docs/SOURCES.md#编队与养成)
 import secrets
 
-from game import battle_drops, character_inventory, counters, grace, server_clock
+from game import battle_drops, battle_stages, character_inventory, counters, grace, server_clock
 from game.player import consume_item, usable_item_count
 
 
@@ -23,8 +23,6 @@ def info(stages):
 
 
 def rows(catalog):
-    from game import normal_battles
-
     result = {}
     try:
         for tier, (label, fox, _) in enumerate(TIERS, 1):
@@ -34,7 +32,7 @@ def rows(catalog):
             waves = [dict(chara_id=key, source_no=key, lv=2 * tier, turns=3)
                      for key in (21, 25, 29, 33, 37)[:tier + 1]]
             for enemy in waves:
-                normal_battles._enemy_param(enemy, catalog)
+                battle_stages.enemy_param(enemy, catalog)
             row = dict(stage_id=STAGE, stage_name="加護の道", area_id=area, area_name=label,
                        no_story=True, adv_part_id=0, requires=[area - 1] if tier > 1 else [],
                        area_consumption=tier * 2, exp=tier * 20, money=tier * 100, enemies=waves,
@@ -58,9 +56,7 @@ def flower_open(tx, user):
 
 
 def flower_stage(tx, user, catalog):
-    from game import normal_battles
-
-    stage, = normal_battles.listing(tx, user, {FLOWER_AREA: flower_row(catalog)})
+    stage, = battle_stages.listing(tx, user, {FLOWER_AREA: flower_row(catalog)})
     if flower_open(tx, user):
         stage.update(cam_end_date=tx.value(user, _TIMER))
     else:

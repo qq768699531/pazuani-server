@@ -175,7 +175,8 @@ def handle(db, user, action, data, catalog, *, resources=None):
 
 
 def view(db, user, action, data, catalog):
-    with core.transaction(db, Activities) as tx:
+    # Invitations persist the daily selection; mission sheets may allocate a public ID.
+    with core.transaction(db, Activities, write=action in ("moba_req", "mission")) as tx:
         if action == "shop_item":
             return {"shop_items": shop_catalog.items(tx)}
         if not tx.save_exists(user):
