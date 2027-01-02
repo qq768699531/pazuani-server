@@ -29,6 +29,27 @@ from . import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
 
+class VideoAwakeningTests(unittest.TestCase):
+    def test_machida_last_level_and_overflow_only_count_the_actual_gain(self):
+        target = dict(char_id=7688, grace_num=0, param=dict(model_id=7688, rarity_id=7),
+                      awake_param=dict(lv=98, cost=2000, hp_up=12754, atk_up=9782, rec_up=678, sp_up=234))
+        material = dict(char_id=7688, awake_param=dict(lv=0))
+        rules = dict(awakening_max_level=99, awakening_attribute_per_level=5)
+        start = dict(target, awake_param=dict(target["awake_param"], lv=74, hp_up=10714,
+                                              atk_up=8462, rec_up=582, sp_up=210))
+        middle, _ = synthesis.calculate(start, [material] * 5, "awake", rules, {},
+                                        capability=0, campaign_active=False)
+        values = middle["awake_param"]
+        self.assertEqual((values["lv"], 2331 + values["hp_up"], 2410 + values["atk_up"],
+                          1027 + values["rec_up"]), (79, 13470, 11147, 1629))
+        for copies in (1, 2):
+            result, _ = synthesis.calculate(target, [material] * copies, "awake", rules, {},
+                                            capability=0, campaign_active=False)
+            awake = result["awake_param"]
+            self.assertEqual([awake[k] for k in ("lv", "hp_up", "atk_up", "rec_up", "sp_up")],
+                             [99, 12839, 9837, 682, 235])
+
+
 class SynthesisLimitTests(SignedRequestCase):
 
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
@@ -488,7 +509,9 @@ class SynthesisTests(unittest.TestCase):
         with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
                 mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
             account_handler.AccountHandler.signed_protocol_post(handler)
-        self.assertEqual(handler.original_response.call_args.args[0]["new_param"]["lv"], 2)
+        # 三星基础 400，同属性 1.5 倍。与同一存档的直接合成一致。
+        result = handler.original_response.call_args.args[0]["new_param"]
+        self.assertEqual((result["exp"], result["lv"]), (600, 5))
 
 
 if __name__ == "__main__":

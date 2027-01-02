@@ -1,4 +1,5 @@
 from game.player import usable_item_count
+import json
 import unittest
 from unittest import mock
 
@@ -10,7 +11,71 @@ from database import core
 from database.activities import Activities
 from game import evolution_inventory
 from game import wallet
-from . import test_simulated_routes
+from . import test_campaign_protocol, test_simulated_routes
+
+
+class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
+    setUp = test_campaign_protocol.CampaignProtocolTests.setUp
+
+    def test_training_offers_have_separate_receipts_and_usable_stock(self):
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=800, money=50000)
+        menu = self.post("request_exchange_anitama", exchange_type=0)
+        rows = [r for r in menu["m_exchange_list"] if r["em_item_id"] in (788, 424)]
+        self.assertEqual([(r["em_item_id"], r["em_item_num"], r["em_price"], r["em_picture_name"])
+                          for r in rows], [(788, 3, 500, "character_14"), (788, 1, 200, "character_05"),
+                                           (424, 1, 100, "character_09")])
+        self.assertEqual(len({r["em_id"] for r in rows}), 3)
+        self.assertEqual(rows[0]["name"], rows[1]["name"] + "×3")
+        balance = menu["m_user_anitama"]
+        for row in rows:
+            info = self.post("request_exchange_anitama_chara_status", em_id=row["em_id"])
+            self.assertEqual(info["char_id"], row["em_item_id"])
+            receipt = self.post("request_exchange_anitama_execute", em_id=row["em_id"])
+            balance -= row["em_price"]
+            self.assertEqual(receipt["new_anitama"], balance)
+        stock = self.post("request_mypage_chara")["stockCharaList"]
+        def units(key):
+            return [dict(char_id=key, serial_no=u["serial_no"]) for u in stock if u["char_id"] == key]
+        self.assertEqual((len(units(788)), len(units(424))), (4, 1))
+        for action, key in (("awake_synth", 788), ("synth", 424)):
+            body = dict(units(1)[0], material=units(key))
+            self.post("request_" + action, synth_json=json.dumps(body))
+        result, = self.post("request_mypage_chara")["stockCharaList"]
+        self.assertEqual(result["awake_param"]["lv"], 4)
+        self.assertEqual(result["lv"], 20)
+
+    def test_bundle_needs_three_empty_slots(self):
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=500)
+        menu = self.post("request_exchange_anitama", exchange_type=0)
+        bundle, = [r for r in menu["m_exchange_list"] if r["em_item_num"] == 3]
+        with mock.patch("game.shop_limits.saved_limits", return_value={"storage": 3}):
+            self.post("request_exchange_anitama_execute", em_id=bundle["em_id"],
+                      expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_FAILED)
+        self.assertEqual(self.post("request_exchange_anitama", exchange_type=0), menu)
+        self.assertEqual(len(self.post("request_stock")["stock_array"]), 1)
+
+    def test_special_materials_require_registered_inventory_definitions(self):
+        with core.connect(self.db) as db, db:
+            db.executemany("INSERT INTO gift_materials(id,category,icon,price,anitama,name,description) "
+                           "VALUES (%s,9,%s,25,2,%s,'test')",
+                           [(801, 73, "虹の龍玉"), (802, 71, "白の龍玉"), (803, 72, "黒の龍玉"),
+                            (804, 72, "別素材"), (805, 71, "黒の龍玉"),
+                            (806, 184, "テストの炎魂"), (807, 185, "テストの氷魂"), (808, 184, "テストの氷魂")])
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=30000)
+        menu = self.post("request_exchange_anitama", exchange_type=1)
+        offers = [r for r in menu["m_exchange_list"] if 801 <= r["em_item_id"] <= 808]
+        self.assertCountEqual([(r["em_item_id"], r["em_price"]) for r in offers],
+                              [(801, 4000), (802, 3000), (803, 3000), (806, 10000), (807, 10000)])
+        for row in offers:
+            self.post("request_exchange_anitama_execute", em_id=row["em_id"])
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], menu["m_user_anitama"] - 30000)
+        self.assertCountEqual([(r["icon_id"], r["ctgry_id"], r["price"], r["anitama"])
+                              for r in evolution_inventory.stock(self.db, "1")],
+                              [(71, 9, 25, 2), (72, 9, 25, 2), (73, 9, 25, 2),
+                               (184, 9, 25, 2), (185, 9, 25, 2)])
 
 
 class ExchangeAnitamaTests(unittest.TestCase):

@@ -315,7 +315,8 @@ class ShopLiveTests(SignedRequestCase):
         def offers(page):
             return self.post("request_exchange_anitama", exchange_type=page)["m_exchange_list"]
         materials, items = offers(1), offers(2)
-        self.assertEqual(len(materials), 35)
+        # 五种属性各八种普通素材，包括「木」。
+        self.assertEqual({m["icon_id"] for m in materials if 5 <= m["icon_id"] <= 44}, set(range(5, 45)))
         material = next(m for m in materials if m["em_item_id"] == 1001)
         self.assertEqual(material["name"], "炎丸薬")
         item = next(m for m in items if m["em_item_id"] == 3)

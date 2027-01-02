@@ -57,11 +57,13 @@ def _update_flags(tx, user, pair, unit, action, row):
 def handle(db, user, action, payload, catalog):
     if action in ("chara_costume_list", "exchange_anitama_chara_status"):
         key = payload.get("em_id")
-        if type(key) is not int or not catalog or key not in catalog:
+        if type(key) is not int or not catalog:
             raise ValueError("unknown character")
         if action == "exchange_anitama_chara_status":
-            shop_catalog.exchange_character(catalog, key)
+            key = shop_catalog.exchange_character(catalog, key)
             return character_definitions.stock_character(catalog, key, db=db)
+        if key not in catalog:
+            raise ValueError("unknown character")
         serial = payload.get("serial_no")
         if type(serial) is not int or serial < 0 or catalog[key].get("resource_only") or key in grace.FOX_IDS:
             raise LookupError("unknown costume target")

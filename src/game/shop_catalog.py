@@ -137,6 +137,16 @@ _EXCHANGE_PICTURES = {
     7628: "character_37", 7632: "character_39", 7634: "character_43",
     8155: "character_44", 8412: "character_49", 8642: "character_50",
 }
+# docs/BILIBILI.md P4 00:47。三只装与单只装共享武将，兑换记录按商品分开。
+_TRAINING_OFFERS = (
+    (3_000_014, 788, 4, "character_14", 500, 3),
+    (788, 788, 4, "character_05", 200, 1),
+    (424, 424, 6, "character_09", 100, 1),
+)
+# P4 07:03、07:24 与原包 UI_icon_item。分类和出售价格须由库存定义提供。
+_SPECIAL_PRICES = {
+    ("虹の龍玉", 73): 4000, ("白の龍玉", 71): 3000, ("黒の龍玉", 72): 3000,
+}
 
 
 def _characters(catalog, resources):
@@ -144,36 +154,52 @@ def _characters(catalog, resources):
     for key in sorted(gacha.pool_ids(catalog)):
         if key < _MATERIAL_BASE:
             by_model.setdefault(catalog[key]["model_id"], key)
+    for offer, key, stars, picture, price, amount in _TRAINING_OFFERS:
+        unit = (catalog or {}).get(key)
+        if (not unit or by_model.get(key) != key or unit["star_level"] != stars
+                or unit["param"]["model_id"] != key or unit["param"]["em_name"].startswith("Character ")):
+            continue
+        if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
+            continue
+        yield offer, key, picture, price, amount
     for model, picture in _EXCHANGE_PICTURES.items():
         key = by_model.get(model)
         if key is None or re.fullmatch(r"Character [0-9]+", catalog[key]["param"]["em_name"]):
             continue
         if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
             continue
-        yield key, picture
+        yield key, key, picture, _PRICE + catalog[key]["param"]["anitama"], 1
 
 
 def exchange_character(catalog, key, resources=None):
-    if key not in dict(_characters(catalog, resources)):
-        raise LookupError("unavailable exchange character")
+    for offer, character, *_ in _characters(catalog, resources):
+        if key == offer:
+            return character
+    raise LookupError("unavailable exchange character")
 
 
 def _offers(catalog, resources, items, materials):
-    for key, picture in _characters(catalog, resources):
+    for offer, key, picture, price, amount in _characters(catalog, resources):
         param = catalog[key]["param"]
-        price = _PRICE + param["anitama"]
-        yield (key, 0, key, param["em_name"], catalog[key]["model_id"], param["em_attribute"],
-               param["rarity_id"], picture, price)
-    for definition in evolution_materials.BY_NAME.values():
-        key = definition[0]
-        if key in materials:
-            yield _MATERIAL_BASE + key, 1, key, materials[key][4], materials[key][1], 0, 0, "", _PRICE
+        name = param["em_name"] + (f"×{amount}" if amount > 1 else "")
+        yield (offer, 0, key, name, catalog[key]["model_id"], param["em_attribute"],
+               param["rarity_id"], picture, price, amount)
+    ordinary = {row[0] for row in evolution_materials.BY_NAME.values()}
+    for key, (_, icon, _, _, name, _) in materials.items():
+        price = _SPECIAL_PRICES.get((name, icon))
+        # 魂的前两个字无法辨清，用原包图标和可读的名称末尾同时核对。
+        if (icon, name[-3:]) in ((184, "の炎魂"), (185, "の氷魂")):
+            price = 10000
+        if price is None and key in ordinary:
+            price = _PRICE
+        if price is not None and 0 < key < _ITEM_BASE - _MATERIAL_BASE:
+            yield _MATERIAL_BASE + key, 1, key, name, icon, 0, 0, "", price, 1
     # Keep a positive net cost even if the entire draw is sold automatically.
     resale = max((catalog[k]["param"]["anitama"] for k in gacha.pool_ids(catalog)), default=0)
     for key in _EXCHANGE_ITEMS:
         if key in items and items[key][0] == key and items[key][1].strip():
             price = _PRICE + _TICKET_DRAWS.get(key, 0) * resale
-            yield _ITEM_BASE + key, 2, key, items[key][1], items[key][4], 0, 0, "", price
+            yield _ITEM_BASE + key, 2, key, items[key][1], items[key][4], 0, 0, "", price, 1
 
 
 class ExchangeDestinationFull(LookupError):
@@ -189,8 +215,8 @@ def exchange(tx, user, action, data, catalog, resources):
         offer = next((row for row in offers if row[0] == key), None)
         if offer is None:
             raise LookupError("unknown exchange offer")
-        _, page, item, *_, price = offer
-        reward = dict(kind=("character", "material", "item")[page], id=item, amount=1, level=1 if page == 0 else 0)
+        _, page, item, *_, price, amount = offer
+        reward = dict(kind=("character", "material", "item")[page], id=item, amount=amount, level=1 if page == 0 else 0)
         if not gifts.fits(tx, user, [reward], items, materials):
             raise ExchangeDestinationFull("exchange destination full")
         after = wallet.change(tx, user, anitama=-price)
@@ -203,13 +229,13 @@ def exchange(tx, user, action, data, catalog, resources):
     if page not in (0, 1, 2):
         raise ValueError("invalid exchange page")
     rows = []
-    for key, tab, item, name, icon, attribute, rare, picture, price in offers:
+    for key, tab, item, name, icon, attribute, rare, picture, price, amount in offers:
         if tab != page:
             continue
         count = tx.value(user, f"exchange.{key}")
         # CPanelBase.setRemain hides the counter only for negative limits.
         rows.append(dict(em_id=key, em_price=price, em_exchange_type=page, em_item_type=page + 1,
-                         em_item_id=item, em_item_level=1, em_item_awake=0, em_item_num=1,
+                         em_item_id=item, em_item_level=1, em_item_awake=0, em_item_num=amount,
                          em_item_limit=-1, em_item_rank=1, item_exchange_num=count, start_date=1,
                          end_date=2147483647, attribute=attribute, rare=rare,
                          icon_id=icon, sort_id=len(rows) + 1, new_flag=not count,

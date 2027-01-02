@@ -366,7 +366,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertNotIn(3, character_evolution.routes(paths, {**catalog, 4: dict(catalog[4], model_id=42)}))
         rules = character_synthesis.load_rules(self.db)
         for stars, level, expected in ((1, 7, 1), (2, 8, 2), (3, 11, 2), (4, 1, 0), (5, 0, 0), (5, 1, 0),
-                                       (5, 81, 40), (6, 1, 0), (6, 40, 26), (6, 99, 66)):
+                                       (5, 81, 40), (6, 1, 0), (6, 40, 30), (6, 78, 58), (6, 99, 74)):
             result = character_evolution.awakening(dict(star_level=stars), catalog[4], level, rules)
             self.assertEqual(result["lv"], expected)
         for sn, level in ((0, 1), (1, 40)):

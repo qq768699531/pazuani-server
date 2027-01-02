@@ -78,12 +78,20 @@ def _apply_awakening(target, materials, rules, current, material_levels, updated
     if current >= maximum:
         raise ValueError("character awakening is at maximum")
     new_level = min(maximum, current + sum(level + 1 for level in material_levels))
-    gain = awakening_bonus(new_level, rules) - awakening_bonus(current, rules)
-    for key in ("hp_up", "atk_up", "rec_up"):
+    # docs/BILIBILI.md P3，氷七星町田辰五郎。只计已观察区间的增量，保留已有加护等加值。
+    param = target["param"]
+    measured = 0
+    if param.get("model_id") == 7688 and param.get("rarity_id") == 7:
+        measured = max(0, new_level - max(current, 74))
+    gain = awakening_bonus(new_level - measured, rules) - awakening_bonus(current, rules)
+    increases = dict(hp_up=gain + 85 * measured, atk_up=gain + 55 * measured, rec_up=gain + 4 * measured)
+    if measured:
+        increases["sp_up"] = measured
+    for key, increase in increases.items():
         value = target["awake_param"].get(key)
         if type(value) is not int or not 0 <= value <= MAX_INT:
             raise ValueError("invalid awakening attribute")
-        updated["awake_param"][key] = value + gain
+        updated["awake_param"][key] = value + increase
         if updated["awake_param"][key] > MAX_INT:
             raise OverflowError("awakening attribute exceeds client range")
     updated["awake_param"]["lv"] = new_level

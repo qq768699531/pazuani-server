@@ -9,8 +9,8 @@ from game.domain.synthesis import awakening_bonus
 
 def fee(stars):
     # MyPageUICharaEvolutionConfirm 读取进化前 Rarity.em_needmoneyev。
-    # 长图「パズあに学園・教師」为五星，其余档沿用项目费率。
-    return 80000 if stars == 5 else 100
+    # docs/BILIBILI.md P3 01:35、07:57，P4 03:46。其余档沿用项目费率。
+    return {4: 30000, 5: 80000, 6: 300000}.get(stars, 100)
 
 
 def routes(db, catalog):
@@ -79,7 +79,8 @@ def awakening(source, target, level, rules):
     elif stars == 5:
         retained = level // 2
     elif stars == 6:
-        retained = level * 2 // 3
+        # docs/BILIBILI.md P2 +78 → +58，P3 +99 → +74。
+        retained = level * 3 // 4
     else:
         raise ValueError("unsupported evolution")
     awake = dict(target["awake_param"])

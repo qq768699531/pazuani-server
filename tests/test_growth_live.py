@@ -247,7 +247,7 @@ class GrowthLiveTests(SignedRequestCase):
     def test_six_holy_and_dark_recipes_consume_the_correct_materials(self):
         self.catalog = character_definitions.load(self.db)
         with core.transaction(self.db, Activities) as tx:
-            wallet.change(tx, "1", money=160000)
+            wallet.change(tx, "1", money=220000)
         for first, base, symbol in ((13, 1040, "聖"), (17, 1030, "魔")):
             recipes = ((("丸薬", "の枝"), [1, 2]),
                        (("の般若仮面", "の般若仮面", "の家紋"), [3, 3, 4]),
@@ -268,7 +268,7 @@ class GrowthLiveTests(SignedRequestCase):
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
         rates = self.post("request_lvup_param")["rarity"]
         fees = {r["rarity_id"]: r["em_needmoneyev"] for r in rates}
-        self.assertEqual((fees[3], fees[5]), (100, 80000))
+        self.assertEqual([fees[i] for i in (3, 4, 5, 6)], [100, 30000, 80000, 300000])
         for selection, (char, symbol) in enumerate(((1, "炎"), (5, "氷"), (9, "嵐"))):
             user = str(50 + selection)
             self.post("request_savedata_create", user, character_id=selection, inviteCode="")
@@ -345,7 +345,7 @@ class GrowthLiveTests(SignedRequestCase):
         self.add_ingredients(["氷丸薬", "氷の枝", "氷の般若仮面", "氷の般若仮面", "氷の家紋",
                               "氷の魂", "氷の魂", "氷の印籠", "氷の印籠", "氷の神酒"], user)
         with core.transaction(self.db, Activities) as tx:
-            wallet.change(tx, user, money=80000)
+            wallet.change(tx, user, money=110000)
         # PazuB 6.3.0 sends one entry per item, including repeated ingredients.
         for src, ids in [(5, [1021, 1022]), (6, [1023, 1023, 1024]), (7, [1025, 1025, 1026, 1026, 1027])]:
             if src > 5:
@@ -358,7 +358,7 @@ class GrowthLiveTests(SignedRequestCase):
             self.assertEqual([m["item_id"] for m in preview["material_array"]], ids)
             balance = wallet.balance(self.db, user)["money"]
             self.compose(user, src, preview)
-            fee = 80000 if src == 7 else 100
+            fee = {5: 100, 6: 30000, 7: 80000}[src]
             self.assertEqual(wallet.balance(self.db, user)["money"], balance - fee)
             unit, = self.post("request_mypage_chara", user)["stockCharaList"]
             self.assertEqual((unit["char_id"], unit["lv"], unit["grace_num"], unit["grace"]), (src + 1, 1, 1, [orb]))
@@ -378,6 +378,8 @@ class GrowthLiveTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, user)
         unit = character_definitions.stock_character(self.catalog, 2, 0, db=self.db)
         unit.update(lv=40, grace_num=2, grace=[orb], favorites=1)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, user, money=30000)
         inventory_fixtures.grant(self.db, user, unit)
         self.add_ingredients(["炎の般若仮面", "炎の般若仮面", "炎の家紋"], user)
         preview = self.post("request_evo_chara_id", user, em_id=2, awake_lv=0)
@@ -396,12 +398,12 @@ class GrowthLiveTests(SignedRequestCase):
         preview = self.post("request_evo_chara_id", em_id=2, awake_lv=0)
         self.assertEqual([m["item_id"] for m in preview["material_array"]], [1003, 1003, 1004])
         self.add_ingredients(["炎の般若仮面", "炎の般若仮面", "炎の家紋"])
-        fixtures.update_wallet(self.db, "1", 99, 0)
+        fixtures.update_wallet(self.db, "1", 29999, 0)
         inventory = self.post("request_evo_item_stock")
         self.compose("1", 2, preview, expected=400)
         self.assertEqual(self.post("request_evo_item_stock"), inventory)
-        self.assertEqual(self.money(), 99)
-        fixtures.update_wallet(self.db, "1", 100, 0)
+        self.assertEqual(self.money(), 29999)
+        fixtures.update_wallet(self.db, "1", 30000, 0)
         self.assertEqual(self.compose("1", 2, preview)["ryo"], 0)
         self.assertFalse(any(x["evo_item_num"] for x in self.post("request_evo_item_stock")["item_array"]))
 
