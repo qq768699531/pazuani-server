@@ -1,7 +1,7 @@
 from collections import Counter
 from itertools import product
 
-from game.evolution_materials import BY_NAME
+from game.evolution_materials import BY_NAME, SPECIAL_MATERIALS
 from tools import build_awakening_rules
 from tools.character_data import character_reference
 from tools.character_data.character_sources import research_data
@@ -74,8 +74,16 @@ def ordinary_recipes(routes):
 
 
 def complete_recipes(data):
+    # docs/BILIBILI.md P3 07:52。仅当库中两端身份均匹配时由 routes 开放。
+    routes = data["evolution_routes"]["rows"]
+    if not any(row[:2] == [5028, 7687] for row in routes):
+        routes.append([5028, 7687, "を組の頭・町田辰五郎", 6, 5029, 7688, "禁裏御守衛総督・町田辰五郎", 7])
     rows = data["evolution_recipes"]["rows"]
     existing = {(book, model) for book, model, *_ in rows}
+    if (5028, 7687) not in existing:
+        slots = ("青の龍玉", "青の龍玉", "白の龍玉", "黒の龍玉", "虹の龍玉")
+        rows.extend([5028, 7687, slot, SPECIAL_MATERIALS[name][0], name]
+                    for slot, name in enumerate(slots, 1))
     for (book, model), names in sorted(ordinary_recipes(data["evolution_routes"]["rows"]).items()):
         if (book, model) not in existing:
             rows.extend([book, model, slot, BY_NAME[name][0], name]

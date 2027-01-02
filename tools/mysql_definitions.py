@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from game.evolution_materials import BY_NAME, PLUS_MATERIALS
+from game.evolution_materials import BY_NAME, PLUS_MATERIALS, SPECIAL_MATERIALS
 from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS
@@ -50,7 +50,7 @@ def initialize(pool):
 
 def initial_rows():
     return [(key, category, icon, price, orbs, name, description)
-            for name, (key, icon, category, price, orbs, description) in (BY_NAME | PLUS_MATERIALS).items()]
+            for name, (key, icon, category, price, orbs, description) in (BY_NAME | PLUS_MATERIALS | SPECIAL_MATERIALS).items()]
 
 
 def initialize_schema(pool):

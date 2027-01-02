@@ -40,7 +40,19 @@
 | 銅たぬき（覚醒用） | 200 | 四星、单只图，与上行并存 |
 | 上級金ねこ（強化用） | 100 | 六星、单只图，候选模型 424 |
 
-[07:03](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=4&t=423) 可见炎魂、氷魂、嵐魂图标，炎与氷两行各 10000，嵐的价格未完整入画。[07:24](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=4&t=444) 可见虹の龍玉 4000、白の龍玉 3000、黒の龍玉 3000。片段可确认价签，不能确定服务端物品编号、兑换次数限制、到账路径或整期货架。
+[P1 04:30–04:37](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=1&t=270) 和 [P4 07:10–07:26](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=4&t=430) 的素材页连续滚动，部分行滑过很快。名称和价签结合两段读取，图标按原包 UI_icon_item 对照。
+
+| 素材 | 每件あに玉 | 证据限制 |
+| --- | ---: | --- |
+| 日輪の炎魂、氷魂、嵐魂、魔魂、聖魂 | 10000 | 首字按画面读作「日」。紫色魔魂为 188，黄色聖魂为 187。 |
+| 誠の心得 | 3000 | 黄色卷轴和紫笔，图标 190。 |
+| 武田、上杉、伊達、徳川、織田、豊臣、明智、今川、毛利、最上、大友、島津、斎藤、朝倉、浅井、北条、長宗我部、三好、龍造寺各氏家紋 | 10000 | 「朝倉氏家紋」另见 FC2 记录，图案为三朵花。 |
+| 明智、毛利、斎藤、朝倉、浅井、北条、大友、島津、長宗我部、三好、龍造寺各氏家紋＋ | 20000 | 图集中其他带＋的家纹未读到价签。 |
+| 虹の龍玉、白の龍玉、黒の龍玉 | 4000、3000、3000 | [P4 07:26](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=4&t=446) 白玉确认框 3000。[P1 04:46](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=1&t=286) 龍造寺氏家紋＋后直接接白玉。 |
+
+[P3 07:52](https://www.bilibili.com/video/BV1ybrcB2EvP/?p=3&t=472) 町田的五格依次为蓝、蓝、白、黑、虹。蓝色图标 67，FC2 同类有「炎の龍玉」「魔の龍玉」，蓝色未见原名和价签。用户允许暂用「青の龍玉」，只作进化材料。图标 67 还被项目早期拟定的嵐の神酒＋使用，不能据此合并库存。
+
+录像未展示出售额、分类、服务端编号及完整限购规则。用户决定沿用每件出售 1 両、0 あに玉，按图标属性归类，无属性另组。
 
 ## 从素材选择到七星
 
@@ -66,6 +78,18 @@
 [大冒险抽卡 P2 04:11](https://www.bilibili.com/video/BV1HLiABiEQG/?p=2&t=251)在武将面板上打开说明弹窗。[06:41](https://www.bilibili.com/video/BV1HLiABiEQG/?p=2&t=401)与[08:21](https://www.bilibili.com/video/BV1HLiABiEQG/?p=2&t=501)两张氷属性卡同为 Lv30、COST 20，全体攻击分别显示 400% 和 300%。不能靠属性、等级与 COST 唯一确定必杀倍率。
 
 ## 玩法和结算
+
+[双六资源队 P2 04:37](https://www.bilibili.com/video/BV1JYBdBQEYS/?p=2&t=277) 助战确认有出击、关卡信息和返回三个入口。[08:25](https://www.bilibili.com/video/BV1JYBdBQEYS/?p=2&t=505) 战点结算 7400 両和 504 EXP，另见两个金色图标。[10:07](https://www.bilibili.com/video/BV1JYBdBQEYS/?p=2&t=607) 出现第 77 圈的周回奖励提示。[13:02–13:27](https://www.bilibili.com/video/BV1JYBdBQEYS/?p=2&t=782) 礼物箱有来自其他玩家的钥匙、神符及达摩图标，不能逐项关联到第 77 圈。
+
+[妖魔符 P8 02:38](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=158) 活动合战「【妖魔符】を獲得せよ！」列出士气和战数。三档各见一次结算，数量包含当次编成与活动条件。
+
+| 录像 | 士气 | 战数 | 両 | EXP | 妖魔符 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [初级 01:21](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=81) | 10 | 2 | 750 | 152 | 6 |
+| [中级 02:19](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=139) | 20 | 2 | 5850 | 618 | 11 |
+| [上级 03:37](https://www.bilibili.com/video/BV17MWvzME7P/?p=8&t=217) | 30 | 3 | 5200 | 1388 | 17 |
+
+[双六 P5](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=5) 展示骰子 1 至 6 的演出，不能判断概率。[P4 00:53](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=53)、[01:56](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=116)、[03:09](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=189) 三次战点结算分别为 63946 両和 0 EXP、0 両和 0 EXP、17320 両和 906 EXP，第三次另见两张武将图标。[03:32–03:36](https://www.bilibili.com/video/BV1RtWCzxEnb/?p=4&t=212) 在地图选择好友赠送「不可思議な神符」×3，出现送达提示。未见收件方入库画面。
 
 | 录像 | 可见操作与结果 |
 | --- | --- |

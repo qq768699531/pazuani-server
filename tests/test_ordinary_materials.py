@@ -35,6 +35,9 @@ class OrdinaryMaterials(TestCase):
         self.assertEqual(recipes[2, 2], ["炎の般若仮面", "炎の般若仮面", "炎の家紋"])
         self.assertNotIn((144, 164), recipes)
         self.assertNotIn((547, 591), recipes)
+        self.assertIn([5028, 7687, "を組の頭・町田辰五郎", 6, 5029, 7688, "禁裏御守衛総督・町田辰五郎", 7],
+                      data["evolution_routes"]["rows"])
+        self.assertEqual(recipes[5028, 7687], ["青の龍玉", "青の龍玉", "白の龍玉", "黒の龍玉", "虹の龍玉"])
 
 
 class TreeEvolution(SignedRequestCase):

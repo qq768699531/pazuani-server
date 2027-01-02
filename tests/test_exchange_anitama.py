@@ -17,6 +17,37 @@ from . import test_campaign_protocol, test_simulated_routes
 class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
     setUp = test_campaign_protocol.CampaignProtocolTests.setUp
 
+    def test_crest_and_soul_price_tags_require_matching_icons(self):
+        with core.connect(self.db) as db, db:
+            db.executemany("INSERT INTO gift_materials(id,category,icon,price,anitama,name,description) "
+                           "VALUES (%s,9,%s,25,2,%s,'test')",
+                           [(821, 186, "日輪の嵐魂"), (822, 188, "日輪の魔魂"), (823, 187, "日輪の聖魂"),
+                            (824, 102, "武田氏家紋"), (825, 137, "島津氏家紋"), (826, 138, "島津氏家紋＋"),
+                            (827, 137, "島津氏家紋＋"), (828, 105, "武田氏家紋＋"), (829, 187, "日輪の魔魂")])
+        rows = self.post("request_exchange_anitama", exchange_type=1)["m_exchange_list"]
+        self.assertCountEqual([(r["em_item_id"], r["em_price"]) for r in rows if 821 <= r["em_item_id"] <= 829],
+                              [(821, 10000), (822, 10000), (823, 10000), (824, 10000), (825, 10000), (826, 20000)])
+
+    def test_recorded_shelf_and_sale_in_fresh_database(self):
+        rows = self.post("request_exchange_anitama", exchange_type=1)["m_exchange_list"]
+        special = {r["icon_id"]: r for r in rows if r["icon_id"] > 44}
+        self.assertEqual(len(rows), 79)
+        self.assertEqual(len(special), 39)
+        self.assertEqual({r["attribute"] for r in rows}, {-1})
+        self.assertNotIn(67, special)
+        self.assertEqual([special[i]["em_price"] for i in (190, 129, 130, 73, 71, 72)],
+                         [3000, 10000, 20000, 4000, 3000, 3000])
+        self.assertEqual(special[129]["name"], "朝倉氏家紋")
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=30000)
+        for icon in (187, 188, 73):
+            self.post("request_exchange_anitama_execute", em_id=special[icon]["em_id"])
+        stock = evolution_inventory.stock(self.db, "1")
+        self.assertCountEqual([(m["icon_id"], m["ctgry_id"], m["price"], m["anitama"]) for m in stock],
+                              [(187, 5, 1, 0), (188, 4, 1, 0), (73, 6, 1, 0)])
+        result = evolution_inventory.sell(self.db, "1", special[73]["em_item_id"], 1)
+        self.assertEqual((result["sell_money"], result["sell_anitama"]), (1, 0))
+
     def test_training_offers_have_separate_receipts_and_usable_stock(self):
         with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=800, money=50000)
@@ -62,7 +93,7 @@ class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
                            "VALUES (%s,9,%s,25,2,%s,'test')",
                            [(801, 73, "虹の龍玉"), (802, 71, "白の龍玉"), (803, 72, "黒の龍玉"),
                             (804, 72, "別素材"), (805, 71, "黒の龍玉"),
-                            (806, 184, "テストの炎魂"), (807, 185, "テストの氷魂"), (808, 184, "テストの氷魂")])
+                            (806, 184, "日輪の炎魂"), (807, 185, "日輪の氷魂"), (808, 184, "日輪の氷魂")])
         with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=30000)
         menu = self.post("request_exchange_anitama", exchange_type=1)

@@ -143,10 +143,6 @@ _TRAINING_OFFERS = (
     (788, 788, 4, "character_05", 200, 1),
     (424, 424, 6, "character_09", 100, 1),
 )
-# P4 07:03、07:24 与原包 UI_icon_item。分类和出售价格须由库存定义提供。
-_SPECIAL_PRICES = {
-    ("虹の龍玉", 73): 4000, ("白の龍玉", 71): 3000, ("黒の龍玉", 72): 3000,
-}
 
 
 def _characters(catalog, resources):
@@ -186,14 +182,12 @@ def _offers(catalog, resources, items, materials):
                param["rarity_id"], picture, price, amount)
     ordinary = {row[0] for row in evolution_materials.BY_NAME.values()}
     for key, (_, icon, _, _, name, _) in materials.items():
-        price = _SPECIAL_PRICES.get((name, icon))
-        # 魂的前两个字无法辨清，用原包图标和可读的名称末尾同时核对。
-        if (icon, name[-3:]) in ((184, "の炎魂"), (185, "の氷魂")):
-            price = 10000
+        price = evolution_materials.EXCHANGE_PRICES.get((name, icon))
         if price is None and key in ordinary:
             price = _PRICE
         if price is not None and 0 < key < _ITEM_BASE - _MATERIAL_BASE:
-            yield _MATERIAL_BASE + key, 1, key, name, icon, 0, 0, "", price, 1
+            # CPanelBase.setAttributeMark (0x717D68) 为 0–5 绘制属性，P4 素材行不带标记。
+            yield _MATERIAL_BASE + key, 1, key, name, icon, -1, 0, "", price, 1
     # Keep a positive net cost even if the entire draw is sold automatically.
     resale = max((catalog[k]["param"]["anitama"] for k in gacha.pool_ids(catalog)), default=0)
     for key in _EXCHANGE_ITEMS:
