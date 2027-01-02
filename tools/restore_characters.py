@@ -451,12 +451,15 @@ def _restore_special(db, row, attribute, model, identifier):
     _, name, shape, rate = puzzle_rules.SPECIALS[geo - 1]
     old = (f"総大将・助っ人限定。{puzzle_rules.ATTRIBUTES[attribute]}のブロック{shape.count('#')}個を"
            f"図の形にそろえて敵全体を攻撃する。基本倍率×{rate:g}。")
-    if (row["special"], row["specialText"]) not in ((name, old), puzzle_rules.special_text(geo, attribute)):
+    if (row["special"], row["specialText"]) not in (
+            (name, old), puzzle_rules.legacy_special_text(geo, attribute), puzzle_rules.special_text(geo)):
         raise ValueError(f"special mismatch for {model}")
+    _, description = puzzle_rules.special_text(geo)
+    _, legacy = puzzle_rules.legacy_special_text(geo)
     special = db.execute("""
         SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id
-        WHERE e.em_geo=%s AND s.name=%s AND s.description=%s ORDER BY s.id LIMIT 1
-    """, (geo, *puzzle_rules.special_text(geo))).fetchone()
+        WHERE e.em_geo=%s AND s.name=%s AND s.description IN (%s, %s) ORDER BY s.id LIMIT 1
+    """, (geo, name, description, legacy)).fetchone()
     if not special:
         raise ValueError(f"missing default special for {model}")
     special_id = special[0]

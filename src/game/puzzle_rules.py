@@ -182,7 +182,19 @@ def special_rules():
             for index, (symbol, name, shape, rate) in enumerate(SPECIALS)]
 
 
+_FULLWIDTH_DIGITS = str.maketrans("0123456789", "０１２３４５６７８９")
+
+
 def special_text(geo, attribute=None):
+    if geo == 0:
+        return "なし", ""
+    _, name, _, rate = SPECIALS[geo - 1]
+    # [原版面板](../../docs/VIDEO_923.md) 将基础威力与图标加成分开显示。
+    percent = str(int(rate * 100)).translate(_FULLWIDTH_DIGITS)
+    return name, f"全体攻撃を行い\n威力が{percent}％になる"
+
+
+def legacy_special_text(geo, attribute=None):
     _, name, _, rate = SPECIALS[geo - 1]
     color = "同じ属性" if attribute is None else ATTRIBUTES[attribute]
     line_break = "" if attribute is None else "\n"
@@ -191,12 +203,17 @@ def special_text(geo, attribute=None):
 
 # A character can override the default shape. Preserve manually edited text as a pair.
 _DEFAULT_SPECIALS = {special_text(i) for i in range(1, len(SPECIALS) + 1)}
+_DEFAULT_SPECIALS.update(legacy_special_text(i, attr) for i in range(1, len(SPECIALS) + 1)
+                         for attr in (None, *range(len(ATTRIBUTES))))
 
 
 def display_special(param, attribute):
     geo = param["em_geo"]
     prefix = "【生成】" if param["em_spatname"].startswith("【生成】") else ""
-    if ((param["em_spatname"].removeprefix(prefix), param["em_spatinst"]) not in _DEFAULT_SPECIALS
+    pair = param["em_spatname"].removeprefix(prefix), param["em_spatinst"]
+    if geo == 0 and pair == ("なし", "なし"):
+        return {**param, "em_spatinst": ""}
+    if (pair not in _DEFAULT_SPECIALS
             or not 1 <= geo <= len(SPECIALS) or attribute not in range(5)):
         return param
     name, description = special_text(geo, attribute)

@@ -548,9 +548,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[5023]["star_id"], 4)
         for field in ("em_hpmini", "em_atmini", "em_remini", "em_cnat", "rarity_id"):
             self.assertEqual(catalog[5007]["param"][field], before[5007]["param"][field])
-        # The generated move description follows the restored attribute.
-        self.assertEqual(catalog[5007]["param"]["em_spat"]["em_geo"],
-                         before[5007]["param"]["em_spat"]["em_geo"])
+        self.assertEqual(catalog[5007]["param"]["em_spat"], before[5007]["param"]["em_spat"])
         param = catalog[801]["param"]
         self.assertEqual((param["cost"], param["em_hpmini"], param["em_hpmax"]), (22, 1186, 2193))
         self.assertEqual(param["em_cnat"]["em_cnatname"], "背水の陣LV3")
@@ -562,7 +560,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
         self.assertEqual(restore_characters.restore(self.path, rates_only=True), [])
         self.assertEqual(param["em_spat"]["em_geo"], 13)
-        self.assertIn("聖", param["em_spat"]["em_spatinst"])
+        self.assertEqual(param["em_spat"]["em_spatinst"], "全体攻撃を行い\n威力が４００％になる")
         detail = admin_database.character_detail(self.path, 801)
         admin_database.update_character_statistics(self.path, 801, {"cost": "17"}, detail["statistics_revision"])
         updated = character_definitions.load(self.path)[801]

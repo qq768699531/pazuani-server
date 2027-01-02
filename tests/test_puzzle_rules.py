@@ -44,22 +44,28 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual(puzzle_rules.display_special(param, 1)["em_spatinst"], "custom")
         self.assertEqual(len({r["name"] for r in rules}), 20)
         self.assertTrue(all(not r["name"].isascii() for r in rules))
+        percentages = ("１００", "１００", "１５０", "１５０", "１５０", "２００", "２００", "２００", "２００", "２００",
+                       "３００", "３００", "４００", "４００", "５００", "１５０", "１５０", "３００", "３００", "６００")
         for geo, rule in enumerate(rules, 1):
-            for attr, color in enumerate(puzzle_rules.ATTRIBUTES):
-                name, text = puzzle_rules.special_text(2)
-                old = dict(em_geo=geo, em_spatname=name, em_spatinst=text)
+            expected = f"全体攻撃を行い\n威力が{percentages[geo - 1]}％になる"
+            self.assertEqual(puzzle_rules.special_text(geo), (rule["name"], expected))
+            for attr in range(5):
+                old = dict(em_geo=geo, em_spatname="兜割",
+                           em_spatinst="総大将・助っ人限定。同じ属性の陣形で敵全体を攻撃。基本倍率×1。")
                 result = puzzle_rules.display_special(old, attr)
                 self.assertEqual(result["em_spatname"], rule["name"])
-                self.assertIn(color, result["em_spatinst"])
-                self.assertNotIn("個", result["em_spatinst"])
-                self.assertEqual(result["em_spatinst"].splitlines(), [
-                    f"総大将・助っ人限定。{color}の陣形で敵全体を攻撃。",
-                    f"基本倍率×{rule['rate']:g}。",
-                ])
-                self.assertIn("敵全体", result["em_spatinst"])
-                self.assertIn(f"×{rule['rate']:g}", result["em_spatinst"])
+                self.assertEqual(result["em_spatinst"], expected)
                 old["em_spatname"] = "custom"
                 self.assertEqual(puzzle_rules.display_special(old, attr), old)
+
+    def test_generated_special_and_no_shape(self):
+        old = dict(em_geo=13, em_spatname="【生成】神送り",
+                   em_spatinst="総大将・助っ人限定。氷の陣形で敵全体を攻撃。\n基本倍率×4。")
+        self.assertEqual(puzzle_rules.display_special(old, 1),
+                         dict(old, em_spatinst="全体攻撃を行い\n威力が４００％になる"))
+        empty = dict(em_geo=0, em_spatname="なし", em_spatinst="")
+        self.assertEqual(puzzle_rules.display_special(dict(empty, em_spatinst="なし"), 0), empty)
+        self.assertEqual(puzzle_rules.display_special(empty, 0), empty)
 
     def test_effects_reach_all_four_slots_and_existing_party_without_rewriting_stock(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -99,6 +105,7 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual(param["em_cnat"]["em_cnat_red"], 0.1)
             self.assertAlmostEqual(1 + param["em_cnat"]["em_cnat_red"], 1.1)
             self.assertEqual(param["em_spat"]["em_spatname"], "天突")
+            self.assertEqual(param["em_spat"]["em_spatinst"], "全体攻撃を行い\n威力が６００％になる")
             self.assertEqual(stock, original)
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):
