@@ -29,7 +29,13 @@ _PLUS_CRESTS = {
     "北条": 134, "大友": 136, "島津": 138, "長宗我部": 144, "三好": 145, "龍造寺": 146,
 }
 
-# (图标, 分类, 兑换价)。分类和出售额沿用项目规则。青玉只有配方证据。
+# docs/BILIBILI.md P1 04:37 炎玉价签；用户确认同品级同价。只含普通属性纹章，不含＋、阴阳或虹。
+ATTRIBUTE_ORBS = {
+    "炎の龍玉": (66, 1), "青の龍玉": (67, 3), "嵐の龍玉": (68, 2),
+    "聖の龍玉": (69, 5), "魔の龍玉": (70, 4),
+}
+
+# (图标, 分类, 兑换价)。分类和出售额沿用项目规则。
 _SPECIAL = {
     "日輪の炎魂": (184, 1, 10000), "日輪の氷魂": (185, 3, 10000),
     "日輪の嵐魂": (186, 2, 10000), "日輪の魔魂": (188, 4, 10000), "日輪の聖魂": (187, 5, 10000),
@@ -37,14 +43,14 @@ _SPECIAL = {
     **{clan + "氏家紋": (icon, 6, 10000) for clan, icon in _CRESTS.items()},
     **{clan + "氏家紋＋": (icon, 6, 20000) for clan, icon in _PLUS_CRESTS.items()},
     "虹の龍玉": (73, 6, 4000), "白の龍玉": (71, 5, 3000), "黒の龍玉": (72, 4, 3000),
-    "青の龍玉": (67, 3, None),
+    **{name: (icon, category, 2500) for name, (icon, category) in ATTRIBUTE_ORBS.items()},
 }
 SPECIAL_MATERIALS = {
     name: (2000 + icon, icon, category, 1, 0, "")
     for name, (icon, category, _) in _SPECIAL.items()
 }
 EXCHANGE_PRICES = {
-    (name, icon): price for name, (icon, _, price) in _SPECIAL.items() if price is not None
+    (name, icon): price for name, (icon, _, price) in _SPECIAL.items()
 }
 # docs/BILIBILI.md P4 07:10–07:26：素材页按货架顺序展示，物品编号不是排序号。
 EXCHANGE_ORDER = {item: index for index, item in enumerate(EXCHANGE_PRICES, 1)}

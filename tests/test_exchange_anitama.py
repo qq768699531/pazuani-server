@@ -10,9 +10,10 @@ from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 from database import core
 from database.activities import Activities
 from game import character_definitions, character_inventory, evolution_inventory
-from game import wallet
+from game import gifts, wallet
+from tools import rds
 from tools.character_data import character_reference
-from . import fixtures, test_campaign_protocol, test_simulated_routes
+from . import test_campaign_protocol, test_simulated_routes
 
 
 class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
@@ -32,11 +33,13 @@ class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
     def test_recorded_shelf_and_sale_in_fresh_database(self):
         rows = self.post("request_exchange_anitama", exchange_type=1)["m_exchange_list"]
         special = {r["icon_id"]: r for r in rows if r["icon_id"] > 44}
-        self.assertEqual(len(rows), 79)
-        self.assertEqual(len(special), 39)
-        self.assertEqual([r["name"] for r in rows[-3:]], ["虹の龍玉", "白の龍玉", "黒の龍玉"])
+        self.assertEqual(len(rows), 84)
+        self.assertEqual(len(special), 44)
+        self.assertEqual([r["name"] for r in rows[-8:-5]], ["虹の龍玉", "白の龍玉", "黒の龍玉"])
         self.assertEqual({r["attribute"] for r in rows}, {-1})
-        self.assertNotIn(67, special)
+        self.assertEqual([(r["em_item_id"], r["name"], r["em_price"]) for r in rows[-5:]],
+                         [(2066, "炎の龍玉", 2500), (2067, "青の龍玉", 2500), (2068, "嵐の龍玉", 2500),
+                          (2069, "聖の龍玉", 2500), (2070, "魔の龍玉", 2500)])
         self.assertEqual([special[i]["em_price"] for i in (190, 129, 130, 73, 71, 72)],
                          [3000, 10000, 20000, 4000, 3000, 3000])
         self.assertEqual(special[129]["name"], "朝倉氏家紋")
@@ -57,11 +60,10 @@ class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
                 db.execute("UPDATE characters SET name=%s,star_id=%s WHERE id=%s", (name, stars, model))
         self.catalog = character_definitions.load(self.db)
         with core.transaction(self.db, Activities) as tx:
-            wallet.change(tx, "1", anitama=10000, money=300000)
+            wallet.change(tx, "1", anitama=15000, money=300000)
             base = character_inventory.GrantBatch(tx, "1", self.catalog).grant(7687, level=80)
         menu = self.post("request_exchange_anitama", exchange_type=1)
         offers = {r["name"]: r["em_id"] for r in menu["m_exchange_list"]}
-        self.assertNotIn("青の龍玉", offers)
         balance = menu["m_user_anitama"]
         for name, price in (("虹の龍玉", 4000), ("白の龍玉", 3000), ("黒の龍玉", 3000)):
             receipt = self.post("request_exchange_anitama_execute", em_id=offers[name])
@@ -75,9 +77,44 @@ class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
                        material_array=json.dumps([dict(item_type=2, item_id=m["item_id"], item_sn=-1)
                                                   for m in preview["material_array"]]))
         self.post("request_evo_compo", **request, expected=400)
-        fixtures.insert_evolution_item(self.db, "1", 2067, 2, 1, (3, 67, 1, 0, "青の龍玉", ""))
+        for count in (1, 2):
+            receipt = self.post("request_exchange_anitama_execute", em_id=offers["青の龍玉"])
+            self.assertEqual(receipt["new_anitama"], balance - 2500 * count)
+            preview = self.post("request_evo_chara_id", em_id=7687, awake_lv=0)
+            self.assertEqual([m["num"] for m in preview["material_array"]], [count, count, 1, 1, 1])
+            if count == 1:
+                self.post("request_evo_compo", **request, expected=400)
         self.post("request_evo_compo", **request)
         self.assertFalse(any(r["evo_item_num"] for r in self.post("request_evo_item_stock")["item_array"]))
+
+    def test_existing_catalog_adds_missing_orbs_once_without_overwriting_edits(self):
+        with core.connect(self.db) as db, db:
+            db.execute("DELETE FROM gift_materials WHERE id IN (2066,2068,2069,2070)")
+            db.execute("UPDATE gift_materials SET description='edited' WHERE id=2067")
+        before = gifts.configuration(self.db, self.catalog)[0]
+        self.assertEqual(rds.install_dragon_orbs(self.db), [2066, 2068, 2069, 2070])
+        self.assertEqual(rds.install_dragon_orbs(self.db), [])
+        version, _, _, materials = gifts.configuration(self.db, self.catalog)
+        self.assertEqual(int(version), int(before) + 1)
+        self.assertEqual(next(m["description"] for m in materials if m["id"] == 2067), "edited")
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=12500)
+        menu = self.post("request_exchange_anitama", exchange_type=1)
+        for row in menu["m_exchange_list"][-5:]:
+            self.post("request_exchange_anitama_execute", em_id=row["em_id"])
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], menu["m_user_anitama"] - 12500)
+        self.assertCountEqual([(r["evo_item_id"], r["icon_id"], r["evo_item_num"])
+                               for r in self.post("request_evo_item_stock")["item_array"]],
+                              [(2066, 66, 1), (2067, 67, 1), (2068, 68, 1), (2069, 69, 1), (2070, 70, 1)])
+
+    def test_conflicting_orb_id_aborts_the_whole_import(self):
+        with core.connect(self.db) as db, db:
+            db.execute("DELETE FROM gift_materials WHERE id=2066")
+            db.execute("UPDATE gift_materials SET name='別素材' WHERE id=2070")
+        before = gifts.configuration(self.db, self.catalog)
+        with self.assertRaisesRegex(ValueError, "2070"):
+            rds.install_dragon_orbs(self.db)
+        self.assertEqual(gifts.configuration(self.db, self.catalog), before)
 
     def test_training_offers_have_separate_receipts_and_usable_stock(self):
         with core.transaction(self.db, Activities) as tx:
