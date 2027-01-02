@@ -1,5 +1,7 @@
 # 协作约定
 
+跨工具协作时，项目规则与经验以仓库内文档和对应技能（[服务端](.agents/skills/pazuani-server/SKILL.md)、[客户端](.agents/skills/pazuani-client/SKILL.md)）为准，不依赖 GitHub Copilot 记忆。
+
 ## 代码即文档
 
 - 资料目录只保留来源、原始证据、版本差异和无法消解的冲突。区分直接观察、资料推断、用户决定和未知项。
