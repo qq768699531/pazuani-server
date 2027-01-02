@@ -105,12 +105,6 @@ def _tough_top(tx, user):
                 tough_enemy_data=rows, advPartId=0, advPartPlayFlag=0)
 
 
-def _clear_response(status, count, money, xp, earned):
-    return dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,
-                survivla_get_item=earned, get_money=money, get_exp=xp, get_item_array=[], grace_array=[],
-                puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
-
-
 def tough_clear(tx, user, data, area):
     # MyPageDirector reports the damage before MyPageResult requests the
     # ordinary result layout. The killing blow has already paid everything.
@@ -164,7 +158,7 @@ def _tough(tx, user, action, data, catalog):
             raids.give_medals(tx, user, "tough_medal", medals * bonus // 10000)
             money, xp = puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty)
             status = battles.award(tx, user, money, xp)
-            run["clear"] = _clear_response(status, count, money, xp, [])
+            run["clear"] = battles.clear_response(status, count, money, xp)
             tx.store(user, "battle.mission", dict(key=run["key"], area=area))
             friends.record_support(tx, user, run["support"])
         tx.store(user, f"tough.hp.{difficulty}", None if damage >= hp else hp - damage)
@@ -363,7 +357,7 @@ def survival_battle(tx, user, data, area):
     # these items separately from get_money. Pay the recorded amounts once.
     status = battles.award(tx, user, _survival_money(run), xp)
     friends.record_support(tx, user, run["support"])
-    result = _clear_response(status, count, 0, xp, run["earned"])
+    result = battles.clear_response(status, count, 0, xp, earned=run["earned"])
     tx.store(user, "survival.battle", dict(run, settled=True, clear=result))
     tx.store(user, "battle.mission", dict(key=run["key"], area=run["area"]))
     return result

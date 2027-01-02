@@ -10,8 +10,8 @@ from database.activities import Activities
 import database.campaigns
 from game import special_hunts
 from game import (
-    battle_drops, battles, cat_battles, character_inventory, counters, gacha, gifts, grace_battles, player,
-    battle_stages, server_clock, stage_rewards, story_progress, tutorial_catalog, weekday_battles,
+    battle_drops, battles, cat_battles, character_inventory, counters, friends, gacha, gifts, grace_battles, player,
+    battle_stages, puzzle_rules, server_clock, stage_rewards, story_progress, tutorial_catalog, weekday_battles,
 )
 from game.domain.numeric_rules import is_client_int
 from game.player import consume_item, usable_item_count
@@ -342,6 +342,26 @@ def no_story(db, user, catalog, area):
     if not row.get("no_story"):
         return None
     return dict(advPartId=0, area_id=area, top_event_id=0, start_event_id=0, end_event_id=0, home_event_id=0)
+
+
+def settle(tx, user, paid, catalog):
+    area = paid["area"]
+    road = area in grace_battles.AREAS
+    money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
+    units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=not road)
+    award = battles.award(tx, user, money, xp)
+    friends.record_support(tx, user, paid["support"])
+    count = counters.add(tx, user, f"battle.clear.{area}", 1)
+    if area in weekday_battles.AREAS:
+        weekday_battles.record_clear(tx, user)
+    tx.store(user, "battle.capture", paid["capture"])
+    tx.store(user, "normal.battle", None)
+    result = battles.clear_response(award, count, money, xp, units=units, materials=materials)
+    if road:
+        result["grace_array"] = grace_battles.settle(tx, user, paid, units)
+    if count == 1 and "first_clear_item" in paid:
+        result["stage_clr_bonus"] = stage_rewards.grant(tx, user, paid["first_clear_item"])
+    return result
 
 
 def preview(row):

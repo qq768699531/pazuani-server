@@ -9,8 +9,8 @@ from contextlib import nullcontext
 from database import core
 from database.activities import Activities
 from game import (
-    battle_drops, battle_stages, battles, cat_battles, challenge_battles, character_definitions, counters, event_battles,
-    friends, gacha, grace_battles, normal_battles, player, puzzle_rules, server_clock, special_hunts, stage_rewards,
+    battle_drops, battle_stages, battles, cat_battles, challenge_battles, character_definitions, event_battles,
+    friends, gacha, grace_battles, normal_battles, player, server_clock, special_hunts,
     story_progress, tutorial_catalog, weekday_battles,
 )
 from game import tutorial as tutorial_rules
@@ -114,12 +114,10 @@ def _stages(db, user, campaign, story, catalog):
         return battle_stages.listing(tx, user, rows, catalog=catalog)
 
 
-def _clear_response(state, count, levels, units, money, xp, materials=None):
-    return {"clr_num": count, "lv_param": levels, "chara_array": units, "evo_item_array": materials or [],
-            "first_flag": [int(u["is_first"]) for u in units], "stage_clr_bonus": None,
-            "survivla_get_item": [], "get_money": money,
-            "get_exp": xp, "now_stamina": state["stamina"], "now_bp": state["bp"],
-            "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
+def _unrewarded_clear(tx, user):
+    state = battles.spend(tx, user)
+    status = dict(lv_param=[], now_stamina=state["stamina"], now_bp=state["bp"])
+    return battles.clear_response(status, 1, 0, 0)
 
 
 def _helper(tx, user, payload, run):
@@ -161,21 +159,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                 return _replay_clear(tx, user, area, payload, ordinary=True)
             if paid["area"] != area:
                 raise LookupError("no paid battle")
-            money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
-            units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=not road)
-            award = battles.award(tx, user, money, xp)
-            friends.record_support(tx, user, paid["support"])
-            count = counters.add(tx, user, f"battle.clear.{area}", 1)
-            if area in weekday_battles.AREAS:
-                weekday_battles.record_clear(tx, user)
-            tx.store(user, "battle.capture", paid["capture"])
-            tx.store(user, "normal.battle", None)
-            result = _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
-                                     count, award["lv_param"], units, money, xp, materials)
-            if road:
-                result["grace_array"] = grace_battles.settle(tx, user, paid, units)
-            if count == 1 and "first_clear_item" in paid:
-                result["stage_clr_bonus"] = stage_rewards.grant(tx, user, paid["first_clear_item"])
+            result = normal_battles.settle(tx, user, paid, catalog)
             _remember_clear(tx, user, paid, payload, result, ordinary=True)
             return result
         # A different area's pending sequence must not evict a paid encounter.
@@ -285,7 +269,7 @@ def _story_battle(db, user, action, payload, catalog, info):
                 raise LookupError("invalid story battle mode")
             if not run:
                 return _replay_clear(tx, user, area, payload, ordinary=False)
-            result = _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
+            result = _unrewarded_clear(tx, user)
             tx.store(user, "story.battle", None)
             _remember_clear(tx, user, run, payload, result, ordinary=False)
             return result
@@ -348,7 +332,7 @@ def _tutorial_battle(db, user, action, payload, area):
                 raise LookupError("tutorial unavailable")
             run = dict(run, settled=True)
             tx.store(user, "tutorial.battle", run)
-        return _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
+        return _unrewarded_clear(tx, user)
 
 
 def handle(db, user, action, payload, catalog):

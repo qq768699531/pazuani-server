@@ -241,7 +241,6 @@ def clear(tx, user, payload, catalog):
     if run["settled"]:
         return run["clear"]
     units, materials = [], []
-    bonus = None
     if mode in event_views.AWAKE:
         units, materials = battle_drops.grant(tx, user, run["response"]["battleSeq"], catalog)
     elif mode == "sugoroku":
@@ -256,10 +255,7 @@ def clear(tx, user, payload, catalog):
         money, xp = puzzle_rules.rewards(run, *_base_rewards())
     status = battles.award(tx, user, money, xp)
     count = counters.add(tx, user, mode+".wins", 1)
-    result = dict(status, clr_num=count, chara_array=units, evo_item_array=materials,
-                  first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=bonus,
-                  survivla_get_item=[], get_money=money, get_exp=xp, get_item_array=[], grace_array=[],
-                  puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+    result = battles.clear_response(status, count, money, xp, units=units, materials=materials)
     # MyPageResult.Update 0x5EEDF4 / 0x5F0A68 also enters the support screen
     # after an event victory. A repeated clear above must not renew this receipt.
     friends.record_support(tx, user, run["support"])

@@ -137,6 +137,15 @@ def award(tx, user, money, xp):
     return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
 
 
+def clear_response(status, count, money, xp, *, units=None, materials=None, earned=None):
+    """Build the v63000 result from settled values; survival reports its money separately."""
+    units = [] if units is None else units
+    return dict(status, clr_num=count, chara_array=units, evo_item_array=[] if materials is None else materials,
+                first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=None,
+                survivla_get_item=[] if earned is None else earned, get_money=money, get_exp=xp,
+                get_item_array=[], grace_array=[], puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+
+
 def difficulty(clears):
     return min(100, clears + 1)
 
