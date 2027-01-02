@@ -52,6 +52,13 @@ class CharacterInventoryTransaction(CommanderTransaction):
     def inventory_serials(self, user_id, character_id):
         return self.connection.execute(cards.inventory_serials(user_id, character_id)).fetchone()
 
+    def retired_serial(self, user_id, character_id, serial_no):
+        # GrantBatch 从 0 连续发号，消耗后保留最高序号。仓库中的实例仍属持有。
+        issued = self.connection.execute(select(DrawSerials.last_serial).where(
+            DrawSerials.user_id == user_id, DrawSerials.char_id == character_id,
+            DrawSerials.last_serial >= serial_no)).fetchone()
+        return issued is not None and not self.owns_character(user_id, character_id, serial_no)
+
     def character_settings(self, user_id, character_id):
         return self.connection.fetch(
                    tables.CharacterSettings, tables.CharacterSettings.auto_sell,

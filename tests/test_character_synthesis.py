@@ -51,6 +51,38 @@ class VideoAwakeningTests(unittest.TestCase):
 
 
 class SynthesisLimitTests(SignedRequestCase):
+    def test_new_badge_ack_after_material_consumption(self):
+        self.catalog = character_definitions.load(self.db)
+        character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "8")
+        fixtures.update_wallet(self.db, "8", 1063470, 120)
+        for char in (8220, 426):
+            unit = character_definitions.stock_character(self.catalog, char, 0, db=self.db)
+            inventory_fixtures.grant(self.db, "8", unit)
+        material = dict(chara_id=426, serial_no=0, uid=0)
+        target = dict(chara_id=8220, serial_no=0, uid=0)
+        body = dict(char_id=8220, serial_no=0, material=[dict(char_id=426, serial_no=0)])
+        result = self.post("request_synth", "8", synth_json=json.dumps(body))
+
+        def acknowledge(rows, expected=0):
+            self.post("request_update_newflag_user_stock", "8", chara_list=json.dumps(rows),
+                      isStorageRoom=False, expected=expected)
+
+        acknowledge([material])
+        acknowledge([dict(material, uid=True)], expected=400)
+        self.post("request_update_favorites_user_stock", "8", expected=400,
+                  chara_list=json.dumps([dict(material, favorites=1)]), isStorageRoom=False)
+        acknowledge([target, dict(material, serial_no=1)], expected=400)
+        self.assertTrue(next(u for u in self.post("request_stock", "8")["stock_array"]
+                             if u["char_id"] == 8220)["new_flag"])
+        acknowledge([target, material])
+        acknowledge([material, target])
+        saved = self.post("request_stock", "8", session_id="resumed")["stock_array"]
+        upgraded, = [u for u in saved if u["char_id"] in (8220, 426)]
+        self.assertEqual((upgraded["char_id"], upgraded["exp"], upgraded["new_flag"]),
+                         (8220, result["new_param"]["exp"], False))
+        self.assertEqual(self.post("request_update_money", "8")["money"], result["new_ryo"])
+
 
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_same_attribute_chain_only_inherits_half_the_material_experience(self):

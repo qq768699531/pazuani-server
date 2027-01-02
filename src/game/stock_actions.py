@@ -104,6 +104,11 @@ def handle(db, user, action, payload, catalog):
             seen.add(pair)
             unit = character_inventory.stock_instance(tx, user, *pair, stored=stored)
             if not unit:
+                # 强化结果页可能迟到确认已消耗素材的 NEW。只处理曾发放且已离开库存的序号。
+                if action == "update_newflag_user_stock" and not stored and tx.retired_serial(user, *pair):
+                    uid = row.get("uid", 0)
+                    if type(uid) is int and (uid == 0 or uid == catalog[pair[0]]["model_id"]):
+                        continue
                 raise LookupError("unknown character")
             if retrieving or "uid" in row:
                 # v63000 waiting-room flag requests use CharaData's default uid (0).
