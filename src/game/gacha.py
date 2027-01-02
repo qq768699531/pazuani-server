@@ -11,12 +11,12 @@ from database.gacha import GachaTransaction
 import database.gacha
 import database.gift_store
 from game import (
-    character_definitions, character_inventory, character_synthesis, counters, draw_pools, grace,
-    puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
+    character_definitions, character_inventory, character_synthesis, counters, draw_costs, draw_pools, grace,
+    puzzle_rules, server_clock, stock_actions, wallet,
 )
 from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import is_client_int
-from game.player import consume_item, usable_item_count
+from game.player import usable_item_count
 
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为项目规则。
@@ -67,12 +67,6 @@ def _validate_draw(user_id, count, request_id):
     if request_id is not None and (not isinstance(request_id, str)
                                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", request_id)):
         raise ValueError("invalid local request id")
-
-
-class MissingTicket(LookupError):
-    def __init__(self, kind, message):
-        super().__init__(message)
-        self.kind = kind
 
 
 def visible_configs(tx, catalog, now, *, rosters=None):
@@ -254,7 +248,7 @@ def summary(db, user, catalog, *, selection_only=False):
         for pool in ("limited_friend", "friend"):
             if (catalog and pool in configs and draw_pools.is_open(configs[pool], now)
                     and configured_pool(tx, catalog, pool)[0]):
-                friend = material_panel(tx, user, pool, now)
+                friend = draw_costs.material_panel(tx, user, pool, now)
                 break
         return (config, friend, tx.value(user, "friend"), usable_item_count(tx, user, 3),
                 usable_item_count(tx, user, 4), not tx.value(user, kind))
@@ -263,6 +257,17 @@ def summary(db, user, catalog, *, selection_only=False):
 def active_panel_kind(configs, now):
     return next((kind for kind in draw_pools.SHARED_PANEL_KINDS
                  if kind in configs and draw_pools.is_open(configs[kind], now)), None)
+
+
+def reset_box(tx, user, catalog):
+    kind = active_panel_kind(database.gacha.read_configs(tx), server_clock.unix_seconds())
+    if kind != "box":
+        raise LookupError("outside draw period")
+    pool, _ = configured_pool(tx, catalog, kind)
+    if not pool:
+        raise LookupError("empty box pool")
+    tx.store(user, kind, None)
+    return {"numRemain_": min(10, len(pool))}
 
 
 def box_pool(tx, catalog, user, candidates=None):
@@ -313,78 +318,6 @@ def _replay_draw(transaction, previous, count, catalog):
         for unit in previous[1]:
             puzzle_rules.project_awakening(unit["param"], rules)
     return previous[1]
-
-
-def remaining_free_singles(tx, user, kind, cost, now):
-    # 每池按 UTC 日记录已用次数，调整上限不重置进度。
-    if not cost.daily_free:
-        return 0
-    if tx.value(user, f"gacha.{kind}.free_day", -1) != now // 86400:
-        return cost.daily_free
-    used = tx.value(user, f"gacha.{kind}.free_used")
-    return max(0, cost.daily_free - used)
-
-
-def ticket_draws(tx, user, kind, now):
-    # 券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
-    if stock_blocked(tx, user):
-        return 0
-    cost = draw_pools.draw_cost(tx, kind)
-    free = remaining_free_singles(tx, user, kind, cost, now)
-    return min(2**31 - 1, usable_item_count(tx, user, cost.item) + free)
-
-
-def material_balance(tx, user, cost):
-    if cost.item is not None:
-        return usable_item_count(tx, user, cost.item)
-    return tx.value(user, "friend") if cost.amount else 0
-
-
-def stock_blocked(tx, user):
-    # MyPageGachaTop checks IsStockCharaOverLitleTooMuch (0x731710–0x731728)
-    # before opening the draw action. Boss draws have their own entry rules.
-    return tx.character_count(user) >= shop_limits.saved_limits(tx, user)["storage"] + 50
-
-
-def material_panel(tx, user, kind, now):
-    """只展示余额足够且当前请求线路支持的单抽或十连。"""
-    cost = draw_pools.draw_cost(tx, kind)
-    balance = material_balance(tx, user, cost)
-    free = remaining_free_singles(tx, user, kind, cost, now) > 0
-    if stock_blocked(tx, user):
-        count = 0
-    elif free:
-        count = 1
-    elif balance < cost.amount:
-        count = 0
-    elif kind != "wonder" and balance >= cost.amount * 10:
-        count = 10
-    else:
-        count = 1
-    params = dict(num=balance, defCost=cost.amount, nowCost=0 if free else cost.amount, numExec=count)
-    if kind in ("friend", "limited_friend"):
-        params["lunch"] = free
-    return params
-
-
-def _charge_draw(tx, user, kind, count, now):
-    cost = draw_pools.draw_cost(tx, kind)
-    required = cost.amount * (count if kind in draw_pools.UNIT_COSTS else 1)
-    if not required:
-        return
-    if count == 1 and cost.daily_free:
-        remaining = remaining_free_singles(tx, user, kind, cost, now)
-        if remaining:
-            counters.put(tx, user, f"gacha.{kind}.free_day", now // 86400)
-            counters.put(tx, user, f"gacha.{kind}.free_used", cost.daily_free - remaining + 1)
-            return
-    balance = material_balance(tx, user, cost)
-    if balance < required:
-        raise MissingTicket(kind, "insufficient draw materials")
-    if cost.item is None:
-        counters.put(tx, user, "friend", balance - required)
-    elif consume_item(tx, user, cost.item, required) != cost.item:
-        raise MissingTicket(kind, "invalid draw material")
 
 
 def draw(db, user_id, count, request_id=None, *, catalog,
@@ -445,6 +378,22 @@ def _stepup_result(tx, user, kind, request, catalog, receipt=None):
         if slot:
             tx.store(user, slot, bonus)
     return DrawResult(units, bonus=bonus)
+
+
+def order_offer(tx, user, product, group, catalog, now):
+    if product == "stepup_gacha":
+        kind = step_kind(group)
+        order = (product, group, 1, group)
+    elif product == "gacha" and group in BILL_TABS:
+        kind, count, _ = BILL_TABS[group]
+        order = (product, group, count, 1)
+    else:
+        raise LookupError("invalid draw offer")
+    if not catalog or not published_pool(kind) or not draw_pools.is_open(draw_pools.config(tx, kind), now):
+        raise LookupError("unavailable draw")
+    if not configured_pool(tx, catalog, kind)[0] or draw_costs.stock_blocked(tx, user):
+        raise LookupError("unavailable draw")
+    return order
 
 
 def draw_order(transaction, user, product, order, request, receipt, catalog, step_group):
@@ -510,10 +459,10 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
             pool, configured = configured_pool(transaction, catalog, kind)
     if not pool:
         raise LookupError("empty character pool")
-    if mode != "boss" and stock_blocked(transaction, user_id):
+    if mode != "boss" and draw_costs.stock_blocked(transaction, user_id):
         raise LookupError("character stock over limit")
     if mode != "boss" and receipt is None:
-        _charge_draw(transaction, user_id, kind, count, now)
+        draw_costs.charge(transaction, user_id, kind, count, now)
     if mode == "stepup":
         if not pool or count != 1:
             raise LookupError("draw unavailable")

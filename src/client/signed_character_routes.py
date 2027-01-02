@@ -8,7 +8,7 @@ from client import (
 from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, draw_material_error, require_save, RESPONDED, UNHANDLED
 from game import (
-    character_collection, character_detail, character_inventory, character_synthesis, gacha,
+    draw_costs, character_collection, character_detail, character_inventory, character_synthesis, gacha,
     story_progress,
 )
 
@@ -119,7 +119,7 @@ def dispatch(self, payload):
                 characters = gacha.draw(
                     self.server.db, user_id, count, payload.get("local_request_id"), mode=mode,
                     catalog=catalog)
-            except gacha.MissingTicket as error:
+            except draw_costs.MissingTicket as error:
                 return draw_material_error(self, error.kind)
             except gacha.RequestConflict:
                 self.respond(409, {"error": "request id conflict"})

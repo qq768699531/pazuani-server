@@ -2,7 +2,6 @@
 # 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
 from database import core
 from database.activities import Activities
-import database.gacha
 from game import (
     character_collection, character_definitions, character_evolution, character_growth, character_inventory,
     character_synthesis, counters, friends, gacha, grace, missions, puzzle_rules, server_clock,
@@ -148,14 +147,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
-            kind = gacha.active_panel_kind(database.gacha.read_configs(tx), server_clock.unix_seconds())
-            if kind != "box":
-                raise LookupError("outside draw period")
-            pool, _ = gacha.configured_pool(tx, catalog, kind)
-            if not pool:
-                raise LookupError("empty box pool")
-            tx.store(user, kind, None)
-            return {"numRemain_": min(10, len(pool))}
+            return gacha.reset_box(tx, user, catalog)
         if action.startswith("mission_"):
             return missions.acknowledge(tx, user, action, data)
         if action == "invitecode_check":

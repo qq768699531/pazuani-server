@@ -5,7 +5,7 @@ import uuid
 from database import core
 from database.activities import Activities
 from database.gacha import GachaTransaction
-from game import counters, draw_pools, gacha, play_actions, server_clock, shop_catalog
+from game import counters, gacha, play_actions, server_clock, shop_catalog
 
 RETRY_SECONDS = 60
 CANCELED = "bank.canceled."
@@ -35,22 +35,6 @@ def _bank_order(tx, user, receipt):
         return receipt, mode, state, target
 
 
-def _draw_order(tx, user, product, group, catalog, now):
-    if product == "stepup_gacha":
-        kind = gacha.step_kind(group)
-        order = (product, group, 1, group)
-    elif product == "gacha" and group in gacha.BILL_TABS:
-        kind, count, _ = gacha.BILL_TABS[group]
-        order = (product, group, count, 1)
-    else:
-        raise LookupError("invalid draw offer")
-    if not catalog or not gacha.published_pool(kind) or not draw_pools.is_open(draw_pools.config(tx, kind), now):
-        raise LookupError("unavailable draw")
-    if not gacha.configured_pool(tx, catalog, kind)[0] or gacha.stock_blocked(tx, user):
-        raise LookupError("unavailable draw")
-    return order
-
-
 def create(db, user, key, product, data, catalog):
     with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
@@ -76,7 +60,7 @@ def create(db, user, key, product, data, catalog):
                 raise gacha.BossUnavailable("Free Boss draw does not use an order")
             order = ("boss_gacha", price, 1, target)
         else:
-            order = _draw_order(tx, user, product, data.get("gacha_id"), catalog, now)
+            order = gacha.order_offer(tx, user, product, data.get("gacha_id"), catalog, now)
         old = previous(tx, user, key, order, now - RETRY_SECONDS)
         if old and capture and old[0] != capture.get("order"):
             if key is not None:

@@ -7,7 +7,7 @@ from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, draw_material_error, RAID_CODES, RESPONDED
 from client.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 from game import (
-    battles, challenge_battles, character_inventory, event_battles, friends, gacha, play_actions,
+    draw_costs, battles, challenge_battles, character_inventory, event_battles, friends, gacha, play_actions,
     raids, recovery, shop_catalog, stock_actions, training, wallet,
 )
 
@@ -140,7 +140,7 @@ def dispatch(handler, payload):
         return _unavailable(handler, action, NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
     except gacha.BossUnavailable as error:
         return _unavailable(handler, action, description=str(error))
-    except gacha.MissingTicket as error:
+    except draw_costs.MissingTicket as error:
         return draw_material_error(handler, error.kind)
     except raids.RaidError as error:
         return _unavailable(handler, action, RAID_CODES[error.reason])

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from database import core, gacha as store, gift_store
 from database.activities import Activities
-from game import character_evolution, draw_pools, gacha, server_clock
+from game import character_evolution, draw_costs, draw_pools, gacha, server_clock
 
 
 @dataclass
@@ -47,14 +47,14 @@ def for_player(db, user, catalog):
         result = Panels(now, configs, {}, {}, [], shared)
         for kind in (gacha.friend_kind(rosters), "wonder", "black", "gold", "silver", shared):
             if kind in rosters and kind != "box":
-                result.materials[kind] = gacha.material_panel(tx, user, kind, now)
+                result.materials[kind] = draw_costs.material_panel(tx, user, kind, now)
         for kind, _, item in gacha.BILL_TABS.values():
             if kind in rosters:
-                result.tickets[kind] = gacha.ticket_draws(tx, user, kind, now) if item else 0
+                result.tickets[kind] = draw_costs.ticket_draws(tx, user, kind, now) if item else 0
         if shared == "box":
             box, _ = gacha.box_pool(tx, catalog, user, rosters[shared][0])
             result.box_size = len(box)
-            result.can_draw = bool(box) and not gacha.stock_blocked(tx, user)
+            result.can_draw = bool(box) and not draw_costs.stock_blocked(tx, user)
         items = None
         for group, kind in gacha.steps(rosters).items():
             if items is None:
@@ -63,7 +63,7 @@ def for_player(db, user, catalog):
             step = tx.value(user, kind) % len(gacha.STEP_KEYS)
             preview = _step_preview(catalog, routes, rosters[kind][0][0])
             result.steps.append((configs[kind], group, step, *preview, items[gacha.STEP_KEYS[step]][1],
-                                 gacha.ticket_draws(tx, user, kind, now)))
+                                 draw_costs.ticket_draws(tx, user, kind, now)))
         return result
 
 
