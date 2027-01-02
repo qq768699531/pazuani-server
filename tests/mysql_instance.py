@@ -1,6 +1,6 @@
 """Disposable MySQL 8 process for server tests. Never reads deployment credentials."""
 import atexit
-from functools import lru_cache
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import secrets
@@ -18,17 +18,39 @@ from tools import initial_data, mysql_definitions
 from tools.research_db import ResearchPool
 
 
+_lifecycle = threading.RLock()
+_active = None
+_shared = None
+_failed = False
+
+
 class Instance:
     def __init__(self, *, binlog=False):
+        global _active, _failed
+        with _lifecycle:
+            if _failed:
+                raise RuntimeError("test MySQL failed earlier; stop this run")
+            if _active is not None:
+                raise RuntimeError("another test MySQL instance is still active")
+            self.resources = ExitStack()
+            try:
+                self._start(binlog)
+                atexit.register(self.close)
+            except BaseException:
+                _failed = True
+                self.resources.close()
+                raise
+            _active = self
+
+    def _start(self, binlog):
         exe = os.environ.get("PAZUANI_TEST_MYSQLD") or shutil.which("mysqld")
         if not exe:
             raise RuntimeError("Set PAZUANI_TEST_MYSQLD to a MySQL 8 mysqld executable")
         self.temp = tempfile.TemporaryDirectory(prefix="pazuani-test-")
+        self.resources.callback(self.temp.cleanup)
         self.slots = []
         self.writes = {}
-        self.lock = threading.Lock()
-        self.process = None
-        atexit.register(self.close)
+        self.admin = None
         base = Path(self.temp.name)
         cmd = [exe, "--no-defaults", "--datadir=" + str(base / "data")]
         subprocess.run(cmd + ["--initialize-insecure", "--console"], check=True,
@@ -45,6 +67,7 @@ class Instance:
             "--mysqlx=OFF", "--log-bin=mysql-bin" if binlog else "--skip-log-bin",
             "--innodb-flush-log-at-trx-commit=2",
             "--init-file=" + str(init), "--console"], stdout=subprocess.DEVNULL)
+        self.resources.callback(self._stop)
         for _ in range(300):
             if self.process.poll() is not None:
                 raise RuntimeError("test MySQL exited")
@@ -57,32 +80,64 @@ class Instance:
             raise TimeoutError("test MySQL did not start")
         init.unlink()
         self.template = ResearchPool(**self.options, database="pazuani_test")
+        self.resources.callback(self.template.close)
         mysql_definitions.initialize_schema(self.template)
         # 单项测试显式指定参测名单，模板中的卡池保持关闭。
         with self.template.connection() as db, db:
             initial_data.prepare(db)
 
-    def close(self):
-        for _, pool in self.slots:
-            pool.close()
-        if hasattr(self, "template"):
-            self.template.close()
-        if self.process and self.process.poll() is None:
+    def _stop(self):
+        try:
+            if self.process.poll() is not None:
+                return
+            if self.admin is not None:
+                try:
+                    with self.admin.cursor() as cur:
+                        cur.execute("SHUTDOWN")
+                    self.process.wait(timeout=12)
+                    return
+                except (pymysql.Error, subprocess.TimeoutExpired):
+                    if self.process.poll() is not None:
+                        return
+            self.process.terminate()
             try:
-                with self.admin.cursor() as cur:
-                    cur.execute("SHUTDOWN")
                 self.process.wait(timeout=12)
-            except (AttributeError, pymysql.Error, subprocess.TimeoutExpired):
-                self.process.terminate()
-                self.process.wait()
-        if hasattr(self, "admin"):
-            self.admin.close()
-        self.temp.cleanup()
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=12)
+        finally:
+            if self.admin is not None:
+                self.admin.close()
+
+    def close(self):
+        global _active, _shared, _failed
+        with _lifecycle:
+            if _active is not self:
+                return
+            try:
+                self.resources.close()
+            except BaseException:
+                _failed = True
+                raise
+            _active = _shared = None
+            atexit.unregister(self.close)
 
     def database(self, directory):
+        global _failed
+        with _lifecycle:
+            if _active is not self or _failed:
+                raise RuntimeError("test MySQL is not available")
+            try:
+                return self._database(directory)
+            except BaseException:
+                _failed = True
+                self.close()
+                raise
+
+    def _database(self, directory):
         directory = Path(directory).resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        with self.lock, self.admin.cursor() as cur:
+        with self.admin.cursor() as cur:
             for i, (old, pool) in enumerate(self.slots):
                 if old == directory:
                     return MySQLDatabase(pool, directory, directory)
@@ -96,6 +151,7 @@ class Instance:
                 for table in sorted(TABLES):
                     cur.execute(f"CREATE TABLE {name}.`{table}` LIKE pazuani_test.`{table}`")
                 pool = ResearchPool(**self.options, database=name)
+                self.resources.callback(pool.close)
                 self.slots.append((directory, pool))
             name = pool.database
 
@@ -127,9 +183,31 @@ class Instance:
             return MySQLDatabase(pool, directory, directory)
 
 
-@lru_cache(maxsize=1)
 def instance():
-    return Instance()
+    global _shared, _failed
+    with _lifecycle:
+        if _failed:
+            raise RuntimeError("test MySQL failed earlier; stop this run")
+        if _shared is None:
+            _shared = Instance()
+        elif _shared.process.poll() is not None:
+            _failed = True
+            _shared.close()
+            raise RuntimeError("test MySQL exited")
+        return _shared
+
+
+def close_shared():
+    with _lifecycle:
+        if _shared is not None:
+            _shared.close()
+
+
+def owns_database(db):
+    with _lifecycle:
+        return _shared is not None and any(
+            db.mysql is pool and Path(db.runtime).resolve() == root for root, pool in _shared.slots
+        )
 
 
 def test_db(directory):

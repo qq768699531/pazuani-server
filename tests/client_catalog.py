@@ -6,7 +6,7 @@ from database import definitions
 from database.core import connect
 from game import character_collection, character_definitions, grace
 from tools import restore_characters
-from tests.mysql_instance import instance
+from tests.mysql_instance import owns_database
 from tools import complete_characters, restore_character_reference, restore_fc2, restore_posters
 
 
@@ -57,10 +57,7 @@ def _artwork(models):
 
 def prepare(db, path):
     """Run before loading the game catalog, while the isolated server is stopped."""
-    if not instance.cache_info().currsize or not any(
-        db.mysql is pool and Path(db.runtime).resolve() == root
-        for root, pool in instance().slots
-    ):
+    if not owns_database(db):
         raise ValueError("expected this process's isolated test_db, not the seed or a configured server")
 
     identities, models = _snapshot(path)

@@ -16,6 +16,10 @@ def cases(suite):
             yield item
 
 
+def run(suite, *, stream=None):
+    return unittest.TextTestRunner(stream=stream, verbosity=2, failfast=True).run(suite)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -52,7 +56,11 @@ def main():
     if args.list:
         print(*selected, sep="\n")
         return 0
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(selected.values()))
+    from tests.mysql_instance import close_shared
+    try:
+        result = run(unittest.TestSuite(selected.values()))
+    finally:
+        close_shared()
     return int(not result.wasSuccessful())
 
 

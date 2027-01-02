@@ -5,13 +5,17 @@ from unittest import TestCase, mock
 
 import pymysql
 
-from tests.mysql_instance import Instance
+from tests.mysql_instance import Instance, close_shared
 from tools import mysql_mirror as mirror
 
 
 class MirrorTests(TestCase):
+    def setUp(self):
+        close_shared()
+
     def test_rebaseline_requires_matching_quiescent_databases_and_a_promoted_source(self):
         server = Instance(binlog=True)
+        self.addCleanup(server.close)
         with server.admin.cursor() as c:
             c.execute("CREATE DATABASE baseline_source")
             c.execute("CREATE DATABASE baseline_target")
@@ -75,6 +79,7 @@ class MirrorTests(TestCase):
 
     def test_snapshot_retry_and_recovery(self):
         server = Instance(binlog=True)
+        self.addCleanup(server.close)
         with server.admin.cursor() as c:
             c.execute("CREATE DATABASE mirror_source")
             c.execute("CREATE DATABASE mirror_target")
