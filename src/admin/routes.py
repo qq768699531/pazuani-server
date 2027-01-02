@@ -9,11 +9,11 @@ import secrets
 from urllib.parse import parse_qs, urlsplit
 
 from database.core import StorageError
-from game import character_boost, character_collection, gifts, login_rewards, story_progress
+from game import character_boost, character_collection, gifts, login_rewards, player_operations, story_progress
 from web.http_content import send_content
 from resources import preview
 from game import definition_edits as definitions, item_definitions as items
-from . import atlas, campaigns, image_versions, public, resources, stories
+from . import atlas, campaigns, image_versions, resources, stories
 from . import character_routes, draw_routes, player_routes
 
 
@@ -92,6 +92,8 @@ class AdminHandler:
     def _admin_failure(self, error):
         if isinstance(error, preview.PreviewError):
             self.respond(404, {"error": "preview unavailable", "reason_code": error.code})
+        elif isinstance(error, player_operations.Conflict):
+            self.respond(409, {"error": "玩家或道具已变更，请重新核对，勿重复发送"})
         elif isinstance(error, LookupError):
             self.respond(404, {"error": str(error)})
         elif isinstance(error, UnicodeError):
@@ -111,37 +113,14 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
-            if parsed.path == "/admin/api/public-catalog":
-                if not getattr(self.server, "admin_gateway", None):
-                    raise LookupError("catalog unavailable")
-                self.respond(200, atlas.public_page(self.server, parsed.query))
-                return
-            picture = re.fullmatch(r"/admin/catalog/([1-9][0-9]{0,9})/(avatar|portrait)", parsed.path)
-            if picture:
-                key = int(picture[1])
-                row = self.server.character_catalog.get(key)
-                if not getattr(self.server, "admin_gateway", None) or not atlas.public_character(key, row):
-                    raise LookupError("character not found")
-                data, mime, immutable = self.server.catalog_files.picture(
-                    key, row["model_id"], picture[2], parsed.query)
-                self._admin_send(data, mime, immutable=immutable)
-                return
-            if parsed.path == "/admin":
-                if parsed.query:
-                    raise ValueError("query not allowed")
-                self.send_response(303)
-                self.send_header("Location", "/admin/")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
+            if (parsed.path in {"/admin", "/admin/", "/admin/api/public-catalog"}
+                    or parsed.path.startswith("/admin/catalog/")):
+                raise LookupError("administration route not found")
             if parsed.path == "/admin/api/image-versions":
                 if not re.fullmatch(r"v=[0-9a-f]{24}", parsed.query):
                     raise ValueError("invalid manifest version")
                 version, data = image_versions.manifest(self.server)
                 self._admin_send(data, "application/json", immutable=parsed.query == "v=" + version)
-                return
-            if parsed.path == "/admin/":
-                self._admin_send(public.catalog(self.server, parsed.query), "text/html; charset=utf-8")
                 return
             story = re.fullmatch(r"/admin/api/story-form/([0-9]{1,10})", parsed.path)
             if story and not parsed.query:

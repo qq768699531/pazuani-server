@@ -15,6 +15,20 @@ from .tables import (
 )
 
 
+def operator_players(db, term, limit):
+    home = PlayerHomeSettings
+    exact = Save.user_id == term
+    query = (select(Save.user_id, home.display_name, Save.character_id).select_from(Save)
+             .outerjoin(home, home.user_id == Save.user_id)
+             .where(or_(exact, home.display_name.contains(term, autoescape=True)))
+             .order_by(exact.desc(), Save.user_id).limit(limit))
+    return db.execute(query).fetchall()
+
+
+def item_quantities(db, user):
+    return dict(core.session(db).fetch(Item, Item.item_id, Item.num, user_id=user).fetchall())
+
+
 def preferences(db, user):
     query = (select(*(column for column in Pref.__table__.columns if not column.primary_key))
             .select_from(Save).outerjoin(Pref, Pref.user_id == Save.user_id).where(Save.user_id == user))

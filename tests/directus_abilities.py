@@ -24,7 +24,6 @@ from database.inventory import InventoryTransaction
 from game import item_definitions, preferences, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
-from admin.catalog_files import CatalogFiles
 from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
@@ -59,6 +58,7 @@ def studio():
         inventory_fixtures.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
         with core.transaction(db, InventoryTransaction) as tx:
             tx.create_wallet(uid, 10, 0)
+            tx.initialize_account_display_name(uid, "Original")
         preferences.set_picture(db, uid, 0)
         home_fixtures.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
     lab = Path(os.environ.get("PAZUANI_TEST_DIRECTUS") or subprocess.check_output(
@@ -127,7 +127,6 @@ def run_studio(mysql, db, temp, lab, extensions):
         render(mysql.template, ROOT / "runtime", cache)
         configure_avatars(mysql.template, cache, uploads, apply=True)
         configure_avatars(mysql.template, cache, uploads, apply=True, sync=True)
-        game.catalog_files = CatalogFiles(game.db, uploads)
         with mysql.template.lease() as conn, conn.cursor() as c:
             c.execute("""SELECT filter FROM directus_presets WHERE collection='character_models'
                          AND bookmark IS NULL AND user IS NULL AND role IS NULL""")
@@ -178,18 +177,18 @@ def verify(url, env, game):
     def login(email):
         return api("/auth/login", method="POST", data=dict(email=email, password=env["ADMIN_PASSWORD"]))["access_token"]
 
-    import re
-    with urlopen(url + "/pazuani/catalog") as response:
-        paths = re.findall(r'src="(/pazuani/catalog/[0-9]+/avatar[?]thumb=[0-9a-f]{24})"', response.read().decode())
-    assert len(paths) == 24
-    with urlopen(url + paths[0]) as response:
-        assert response.headers["Content-Type"] == "image/webp"
-        assert response.read()[8:12] == b"WEBP"
+    for suffix in ("", "/1/avatar", "/1/portrait"):
+        api("/pazuani/catalog" + suffix, expected=404)
+    for path in ("public-catalog", "atlas", "operator-players?search=player-a", "player-operation?id=player-a"):
+        api("/pazuani/api/" + path, expected=403)
     admin = login(env["ADMIN_EMAIL"])
     for index, key in enumerate(("PAZUANI_EDITOR_ROLE", "PAZUANI_MANAGER_ROLE")):
         email = f"staff{index}@example.org"
         api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
         user = login(email)
+        if index == 0:
+            api("/pazuani/api/operator-players?search=player-a", user, expected=403)
+            api("/pazuani/api/player-operation", user, "POST", {}, 403)
         api("/items/player_wallets", user, expected=403)
         api("/items/stars", expected=403)
         levels = api("/items/stars?sort=star_level", user)
@@ -437,7 +436,8 @@ def verify_resources(page, url):
     from playwright.sync_api import expect
     page.goto(url + "/admin/pazuani")
     expect(page.get_by_role("link", name="模型资源", exact=True)).to_have_count(0)
-    page.get_by_role("link", name="武将模型", exact=True).first.click()
+    expect(page.get_by_role("button", name="查找玩家")).to_have_count(0)
+    page.goto(url + "/admin/content/character_models")
     page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
     page.locator('.accordion-trigger:has([data-icon="layers"])').first.click()
     page.locator(".layout-options .v-select").first.click()
@@ -690,6 +690,41 @@ def verify_operations(browser, url, env):
     print("Gifts OK")
 
 
+def verify_workbench(page, url, game):
+    from playwright.sync_api import expect
+    from game import mail, player
+
+    page.goto(url + "/admin/pazuani")
+    root = page.locator(".pz-desk")
+    expect(root.get_by_text("选择一名玩家")).to_be_visible()
+    expect(root.locator("a")).to_have_count(0)
+    for action in ("官方发信", "赠送道具", "修改昵称"):
+        root.get_by_label("昵称或玩家 ID").fill("player-b")
+        root.get_by_role("button", name="查找玩家").click()
+        root.get_by_role("button", name="Original · 玩家 ID player-b").click()
+        root.get_by_role("button", name=action).click()
+        if action == "官方发信":
+            root.get_by_label("邮件主题").fill("开服公告")
+            root.get_by_label("正文").fill("欢迎回来")
+        elif action == "赠送道具":
+            root.locator("select").select_option("25")
+            root.get_by_label("赠送数量").fill("2")
+        else:
+            root.get_by_label("新昵称").fill("青松")
+        root.get_by_role("button", name="核对变更").click()
+        expect(root.locator("strong")).to_contain_text(action)
+        expect(root.locator("section h2").last).to_contain_text("player-b")
+        with page.expect_response(lambda r: r.request.method == "POST" and "/pazuani/api/player-operation" in r.url) as sent:
+            root.get_by_role("button", name="确认提交").click()
+        assert sent.value.status == 200, sent.value.text()[:200]
+        expect(root.get_by_role("status")).to_contain_text("player-b")
+    assert [r["subject"] for r in mail.list_mail(game.db, "player-b", 1)["mailList"]] == ["开服公告"]
+    assert [(r[0], r[1]) for r in player.items(game.db, "player-b")] == [(25, 2)]
+    with core.read(game.db, InventoryTransaction) as tx:
+        assert tx.account_display_name("player-b") == tx.home_settings("player-b")[0] == "青松"
+        assert tx.home_settings("player-a")[0] == "Original"
+
+
 def verify_player_form(browser, url, env, game):
     from playwright.sync_api import expect
     page = browser.new_page()
@@ -700,6 +735,7 @@ def verify_player_form(browser, url, env, game):
     page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
     page.locator("input[type=password]").press("Enter")
     page.wait_for_url("**/content**")
+    verify_workbench(page, url, game)
     page.goto(url + "/admin/content/player_saves")
     root = page.locator(".pz-players")
     root.get_by_text("player-a", exact=False).first.click()
@@ -722,7 +758,7 @@ def verify_player_form(browser, url, env, game):
         assert tuple(tx.wallet_balance("player-b")) == (10, 0)
     expect(title).to_have_value("Changed")
     root.locator("aside button").filter(has_text="player-b").click()
-    expect(title).to_have_value("Original")
+    expect(title).to_have_value("青松")
     title.fill("Conflict")
     title.blur()
     home_fixtures.save_settings(game.db, "player-b", "Other", dict(numeric_rules.load_home_menu(game.db)["initial_settings"]))

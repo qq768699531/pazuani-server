@@ -3,12 +3,12 @@ import { join } from 'node:path';
 
 const definitions = /^(?:characters(?:\/[0-9]+(?:\/(?:avatar|portrait))?)?|studio-versions|character-versions|image-versions|attribute-icons\/[0-9]+|special-types\/[0-9]+\/icon|resources(?:\/model\/[0-9]+\/(?:avatar|portrait))?|stars(?:\/[0-9]+)?|atlas)$/;
 const management = new Set(('friends players player player-state player-instances player-formation player-tutorial player-withdraw-deletion ' +
-  'player-section player-instance mail-edit chara-boost gifts login-rewards').split(' '));
+  'player-section player-instance mail-edit chara-boost gifts login-rewards player-operation').split(' '));
 
 export function allowed(access, method, route) {
   if (!['admin', 'editor'].includes(access) || !['GET', 'POST'].includes(method)) return false;
   if (method === 'GET' && definitions.test(route)) return true;
-  return access === 'admin' && (management.has(route) || (method==='GET' && route==='gacha-pools'));
+  return access === 'admin' && (management.has(route) || (method==='GET' && ['gacha-pools','operator-players'].includes(route)));
 }
 
 export default {
@@ -64,12 +64,6 @@ export default {
     }
 
     router.get('/access', (req, res) => res.set('Cache-Control','no-store').json({ access: access(req) }));
-    router.get('/catalog', (req, res) => forward(req, res, ''));
-    router.get('/catalog/:id/:part', (req, res) => {
-      const { id, part } = req.params;
-      if (!/^[1-9][0-9]{0,9}$/.test(id) || !['avatar','portrait'].includes(part)) return res.sendStatus(404);
-      return forward(req, res, 'catalog/' + id + '/' + part);
-    });
     router.use('/api', (req, res) => {
       const route = req.path.slice(1);
       if (!allowed(access(req), req.method, route)) return res.status(403).json({ error: '需要相应的游戏管理权限' });

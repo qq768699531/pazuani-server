@@ -2,11 +2,13 @@
 import re
 from urllib.parse import parse_qs
 
-from game import account_deletion, inventory_edits as inventory, player_edits as player, tutorial
+from game import account_deletion, inventory_edits as inventory, player_edits as player, player_operations, tutorial
 from . import atlas
 
 
 READ = {
+    "/admin/api/operator-players",
+    "/admin/api/player-operation",
     "/admin/api/friends",
     "/admin/api/player",
     "/admin/api/player-formation",
@@ -18,6 +20,7 @@ READ = {
 
 
 WRITE = {
+    "/admin/api/player-operation",
     "/admin/api/mail-edit",
     "/admin/api/player",
     "/admin/api/player-formation",
@@ -30,6 +33,10 @@ WRITE = {
 
 def read(server, parsed):
     query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+    if parsed.path == "/admin/api/operator-players":
+        if set(query) != {"search"} or len(query["search"]) != 1:
+            raise ValueError("invalid search")
+        return player_operations.search(server.db, query["search"][0])
     if parsed.path == "/admin/api/players":
         allowed = {"search", "page", "page_size", "sort", "desc", "character_id"}
         if (set(query) - allowed - atlas.range_fields("character_id") or any(len(values) != 1 for values in query.values())
@@ -39,10 +46,13 @@ def read(server, parsed):
             server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
             atlas.page_size(query, player.PAGE_SIZE),
             **atlas.list_options(query, intervals=("character_id",), character_id=(0, 2147483647)))
-    if parsed.path in {"/admin/api/friends", "/admin/api/player", "/admin/api/player-state"}:
+    if parsed.path in {"/admin/api/friends", "/admin/api/player", "/admin/api/player-state",
+                       "/admin/api/player-operation"}:
         if set(query) != {"id"} or len(query["id"]) != 1:
             raise ValueError("invalid query")
         user = query["id"][0]
+        if parsed.path == "/admin/api/player-operation":
+            return player_operations.target(server.db, user)
         if parsed.path == "/admin/api/friends":
             return player.friend_detail(server.db, user)
         if parsed.path == "/admin/api/player":
@@ -62,6 +72,8 @@ def read(server, parsed):
 
 
 def edit(server, path, payload):
+    if path == "/admin/api/player-operation":
+        return player_operations.apply(server.db, payload)
     fields = set(payload)
     if path == "/admin/api/player-withdraw-deletion" and fields == {"user_id", "expected"}:
         account_deletion.withdraw(server.db, payload["user_id"], payload["expected"])

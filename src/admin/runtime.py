@@ -1,14 +1,9 @@
 """Attach management settings and caches to the shared HTTP server."""
 
-import os
 import threading
-
-from .catalog_files import CatalogFiles
 
 
 def configure_admin(server, runtime, preview_metadata, preview_atlas_root):
-    server.catalog_files = CatalogFiles(server.db, os.environ.get(
-        "PAZUANI_DIRECTUS_UPLOADS", runtime.parent / "directus" / "app" / "uploads"))
     gateway = runtime / "private" / "wiki-gateway.key"
     server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""
     if gateway.exists() and len(server.admin_gateway) < 50:

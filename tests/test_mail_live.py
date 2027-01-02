@@ -15,6 +15,64 @@ from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
 
+class PlayerOperationTests(SignedRequestCase):
+    def test_operator_actions_reach_only_the_selected_player(self):
+        from game import player_operations as operations, mobage_account
+
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        with core.transaction(self.db, Activities) as tx:
+            mobage_account.initialize_name(tx, "1", tx.home_settings("1")[0])
+        book = self.post("request_dukan")
+        self.assertEqual(book["chara_array"][0]["param"]["em_id"], 41)
+
+        def command(action, **fields):
+            return dict(user_id="1", action=action, expected=operations.target(self.db, "1")["revision"], **fields)
+
+        letter = command("mail", subject="维护通知", body="感谢支持\n请重新登录")
+        operations.apply(self.db, letter)
+        with self.assertRaises(operations.Conflict):
+            operations.apply(self.db, letter)
+        row, = self.post("request_mail_list", page=1)["mailList"]
+        self.assertFalse(row["read"])
+        opened = self.post("request_mail_open", uid=row["uid"])
+        self.assertEqual(opened["mail"], dict(subject="维护通知", body="感谢支持\n请重新登录", isHTML=False))
+        self.assertEqual((opened["money"], opened["anitama"], opened["updateItem"]), (0, 0, False))
+        gift = command("gift", item_id=25, amount=3)
+        ready = Barrier(2, timeout=10)
+
+        def submit(_):
+            ready.wait()
+            try:
+                operations.apply(self.db, gift)
+            except operations.Conflict:
+                return False
+            return True
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(submit, range(2)), [True, False])
+        self.assertEqual([(r["item_id"], r["num"]) for r in self.post("request_user_item")["user_items"]], [(25, 3)])
+        self.assertEqual(len(self.post("request_mail_list", page=1)["mailList"]), 1)
+        self.assertEqual(self.post("request_mail_list", "2", page=1)["mailList"], [])
+        self.assertEqual(self.post("request_user_item", "2")["user_items"], [])
+        operations.apply(self.db, command("rename", name="青松"))
+        self.assertEqual(self.post("request_my_friend_data")["userName"], "青松")
+        with core.read(self.db, Activities) as tx:
+            self.assertEqual(tx.account_display_name("1"), "青松")
+        self.assertEqual(self.post("request_dukan"), book)
+
+    def test_operator_failure_after_delivery_rolls_back_and_keeps_confirmation_valid(self):
+        from unittest.mock import patch
+        from game import player_operations as operations
+
+        command = dict(action="mail", user_id="1", expected=operations.target(self.db, "1")["revision"],
+                       subject="公告", body="正文")
+        with patch.object(operations.counters, "put", side_effect=OverflowError), self.assertRaises(OverflowError):
+            operations.apply(self.db, command)
+        self.assertEqual(self.post("request_mail_list", page=1)["mailList"], [])
+        operations.apply(self.db, command)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+
+
 class MailLiveTests(SignedRequestCase):
     def test_two_players_can_collect_first_key_by_single_and_batch_open(self):
         users = ("1", "2")

@@ -110,7 +110,7 @@ class ConfigTests(TestCase):
             thread.start()
             try:
                 host = f"127.0.0.1:{game.server_port}"
-                self.assertEqual(get(game, "/admin", host), 303)
+                self.assertEqual(get(game, "/admin", host), 404)
                 self.assertEqual(get(game, "/admin/api/character-versions", host), 200)
                 self.assertEqual(get(game, "/news", host), 200)
                 game.game_endpoint = endpoint(game.server_port, network="192.0.2.0/24")
@@ -125,7 +125,7 @@ class ConfigTests(TestCase):
                     headers = {"X-Real-IP": "192.0.2.2", "X-Forwarded-Proto": "https",
                                "X-Forwarded-For": "192.0.2.1"}
                     self.assertEqual(get(game, "/news", host, **headers), 200)
-                    self.assertEqual(get(game, "/admin", host, **headers), 303)
+                    self.assertEqual(get(game, "/admin", host, **headers), 404)
                     headers["X-Real-IP"] = "198.51.100.1"
                     self.assertEqual(get(game, "/admin/api/character-versions", host, **headers), 403)
                     headers["X-Real-IP"] = "192.0.2.1"

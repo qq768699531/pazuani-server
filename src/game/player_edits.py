@@ -134,6 +134,12 @@ def update_section(path, user_id, section, changes, expected):
         return _section(transaction, user_id, section)
 
 
+def validate_mail_text(subject, body):
+    if (not isinstance(subject, str) or not subject.strip() or len(subject) > 100
+            or not isinstance(body, str) or len(body) > 4000):
+        raise ValueError("invalid mail text")
+
+
 def update_mail(path, user_id, uid, changes, expected):
     validate_user_id(user_id)
     if (not isinstance(uid, str) or not uid or not isinstance(changes, dict) or not changes
@@ -147,10 +153,7 @@ def update_mail(path, user_id, uid, changes, expected):
         if current["revision"] != expected:
             raise ValueError("mail changed since it was loaded")
         values = {**current, **changes}
-        if (not isinstance(values["subject"], str) or not values["subject"].strip()
-                or len(values["subject"]) > 100 or not isinstance(values["body"], str)
-                or len(values["body"]) > 4000):
-            raise ValueError("invalid mail text")
+        validate_mail_text(values["subject"], values["body"])
         for key in ("is_html", "opened"):
             _flag(values[key], key)
         # Both claim queries require an unread message. Only a player claim

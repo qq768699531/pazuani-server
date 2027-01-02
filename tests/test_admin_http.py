@@ -19,7 +19,6 @@ from game import character_definitions
 from game import character_inventory
 from database import core
 from database.activities import Activities
-from database.mysql_store import Session
 import database
 import game.player
 from game import gacha
@@ -70,74 +69,52 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
-    def catalog_files(self, color="red"):
-        from PIL import Image
-        from hashlib import sha256
-        from admin.catalog_files import CatalogFiles, thumb_version
-        from tools.render_avatars import file_id
-
-        root = Path(self.directory.name)
-        self.server.character_catalog = {1: self.server.character_catalog[1]}
-        model = self.server.character_catalog[1]["model_id"]
-        buffer = io.BytesIO()
-        Image.new("RGBA", (128, 128), color).save(buffer, "PNG")
-        data = buffer.getvalue()
-        digest = sha256(data).hexdigest()
-        entry = {}
-        for kind in ("avatar", "portrait"):
-            name = file_id(model, kind) + "-" + digest + ".png"
-            (root / name).write_bytes(data)
-            entry[kind] = name
-        pool = mock.MagicMock()
-        self.image_cursor = mock.Mock()
-        self.image_cursor.fetchall.return_value = [(1, model, entry["avatar"], entry["portrait"])]
-        connection = mock.Mock()
-        connection.cursor.return_value = self.image_cursor
-        pool.connection.return_value.__enter__.return_value = Session(connection)
-        self.server.catalog_files = CatalogFiles(mock.Mock(mysql=pool), root)
-        entry["version"] = thumb_version(entry["avatar"])
-        return entry, data
-
-    def test_public_thumbnails_follow_library_versions_and_visibility(self):
-        from admin.catalog_files import _thumbnail
-        _thumbnail.cache_clear()
-        entry, png = self.catalog_files()
+    def test_retired_catalog_is_unavailable_even_through_gateway(self):
         self.server.admin_gateway = "a" * 64
+        header = [("X-Pazuani-Gateway", self.server.admin_gateway)]
+        for path in ("/admin", "/admin/", "/admin/?q=1", "/admin/api/public-catalog",
+                     "/admin/catalog/1/avatar?thumb=old", "/admin/catalog/1/portrait"):
+            self.assertEqual(self.request("GET", path)[0], 403)
+            self.assertEqual(self.request("GET", path, extra_headers=header)[0], 404)
+        self.assertEqual(self.request("GET", "/admin/api/characters/1", extra_headers=header)[0], 200)
 
-        def get(path, *extra):
-            return self.request("GET", path, extra_headers=[("X-Pazuani-Gateway", "a" * 64), *extra])
+    def test_operations_require_a_single_current_recipient(self):
+        from tests import home_fixtures
+        from game import numeric_rules
 
-        url = "/admin/catalog/1/avatar?thumb=" + entry["version"]
-        with mock.patch.object(admin_preview, "character_image", side_effect=AssertionError):
-            page = get("/admin/")[1]
-            self.assertIn(b'fetchpriority="high"', page)
-            self.assertIn(url.replace("/admin/", "/pazuani/").encode(), page)
-            self.assertEqual(_thumbnail.cache_info().misses, 0)
-            code, data, handler = get(url)
-            self.assertEqual(code, 200)
-            self.assertEqual(data[8:12], b"WEBP")
-            headers = dict(call.args for call in handler.send_header.call_args_list)
-            self.assertEqual(headers["Content-Type"], "image/webp")
-            self.assertIn("immutable", headers["Cache-Control"])
-            self.assertEqual(get(url, ("If-None-Match", headers["ETag"]))[:2], (304, b""))
-            self.assertEqual(_thumbnail.cache_info().misses, 1)
-            self.assertEqual(_thumbnail.cache_info().hits, 1)
-            self.assertEqual(get("/admin/catalog/1/portrait")[1], png)
-            self.image_cursor.execute.assert_called_once()
-            self.assertFalse(list(Path(self.directory.name).glob("*.webp")))
-            self.assertEqual(get(url + "&file=other")[0], 400)
-            self.assertEqual(get(url.replace("avatar", "portrait"))[0], 400)
-            changed, _ = self.catalog_files("blue")
-            self.assertIn(changed["version"].encode(), get("/admin/")[1])
-            _, updated, handler = get(url)
-            self.assertNotEqual(updated, data)
-            self.assertNotIn("immutable", dict(call.args for call in handler.send_header.call_args_list)["Cache-Control"])
-            self.server.character_catalog[1]["resource_only"] = True
-            self.assertEqual(get(url)[0], 404)
-            self.assertEqual(get("/admin/catalog/1/portrait")[0], 404)
+        db = self.server.db
+        settings = dict(numeric_rules.load_home_menu(db)["initial_settings"])
+        for user in ("player-1", "player-2"):
+            home_fixtures.save_settings(db, user, "松", settings)
+        self.server.admin_gateway = "a" * 64
+        header = [("X-Pazuani-Gateway", self.server.admin_gateway)]
+        path = "/admin/api/player-operation"
 
-    def test_private_gateway_and_public_projection(self):
-        self.catalog_files()
+        def get(url):
+            status, body, _ = self.request("GET", url, extra_headers=header)
+            self.assertEqual(status, 200, body)
+            return json.loads(body)
+
+        def send(payload, headers=header):
+            return self.request("POST", path, json.dumps(payload).encode(),
+                                origin="http://192.168.1.2:53184", extra_headers=headers)[0]
+
+        matches = get("/admin/api/operator-players?search=%E6%9D%BE")["players"]
+        self.assertEqual([p["user_id"] for p in matches], ["player-1", "player-2"])
+        self.assertEqual(get("/admin/api/operator-players?search=player-2")["players"], matches[1:])
+        target = get(path + "?id=player-1")
+        command = dict(user_id="player-1", action="gift", item_id=25, amount=2, expected=target["revision"])
+        self.assertEqual(send(command, []), 403)
+        self.assertEqual(send(dict(command, user_id="player-2")), 409)
+        for invalid in (dict(amount=True), dict(amount=-1), dict(amount=0), dict(user_ids=["player-2"]),
+                        dict(item_id=99999999), dict(user_id=["player-1"])):
+            self.assertEqual(send(dict(command, **invalid)), 400)
+        self.assertEqual(send(command), 200)
+        self.assertEqual(send(command), 409)
+        self.assertEqual(next(i["quantity"] for i in get(path + "?id=player-1")["items"] if i["id"] == 25), 2)
+        self.assertEqual(next(i["quantity"] for i in get(path + "?id=player-2")["items"] if i["id"] == 25), 0)
+
+    def test_private_gateway(self):
         self.server.admin_gateway = ""
         path = "/admin/api/public-catalog"
         self.assertEqual(self.request("GET", path)[0], 403)
@@ -145,10 +122,6 @@ class AdminHttpTests(unittest.TestCase):
         header = [("X-Pazuani-Gateway", self.server.admin_gateway)]
         self.assertEqual(self.request("GET", "/admin/api/players")[0], 403)
         self.assertEqual(self.request("GET", path, extra_headers=header * 2)[0], 403)
-        code, data, _ = self.request("GET", path, extra_headers=header)
-        self.assertEqual(code, 200, data[:200])
-        self.assertEqual(set(json.loads(data)["items"][0]),
-                         {"id", "number", "name", "stars", "avatar", "portrait"})
 
     def test_gift_config_revision_and_recreation(self):
         path = "/admin/api/gifts"
@@ -692,12 +665,6 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("GET", path)[1])["entries"], [])
 
     def test_read_edit_and_immediate_catalog_refresh(self):
-        self.catalog_files()
-        code, content, _ = self.request("GET", "/admin/")
-        self.assertEqual(code, 200)
-        self.assertIn(b"/pazuani/catalog/", content)
-        self.assertIn(b"/admin/pazuani", content)
-        self.assertNotIn(b"<script", content)
         self.assertEqual(self.request("GET", "/admin/assets/../../private.js")[0], 404)
         code, raw, _ = self.request("GET", "/admin/api/characters?search=1&page=1")
         self.assertEqual(code, 200)

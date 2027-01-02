@@ -59,7 +59,7 @@ function links(node) {
   return links(node.children);
 }
 
-test('Studio has just one model entry without loading bookmarks',async t=>{
+test('Studio keeps player actions out of the editor view and exposes no table directory',async t=>{
   const {api,vue}=await studio(t);
   const requests=[];
   api.get=async path=>{requests.push(path);return {data:{access:'editor'}};};
@@ -67,9 +67,61 @@ test('Studio has just one model entry without loading bookmarks',async t=>{
   const render=module.routes[0].component.setup();
   await vue.mount();
   assert.deepEqual(requests,['/pazuani/access']);
-  const nav=Object.fromEntries(links(render().children.default()));
-  for(const [table,title] of Object.entries(characters)) assert.equal(nav['/content/'+table],title);
-  assert.deepEqual(Object.keys(nav).filter(k=>k.startsWith('/content/character_models')),['/content/character_models']);
+  const body=render().children.default();
+  assert.deepEqual(links(body),[]);
+  assert.doesNotMatch(JSON.stringify(body),/公开图鉴|赠送道具|官方发信|\/content\//);
+});
+
+test('manager reviews one recipient and cannot resubmit an in-flight or stale gift',async t=>{
+  const {api,vue}=await studio(t);
+  const player={user_id:'42',name:'青松',character_id:1};
+  api.get=async(path,{params}={})=>{
+    if(path==='/pazuani/access')return {data:{access:'admin'}};
+    if(path==='/pazuani/api/operator-players'){
+      assert.deepEqual(params,{search:'青松'});
+      return {data:{players:[player,{...player,user_id:'43'}]}};
+    }
+    assert.equal(path,'/pazuani/api/player-operation');
+    assert.deepEqual(params,{id:'42'});
+    return {data:{...player,revision:'v1',items:[{id:25,name:'铜钥匙',quantity:1}]}};
+  };
+  const calls=[];
+  let reject;
+  api.post=(path,data)=>new Promise((_,fail)=>{calls.push([path,data]);reject=fail;});
+  const {default:module}=await import('../src/admin/directus/directus-extension-pazuani-module/index.js');
+  const render=module.routes[0].component.setup();
+  await vue.mount();
+  function nodes(node){
+    if(Array.isArray(node))return node.flatMap(nodes);
+    return node?.tag?[node,...nodes(node.children)]:[];
+  }
+  const body=()=>render().children.default();
+  const find=(tag,text)=>nodes(body()).find(n=>n.tag===tag && (!text || String(n.children).includes(text)));
+  const click=text=>find('button',text).props.onClick();
+  const fill=(tag,value)=>find(tag).props.onInput({target:{value}});
+  fill('input','青松');
+  await find('form').props.onSubmit({preventDefault(){}});
+  await click('玩家 ID 42');
+  click('赠送道具');
+  fill('select','25');
+  fill('input','2');
+  click('核对变更');
+  assert.match(find('pre').children,/铜钥匙 #25 × 2.*\n.*1 → 3/);
+  assert.doesNotMatch(JSON.stringify(body()),/玩家 ID 43|\/content\/|公开图鉴/);
+  click('返回修改');
+  assert.equal(calls.length,0);
+  click('核对变更');
+  const submit=find('button','确认提交').props.onClick;
+  const pending=submit();
+  await submit();
+  assert.deepEqual(calls,[['/pazuani/api/player-operation',
+    {action:'gift',user_id:'42',expected:'v1',item_id:25,amount:2}]]);
+  reject({response:{status:409,data:{error:'玩家已变更'}}});
+  await pending;
+  await submit();
+  assert.equal(calls.length,1);
+  assert.equal(find('p','玩家已变更').props.role,'alert');
+  assert.equal(find('button','确认提交'),undefined);
 });
 
 test('all four forms identify the same character and submit its last saved revision',async t=>{
@@ -218,11 +270,14 @@ test('game access is enforced server-side even without Studio', () => {
     assert.equal(allowed(role,'GET','characters'),false);
     assert.equal(allowed(role,'POST','characters'),false);
   }
-  for(const route of ['players','player','friends','gifts','login-rewards','chara-boost','player-state']) {
+  for(const route of ['players','player','friends','gifts','login-rewards','chara-boost','player-state','operator-players','player-operation']) {
     assert.equal(allowed('editor','GET',route),false);
     assert.equal(allowed('editor','POST',route),false);
     assert.equal(allowed('admin','GET',route),true);
   }
+  assert.equal(allowed('admin','POST','player-operation'),true);
+  assert.equal(allowed('admin','POST','operator-players'),false);
+  assert.equal(allowed('admin','GET','public-catalog'),false);
   for(const route of ['characters','character-statistics','character-initial-values'])
     assert.equal(allowed('admin','POST',route),false);
   for(const route of ['stories']) {

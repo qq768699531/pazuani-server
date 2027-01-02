@@ -86,12 +86,16 @@ def rename(db, device_id, session_id, name):
         current = tx.mobage_device(device_id)
         if not current or current[1] != session_id:
             raise ValueError("inactive Mobage session")
-        user_id = current[0]
-        if not tx.save_exists(user_id) or tx.set_account_name(user_id, name) != 1:
-            raise ValueError("account unavailable")
-        if tx.set_home_name(user_id, name) != 1:
-            raise ValueError("home unavailable")
-        return tx.account_display_name(user_id)
+        return rename_player(tx, current[0], name)
+
+
+def rename_player(tx, user_id, name):
+    validate_display_name(name)
+    if not tx.save_exists(user_id) or tx.set_account_name(user_id, name) != 1:
+        raise ValueError("account unavailable")
+    if tx.set_home_name(user_id, name) != 1:
+        raise ValueError("home unavailable")
+    return tx.account_display_name(user_id)
 
 
 def logout(db, device_id, session_id):

@@ -39,34 +39,6 @@ def excluded(server):
     return [key for key, row in server.character_catalog.items() if row.get("resource_only")]
 
 
-def public_character(key, row):
-    return character_collection.is_public(key, row) and row.get("collection_no", 0) > 0
-
-
-def public_page(server, query, *, thumbnails=False):
-    from .catalog_files import png_version, thumb_version
-
-    args = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
-    term = args.get("q", [""])[0].strip().casefold()
-    page = int(args.get("page", ["1"])[0])
-    if len(term) > 100 or not 1 <= page <= 1000000 or set(args) - {"q", "page"}:
-        raise ValueError("invalid catalog request")
-    rows = [(row["collection_no"], key, row) for key, row in server.character_catalog.items()
-            if public_character(key, row) and (term in row["name"].casefold()
-                                              or term == str(row["collection_no"]))]
-    rows.sort()
-    start = (page - 1) * 24
-    visible = rows[start:start + 24]
-    images = server.catalog_files.references({key: row["model_id"] for _, key, row in visible})
-    items = []
-    for number, key, row in visible:
-        files = images[key]
-        items.append(dict(id=key, number=number, name=row["name"], stars=row["star_level"],
-                          avatar=thumb_version(files["avatar"]) if thumbnails else png_version(files["avatar"]),
-                          portrait=png_version(files["portrait"])))
-    return {"total": len(rows), "page": page, "more": start + 24 < len(rows), "items": items}
-
-
 def focus_page(ids, raw, size):
     if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
         raise ValueError("无效的关联编号")
