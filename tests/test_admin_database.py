@@ -426,17 +426,47 @@ class AdminDatabaseTests(unittest.TestCase):
             puzzle_rules.project_skills(stock, catalog[801]["param"])
             self.assertEqual([skill["em_cnat_ci"] for skill in stock["skill"]], steps)
 
-    def test_restore_missing_skill_types(self):
+    def test_restore_skips_duplicate_skill_names(self):
         from tools import restore_characters as restore
-        from database import core
 
         restore.restore(self.path, commit=True)
-        with core.connect(self.path) as db:
+
+        def snapshot(db):
+            return db.execute("""SELECT s.id, s.name, s.description, e.* FROM skills s
+                JOIN skill_effects e ON e.id=s.effect_id
+                WHERE s.name IN ('背水の陣LV3','背水の陣LV2','闘気・炎LV6') ORDER BY s.id""").fetchall()
+
+        with connect(self.path) as db:
+            rows = snapshot(db)
+            self.assertCountEqual([row[1] for row in rows],
+                                  ["背水の陣LV3"] * 3 + ["背水の陣LV2"] * 2 + ["闘気・炎LV6"] * 2)
+            target, = db.execute("""SELECT s.effect_id FROM character_skills c
+                JOIN skills s ON s.id=c.skill_1 WHERE c.id=801 AND s.name='背水の陣LV3'""").fetchall()
+            self.assertNotIn(target[0], (2475, 3180))
+            db.execute("UPDATE skill_effects SET em_cnattypeid=0 WHERE id=%s", target)
+            db.commit()
+            before = snapshot(db)
+            self.assertNotEqual(before, rows)
+        self.assertEqual(restore.restore(self.path, types_only=True, commit=True), [])
+        with connect(self.path) as db:
+            self.assertEqual(snapshot(db), before)
+
+    def test_restore_missing_skill_types(self):
+        from tools import restore_characters as restore
+
+        restore.restore(self.path, commit=True)
+        with connect(self.path) as db:
+            # Isolate the reviewed text-only entries from estimated and generated names.
+            self.assertEqual(db.execute("""SELECT id,name FROM skills
+                WHERE id IN (2199,2248,2475,3180) ORDER BY id""").fetchall(),
+                ((2199, "背水の陣LV2"), (2248, "闘気・炎LV6"), (2475, "背水の陣LV3"), (3180, "背水の陣LV3")))
+            db.execute("""UPDATE skills SET name=CONCAT('fixture-',id)
+                WHERE id IN (2199,2248,2475,3180)""")
             self.assertEqual(db.execute("""SELECT name FROM skills JOIN skill_effects e
                 ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), (("",),))
-            for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 76), ("ウォータームーブ", 110)):
+            for name, wire in (("背水の陣LV3", 23), ("背水の陣LV2", 23), ("闘気・炎LV6", 76), ("ウォータームーブ", 110)):
                 self.assertEqual(db.execute("""SELECT em_cnattypeid FROM skills JOIN skill_effects e
-                    ON e.id=effect_id WHERE name=%s""", (name,)).fetchone()[0], wire)
+                    ON e.id=effect_id WHERE name=%s""", (name,)).fetchall(), ((wire,),))
             db.execute("""UPDATE skill_effects SET em_cnattypeid=0 WHERE id IN
                 (SELECT effect_id FROM skills WHERE name IN ('背水の陣LV3','背水の陣LV2','闘気・炎LV6'))""")
             db.execute("UPDATE skills SET description='custom' WHERE name='背水の陣LV2'")
@@ -449,10 +479,14 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertCountEqual(restore.restore(self.path, types_only=True), changed)
         self.assertCountEqual(restore.restore(self.path, types_only=True, commit=True), changed)
         self.assertEqual(restore.restore(self.path, types_only=True), [])
-        with core.connect(self.path) as db:
-            self.assertEqual(dict(db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
-                ON e.id=effect_id WHERE name IN ('背水の陣LV2','闘気・炎LV6','ウォータームーブ')""")),
-                {"背水の陣LV2": 0, "闘気・炎LV6": 0, "ウォータームーブ": 110})
+        with connect(self.path) as db:
+            self.assertCountEqual(db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
+                ON e.id=effect_id WHERE name IN ('背水の陣LV2','闘気・炎LV6','ウォータームーブ')""").fetchall(),
+                [("背水の陣LV2", 0), ("闘気・炎LV6", 0), ("ウォータームーブ", 110)])
+            self.assertEqual(db.execute("SELECT description FROM skills WHERE name='背水の陣LV2'").fetchall(),
+                             (("custom",),))
+            self.assertEqual(db.execute("""SELECT em_cnat_ci FROM skills JOIN skill_effects e
+                ON e.id=effect_id WHERE name='闘気・炎LV6'""").fetchall(), ((9,),))
         self.assertEqual(character_definitions.load(self.path)[801]["param"]["em_cnat"]["em_cnattypeid"], 23)
 
     def test_quest_numbers_are_collection_numbers(self):
@@ -618,14 +652,18 @@ class AdminDatabaseTests(unittest.TestCase):
         player_fixtures.create_save(self.path, "player", 1)
         inventory_fixtures.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
-        stock = character_inventory.stock(self.path, "player", catalog)
+        raw = character_inventory.stock(self.path, "player")
+        stock, = character_inventory.stock(self.path, "player", catalog)
+        self.assertEqual(stock["awake_param"]["cost"], 100)
         before = catalog[1]["awake_param"].copy()
         detail = admin_database.character_detail(self.path, 1)
         maximum = character_synthesis.load_rules(self.path)["awakening_max_level"]
         catalog, result = admin_database.update_character_initial_values(
             self.path, 1, {"hp_up": "123", "atk_up": "234", "rec_up": "345",
                            "cost": "12", "lv": str(maximum)}, detail["initial_revision"])
-        self.assertEqual(character_inventory.stock(self.path, "player", catalog), stock)
+        self.assertEqual(character_inventory.stock(self.path, "player"), raw)
+        expected = {**stock, "awake_param": {**stock["awake_param"], "cost": 12}}
+        self.assertEqual(character_inventory.stock(self.path, "player", catalog), [expected])
         new = character_definitions.stock_character(catalog, 1, 123, db=self.path)
         self.assertEqual(new["awake_param"], {**before, "hp_up": 123, "atk_up": 234, "rec_up": 345,
                                                "cost": 12, "lv": maximum, "lv_max": True})
