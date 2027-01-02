@@ -2,6 +2,8 @@
 
 公告、攻略与玩家记录分属不同版本，只能证明对应时期的可见行为。攻略中的数值和推定不代表完整的原服配置。
 
+[B 站录像摘录](BILIBILI.md)按武将进化、技能、关卡结算、抽卡和士气列出时间点。[分集索引](evidence/bilibili.csv)保留投稿标题、分集名、时长、CID 和直达链接。
+
 ## 战斗与结算
 
 - 掉落与自动合成　[Racjin 官方问答](https://www.racjin.co.jp/pazani/help/c.html)、[2012 年 APK.TW 玩家实测](https://apk.tw/thread-123515-1-1.html)、[Mobile01 同期讨论](https://www.mobile01.com/topicdetail.php?f=676&p=3&t=3005028)、[法米通 2013 年觉醒合成说明](https://app.famitsu.com/20130419_154266/)、[2012 年玩家整理](https://www.mobile01.com/topicdetail.php?f=676&t=3005028)、[2024 年第 71 回双六记录](https://note.com/4ramak1/n/nafc99a29647f)
