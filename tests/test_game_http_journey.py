@@ -36,6 +36,7 @@ class GameJourneyTests(unittest.TestCase):
         server.game_endpoint = endpoint(self.address[1])
         server.trusted_proxies = ("127.0.0.1",)
         server.resource_catalog = ResourceCatalog()
+        self.server = server
         fixtures.seed_guide_pools(db, characters, startup=True)
         server.RequestHandlerClass = launcher.ServerHandler
         thread = threading.Thread(target=server.serve_forever, args=(0.02,))
@@ -43,12 +44,14 @@ class GameJourneyTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
 
-    def request(self, path, body=None, content_type="application/x-www-form-urlencoded"):
+    def request(self, path, body=None, content_type="application/x-www-form-urlencoded", *, cookie=""):
         conn = HTTPConnection(*self.address, timeout=10)
         try:
             conn.request("GET" if body is None else "POST", path, body,
-                         {"Content-Type": content_type, "X-Real-IP": "127.0.0.1", "X-Forwarded-Proto": "http"})
+                         {"Content-Type": content_type, "X-Real-IP": "127.0.0.1", "X-Forwarded-Proto": "http",
+                          "Cookie": cookie})
             response = conn.getresponse()
+            self.cookie = response.getheader("Set-Cookie", "").partition(";")[0]
             data = response.read()
             self.assertEqual(response.status, 200, path)
             return data
@@ -101,6 +104,32 @@ class GameJourneyTests(unittest.TestCase):
                              dict(battle=False, bigboss=False))
         self.assertFalse(self.post("user_account_delete_check")["isAccountDelete"])
         return self.post("title_param", vc="63000")["br"]
+
+    def test_returning_device_downloads_owned_avatars_before_opening_stock(self):
+        from pathlib import Path
+        from resources.resource_catalog import load_runtime_catalog, ANDROID_LIST
+        self.first_clear()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = root / "resource/UI/img_character_s/texture_char_s"
+        folder.mkdir(parents=True)
+        (root / "resource/UI/base.assetbundle").write_bytes(b"ui")
+        for title in ("AssetList", "AssetListTutorial"):
+            (root / (title + ".txt")).write_text("0,UI/base,1\n")
+        for model in (1, 21, 89):
+            (folder / f"S_No_{model}.assetbundle").write_bytes(b"avatar")
+        for _ in range(2):
+            _, self.server.resource_catalog = load_runtime_catalog(root)
+            self.assertEqual(self.post("exec_asset_update", dl_status=0, type_device=0,
+                                       ver_code="63000")["val01"], 1)
+            self.assertTrue(self.cookie.startswith("bundle="))
+            manifest = self.request(ANDROID_LIST, cookie=self.cookie)
+            for model in (1, 21):
+                row = f"32768,UI/img_character_s/texture_char_s/S_No_{model},1,0,6\n".encode()
+                self.assertEqual(manifest.count(row), 1)
+            self.assertNotIn(b"S_No_89,", manifest)
+            self.assertNotIn(b"S_No_", self.request(ANDROID_LIST))
+            self.post("exec_asset_update", session_id="invalid", ver_code="63000", dl_status=0, type_device=0)
+            self.assertNotIn(b"S_No_", self.request(ANDROID_LIST, cookie=self.cookie))
 
     def test_first_login_with_device_battle_from_another_save(self):
         self.assertEqual(self.login(saved_key="previous-device-battle"), service.TITLE_FIRST_PLAY)

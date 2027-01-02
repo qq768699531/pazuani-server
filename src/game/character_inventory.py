@@ -275,6 +275,16 @@ def stock(db, user_id, catalog=None, *, path="stock", stored=False):
         return characters
 
 
+def stock_avatar_models(db, user_id, catalog):
+    with core.transaction(db, CharacterInventoryTransaction, write=False) as tx:
+        rows = tx.character_stock(user_id)
+    models = set()
+    for unit, char_id, _ in rows:
+        character_definitions.project_awake_model(unit["awake_param"], catalog[char_id])
+        models.add(display_model(unit))
+    return models
+
+
 def count(db, user_id):
     with core.transaction(db, CharacterInventoryTransaction, write=False) as transaction:
         if not transaction.save_exists(user_id):

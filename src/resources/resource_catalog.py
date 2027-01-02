@@ -208,8 +208,12 @@ class ResourceCatalog:
         url = f"{ROOT_PATH}/Android/{PORTRAITS}/No_{model}.assetbundle"
         return self._available(url)
 
+    @staticmethod
+    def avatar_path(model):
+        return f"{ROOT_PATH}/Android/{AVATARS}/S_No_{model}.assetbundle"
+
     def avatar_available(self, model):
-        return self._available(f"{ROOT_PATH}/Android/{AVATARS}/S_No_{model}.assetbundle")
+        return self._available(self.avatar_path(model))
 
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"

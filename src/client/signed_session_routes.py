@@ -3,7 +3,7 @@
 from client import service, sessions
 from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, UNHANDLED
-from game import account_deletion, shop_limits
+from game import account_deletion, character_inventory, shop_limits
 
 
 def dispatch(self, payload):
@@ -32,7 +32,14 @@ def dispatch(self, payload):
         # 0x70C404 skips persistent RequestDownLoad when val01 is zero.
         assets = getattr(self.server, "resource_catalog", None)
         cache = getattr(assets, "cache", None)
-        self.bundle_token = cache.issue(payload.get("user_id"), payload.get("device_id")) if cache else None
+        self.bundle_token = None
+        if cache:
+            user = service.parse_user_id(payload)
+            device = payload["device_id"]
+            # 仅在已验证的游戏会话中发布个人头像清单。重新登录从当前库存重建，独立于上次 GET。
+            if sessions.active(self.server.db, user, device, payload["session_id"]):
+                models = character_inventory.stock_avatar_models(self.server.db, user, self.server.character_catalog)
+                self.bundle_token = cache.issue(user, device, map(assets.avatar_path, sorted(models)))
         data = {"val01": int(bool(self.bundle_token) or (assets is not None and assets.preload_quest_maps)),
                 "val02": 0, **shop_limits.startup_limits()}
     elif self.path == service.FINISH_ASSET_UPDATE_PATH:

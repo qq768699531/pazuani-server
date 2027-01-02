@@ -21,6 +21,11 @@ def exchange(path, payload):
     raise ValueError("invalid verifier")
 
 
+def active(path, user, device, session_id):
+    return any(hmac.compare_digest(_game_session(session, device).encode(), session_id.encode())
+               for session in mobage_account.sessions(path, user))
+
+
 def change_deletion(path, user, payload, cancel):
     def matches(session):
         return hmac.compare_digest(_game_session(session, payload["device_id"]).encode(),
