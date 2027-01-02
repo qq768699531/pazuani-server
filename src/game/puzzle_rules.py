@@ -7,7 +7,7 @@ import copy
 
 from game import grace
 from game.domain.formation import FORMATION_SLOTS
-from game.skill_definitions import ATTRIBUTES, COLOR_FIELDS, SKILLS
+from game.skill_definitions import ATTRIBUTES, SKILLS
 
 
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.

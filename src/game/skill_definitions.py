@@ -15,8 +15,7 @@ SPECIAL_INTS = frozenset(SPECIAL_FIELDS)
 SKILL_STRINGS = frozenset(("em_cnatname", "em_cnatinst"))
 SKILL_INTS = frozenset(("em_cnattypeid", "em_cnat_pink", "em_cnat_countup", "em_cnat_ci"))
 SKILL_NUMBERS = frozenset((
-    "em_cnat_red", "em_cnat_blue", "em_cnat_green", "em_cnat_yellow",
-    "em_cnat_purple", "em_cnat_leaderat", "em_cnat_friendat", "em_cnat_leaderdf",
+    *COLOR_FIELDS, "em_cnat_leaderat", "em_cnat_friendat", "em_cnat_leaderdf",
     "em_cnat_dropdaruma", "em_cnat_dropitem", "em_cnat_dropbox", "em_cnat_bossget",
     "em_cnat_cf",
 ))

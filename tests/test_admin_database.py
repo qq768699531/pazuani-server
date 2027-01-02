@@ -14,6 +14,9 @@ from database import definitions as definition_database, tables
 from . import fixtures
 
 
+COLOR_FIELDS = ("em_cnat_red", "em_cnat_blue", "em_cnat_green", "em_cnat_yellow", "em_cnat_purple")
+
+
 class AdminDatabaseTests(unittest.TestCase):
     def test_model_rules_match_after_admin_publish_and_reload(self):
         with connect(self.path) as db, db:
@@ -189,16 +192,15 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[1], result[1])
 
     def test_generated_rates_match_client_operations_and_migrate_once(self):
-        from game import puzzle_rules
         from tools import restore_characters as restore
 
         for index, key in [(0, "red"), (1, "blue"), (3, "yellow"), (4, "leaderat"),
                            (5, "leaderdf"), (6, "friendat")]:
             self.assertEqual(skill_presets.skill_preset(index)["em_cnat_" + key], 0.10)
         up = restore.skill_effect(dict(name="炎聖の召喚", level=2, rates={"炎": None, "聖": 1.15}))
-        self.assertEqual([up[k] for k in puzzle_rules.COLOR_FIELDS], [0.1, 0, 0, 0.15, 0])
+        self.assertEqual([up[k] for k in COLOR_FIELDS], [0.1, 0, 0, 0.15, 0])
         hp = restore.skill_effect(dict(name="炎の円陣", level=2, rates={"炎": None}))
-        self.assertEqual([hp[k] for k in puzzle_rules.COLOR_FIELDS], [1.1, 1, 1, 1, 1])
+        self.assertEqual([hp[k] for k in COLOR_FIELDS], [1.1, 1, 1, 1, 1])
         restore.restore(self.path, commit=True)
         with database.core.connect(self.path) as db, db:
             db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.2 WHERE id=(SELECT skill_1 FROM character_skills WHERE id=533)")
@@ -376,7 +378,6 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual(catalog[key], before[key])
 
     def test_recovery_blocks_use_integer_percentages_and_preserve_other_colors(self):
-        from game import puzzle_rules
         from tools import restore_characters
 
         for name, wire, pink, colors in (
@@ -390,7 +391,7 @@ class AdminDatabaseTests(unittest.TestCase):
                 effect = restore_characters.skill_effect(dict(name=name, level=3))
                 self.assertIs(type(effect["em_cnat_pink"]), int)
                 self.assertEqual((effect["em_cnattypeid"], effect["em_cnat_pink"]), (wire, pink))
-                self.assertEqual([effect[key] for key in puzzle_rules.COLOR_FIELDS], colors)
+                self.assertEqual([effect[key] for key in COLOR_FIELDS], colors)
         self.assertEqual(skill_presets.skill_preset(14)["em_cnat_pink"], 100)
 
     def test_independent_skill_levels_and_multiple_colors(self):

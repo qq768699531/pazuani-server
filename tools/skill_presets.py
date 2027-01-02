@@ -1,7 +1,8 @@
 """仅在资料导入和测试中生成技能参数。"""
 
 from database import definition_fields
-from game.puzzle_rules import COLOR_FIELDS, SKILL_NAMES
+from game.puzzle_rules import SKILL_NAMES
+from game.skill_definitions import COLOR_FIELDS
 
 
 # GameDirector.getAbilityParam subtracts one from the wire type (0x78BB74).
@@ -41,8 +42,8 @@ def preset_ratios(index):
     values.update(em_cnattypeid=index + 1, em_cnat_pink=0, em_cnat_countup=0, em_cnat_ci=0)
     if index in (0, 1, 2, 3, 14, 15, 16, 18, 32, 33, 38, 126):
         factor = 0.9 if index in (1, 14, 16, 18) else 0.1 if index == 2 else 1.1
-        for color in ("red", "blue", "green", "yellow", "purple"):
-            values["em_cnat_" + color] = factor
+        for field in COLOR_FIELDS:
+            values[field] = factor
     if index == 14:
         values["em_cnat_pink"] = 100  # Five attack colors only. FallInit skips pink at 100.
     if index in (4, 62):
