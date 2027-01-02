@@ -80,9 +80,11 @@ def probes(base):
                 config, {"session_id": service.TEST_SESSION_ID, "oauth_token": ""})}
 
 
-def healthy(expected):
+def healthy(expected, *, starting=False):
     # 两个公网入口 共用后端。发布后仍需实测改动入口。
-    for attempt in range(12):
+    # 正式服冷启动实测 35 秒。切换和回滚都留出至少 60 秒，预检维持原次数。
+    attempts = 31 if starting else 12
+    for attempt in range(attempts):
         try:
             for host in ("223.254.150.120", "223-254-150-120.sslip.io"):
                 for path, body in expected.items():
@@ -94,7 +96,7 @@ def healthy(expected):
             print("Public version and temporary credential checks passed")
             return
         except (OSError, RuntimeError, subprocess.CalledProcessError):
-            if attempt == 11:
+            if attempt == attempts - 1:
                 raise
             time.sleep(2)
 
@@ -238,7 +240,7 @@ def publish(base, archive):
         if phase == "before":
             check_sessions(changes)
         else:
-            healthy(expected)
+            healthy(expected, starting=True)
 
     switch(base, stage, services, validate)
     print("Published", info["revision"])

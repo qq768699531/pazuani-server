@@ -10,6 +10,32 @@ from zipfile import ZipFile
 from tools import publish_remote as remote
 
 
+class StartupTests(unittest.TestCase):
+    @patch.object(remote, "system")
+    @patch.object(remote.time, "sleep")
+    @patch.object(remote.urllib.request, "urlopen")
+    def test_slow_start_still_checks_both_hosts(self, request, sleep, system):
+        from unittest.mock import MagicMock
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = b"ready"
+
+        def probe(url, timeout):
+            if sleep.call_count < 18:
+                raise OSError("502 Bad Gateway")
+            response.url = url
+            return response
+
+        request.side_effect = probe
+        remote.healthy({"/version": b"ready"}, starting=True)
+        self.assertEqual(request.call_count, 20)
+        system.assert_called_once_with("is-active", *remote.SERVICES)
+        request.side_effect = OSError("502 Bad Gateway")
+        with self.assertRaises(OSError):
+            remote.healthy({"/version": b"ready"}, starting=True)
+
+
 class PublishTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
