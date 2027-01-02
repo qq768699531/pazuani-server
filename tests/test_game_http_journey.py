@@ -105,18 +105,21 @@ class GameJourneyTests(unittest.TestCase):
         self.assertFalse(self.post("user_account_delete_check")["isAccountDelete"])
         return self.post("title_param", vc="63000")["br"]
 
-    def test_returning_device_downloads_owned_avatars_before_opening_stock(self):
+    def test_returning_device_downloads_owned_images_before_opening_stock(self):
         from pathlib import Path
         from resources.resource_catalog import load_runtime_catalog, ANDROID_LIST
         self.first_clear()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = root / "resource/UI/img_character_s/texture_char_s"
         folder.mkdir(parents=True)
+        portraits = root / "resource/UI/img_character/texture_char"
+        portraits.mkdir(parents=True)
         (root / "resource/UI/base.assetbundle").write_bytes(b"ui")
         for title in ("AssetList", "AssetListTutorial"):
             (root / (title + ".txt")).write_text("0,UI/base,1\n")
         for model in (1, 21, 89):
             (folder / f"S_No_{model}.assetbundle").write_bytes(b"avatar")
+            (portraits / f"No_{model}.assetbundle").write_bytes(b"large")
         for _ in range(2):
             _, self.server.resource_catalog = load_runtime_catalog(root)
             self.assertEqual(self.post("exec_asset_update", dl_status=0, type_device=0,
@@ -126,10 +129,11 @@ class GameJourneyTests(unittest.TestCase):
             for model in (1, 21):
                 row = f"32768,UI/img_character_s/texture_char_s/S_No_{model},1,0,6\n".encode()
                 self.assertEqual(manifest.count(row), 1)
-            self.assertNotIn(b"S_No_89,", manifest)
-            self.assertNotIn(b"S_No_", self.request(ANDROID_LIST))
+                self.assertEqual(manifest.count(f"0,UI/img_character/texture_char/No_{model},1,0,5\n".encode()), 1)
+            self.assertNotIn(b"No_89,", manifest)
+            self.assertNotIn(b"No_", self.request(ANDROID_LIST))
             self.post("exec_asset_update", session_id="invalid", ver_code="63000", dl_status=0, type_device=0)
-            self.assertNotIn(b"S_No_", self.request(ANDROID_LIST, cookie=self.cookie))
+            self.assertNotIn(b"No_", self.request(ANDROID_LIST, cookie=self.cookie))
 
     def test_first_login_with_device_battle_from_another_save(self):
         self.assertEqual(self.login(saved_key="previous-device-battle"), service.TITLE_FIRST_PLAY)

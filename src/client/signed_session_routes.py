@@ -36,10 +36,10 @@ def dispatch(self, payload):
         if cache:
             user = service.parse_user_id(payload)
             device = payload["device_id"]
-            # 仅在已验证的游戏会话中发布个人头像清单。重新登录从当前库存重建，独立于上次 GET。
+            # 仅在已验证的游戏会话中发布个人图片清单。重新登录从当前库存重建，独立于上次 GET。
             if sessions.active(self.server.db, user, device, payload["session_id"]):
-                models = character_inventory.stock_avatar_models(self.server.db, user, self.server.character_catalog)
-                self.bundle_token = cache.issue(user, device, map(assets.avatar_path, sorted(models)))
+                models = character_inventory.stock_display_models(self.server.db, user, self.server.character_catalog)
+                self.bundle_token = cache.issue(user, device, assets.stock_images(models))
         data = {"val01": int(bool(self.bundle_token) or (assets is not None and assets.preload_quest_maps)),
                 "val02": 0, **shop_limits.startup_limits()}
     elif self.path == service.FINISH_ASSET_UPDATE_PATH:

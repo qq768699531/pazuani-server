@@ -14,7 +14,7 @@ class BundleCache:
         self.owned = {}
         self.lock = threading.Lock()
 
-    def issue(self, user, device, avatars=()):
+    def issue(self, user, device, images=()):
         if not all(isinstance(v, str) and 0 < len(v) <= 256 for v in (user, device)):
             return None
         identity = user, device
@@ -29,7 +29,7 @@ class BundleCache:
                 self.histories[token] = OrderedDict()
             self.devices.move_to_end(identity)
             token = self.devices[identity]
-            self.owned[token] = {path: self.rows[path] for path in avatars if path in self.rows}
+            self.owned[token] = {path: self.rows[path] for path in images if path in self.rows}
             return token
 
     def _token(self, header):

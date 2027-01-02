@@ -275,7 +275,7 @@ def stock(db, user_id, catalog=None, *, path="stock", stored=False):
         return characters
 
 
-def stock_avatar_models(db, user_id, catalog):
+def stock_display_models(db, user_id, catalog):
     with core.transaction(db, CharacterInventoryTransaction, write=False) as tx:
         rows = tx.character_stock(user_id)
     models = set()

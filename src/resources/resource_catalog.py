@@ -39,6 +39,16 @@ ON_DEMAND = {
 MODEL_BUNDLE = re.compile("|".join(
     f"{re.escape(folder)}/{ON_DEMAND[folder]}" for folder in (PORTRAITS, AVATARS)
 ))
+# 原 AssetList 的分组号与运行时 EResourceID 不同。登录奖励与标题同用
+# TITLE_IMAGE (readBgTexture 0x5B29EC)，交换所 loadPicture 0x71A9F0 用 EXCHANGE_ANITAMA。
+PUBLIC_GROUPS = {
+    "UI/img_stage/texture_stage": 16384,
+    "UI/img_newtitle": 524288,
+    "UI/img_loginBonus": 524288,
+    "UI/img_gacha": 1048576,
+    "UI/img_home_bg": 2097152,
+    "UI/img_kakeracharacter": 16777216,
+}
 
 
 def load_runtime_catalog(runtime, *, assets=None):
@@ -167,20 +177,29 @@ class ResourceCatalog:
             base = self.manifests[ANDROID_LIST]
             names = {row.split(b",")[1].decode() for row in base.splitlines()}
             rows = {}
-            revisions = []
+            public = []
             for url, file in sorted(self.files.items()):
                 name = url.removeprefix(ROOT_PATH + "/Android/").removesuffix(".assetbundle")
-                if name in names or not (MODEL_BUNDLE.fullmatch(name) or name in QUEST_BUNDLES):
+                if name in names:
                     continue
-                category = 134217728 if name in QUEST_BUNDLES else 32768 if name.startswith(AVATARS) else 0
+                model = MODEL_BUNDLE.fullmatch(name)
+                if model:
+                    category = 32768 if name.startswith(AVATARS) else 0
+                elif name in QUEST_BUNDLES:
+                    category = 134217728
+                    self.preload_quest_maps = True
+                else:
+                    category = PUBLIC_GROUPS.get(name.rpartition("/")[0])
+                    if category is None:
+                        continue
                 version, size, self.preload_digests[url] = versions.register(name, file)
                 line = f"{category},{name},1,{version},{size}\n".encode("ascii")
                 # Already cached files no longer generate GETs after a server restart.
-                if version:
-                    revisions.append(line)
+                if not model or version:
+                    public.append(line)
                 else:
                     rows[url] = line
-            self.manifests[ANDROID_LIST] = base + b"".join(revisions)
+            self.manifests[ANDROID_LIST] = base + b"".join(public)
             self.cache = BundleCache(rows)
         versions.publish()
 
@@ -214,6 +233,11 @@ class ResourceCatalog:
 
     def avatar_available(self, model):
         return self._available(self.avatar_path(model))
+
+    def stock_images(self, models):
+        for model in sorted(models):
+            yield self.avatar_path(model)
+            yield f"{ROOT_PATH}/Android/{PORTRAITS}/No_{model}.assetbundle"
 
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"
