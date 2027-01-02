@@ -1094,6 +1094,8 @@ class SimulationTests(SignedRequestCase):
             check(0, 0)
 
     def test_campaign_shortages_disable_draws_without_spending(self):
+        self.catalog[73]["star_level"] = 6
+        self.catalog[73]["name"] = self.catalog[73]["param"]["em_name"] = "武将＋"
         for kind, group, batch in (("gold", 16, 999999), ("silver", 17, 999998), ("black", 24, 999997),
                                    ("limited_friend", 33, 999995)):
             self.enable_tab(kind, 73)
@@ -1312,6 +1314,8 @@ class SimulationTests(SignedRequestCase):
                 self.assertIsNone(tx.snapshot("1", kind))
 
     def test_campaign_tabs_keep_box_and_friend_separate(self):
+        self.catalog[73]["star_level"] = 6
+        self.catalog[41]["name"] = self.catalog[41]["param"]["em_name"] = "武将＋"
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
         self.post("request_campaign_gacha", gacha_id=12345, expected=400)
         self.enable_tab("friend", 41)
@@ -1898,8 +1902,8 @@ class SimulationTests(SignedRequestCase):
             row["param"].update(em_name=name, model_id=model, rarity_id=stars)
         fixtures.publish_rarities(self.db, self.catalog)
 
-    @mock.patch.dict("game.shop_catalog._EXCHANGE_PICTURES", {1: "test_picture"})
-    def test_exchange_and_evolution(self):
+    @mock.patch("game.shop_catalog._characters", return_value=[(73, 73, "test_picture", 80000, 1)])
+    def test_exchange_and_evolution(self, _characters):
         self._set_evolution_pair()
         self.catalog[73]["param"]["em_maxlv"] = 1
         offer, = self.post("request_exchange_anitama")["m_exchange_list"]

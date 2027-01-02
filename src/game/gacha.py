@@ -14,7 +14,7 @@ from game import (
     character_definitions, character_inventory, character_synthesis, counters, draw_pools, grace,
     puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
 )
-from game.domain import synthesis
+from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import is_client_int
 from game.player import consume_item, usable_item_count
 
@@ -129,6 +129,15 @@ def eligible_ids(catalog, kind):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
     keys = pool_ids(catalog)
+    # 「黒/金/銀」留档的黒卷逐张限定具名六星。初始 named 全为 0，
+    # 以发布名单为准，剔除未识别、强化和觉醒用卡；没有累计次数条件。
+    if kind == "black":
+        return [key for key in keys if catalog[key]["star_level"] == 6
+                and catalog[key]["model_id"] not in training_cats.PROFILES
+                and catalog[key]["model_id"] not in (788, 789, 790, 791)
+                and catalog[key]["name"].strip() and not catalog[key]["name"].startswith("Character ")]
+    if kind == "silver":
+        return [key for key in keys if catalog[key]["name"].endswith(("＋", "+"))]
     if draw_pools.is_step(kind):
         return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
     return keys

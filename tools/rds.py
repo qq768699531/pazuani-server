@@ -109,9 +109,13 @@ def install_dragon_orbs(db):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "compare", "initialize", "backup", "restore",
-                                           "add-boss-offer", "install-game-rules", "install-dragon-orbs"))
+                                           "add-boss-offer", "install-game-rules", "install-dragon-orbs",
+                                           "repair-silver"))
+    parser.add_argument("--expected", help="repair-silver 默认只读预览，传入预览的 revision 提交银池修正")
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
+    if args.expected is not None and args.action != "repair-silver":
+        parser.error("--expected 仅适用于 repair-silver")
     with closing(Pool.from_runtime(args.runtime)) as pool:
         if args.action == "compare":
             pool.verify()
@@ -122,6 +126,11 @@ def main():
         elif args.action == "install-dragon-orbs":
             pool.verify()
             print("Added dragon orbs:", install_dragon_orbs(MySQLDatabase(pool, args.runtime, args.runtime)))
+        elif args.action == "repair-silver":
+            from tools.pool_expansion import repair_silver
+            pool.verify()
+            result = repair_silver(MySQLDatabase(pool, args.runtime, args.runtime), expected=args.expected)
+            print("Preview:" if args.expected is None else "Applied:", result)
         elif args.action == "add-boss-offer":
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):

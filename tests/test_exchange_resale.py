@@ -4,7 +4,9 @@ import json
 from unittest.mock import patch
 
 from tools import initial_data
-from game import server_clock
+from database import core
+from database.activities import Activities
+from game import server_clock, wallet
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -39,6 +41,8 @@ class ExchangeResaleTests(SignedRequestCase):
         return before
 
     def test_exchange_water_walker_and_sell_for_less_than_the_purchase_price(self):
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=80000)
         before = self.exchange(0, 7628)
         unit, = (u for u in self.post("request_stock")["stock_array"] if u["char_id"] == 7628)
         self.assertEqual(unit["param"]["book_no"], 4836)

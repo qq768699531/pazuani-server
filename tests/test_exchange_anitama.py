@@ -19,6 +19,88 @@ from . import test_campaign_protocol, test_simulated_routes
 class ExchangeTrainingTests(test_simulated_routes.SignedRequestCase):
     setUp = test_campaign_protocol.CampaignProtocolTests.setUp
 
+    def test_recorded_kings_preview_debit_and_stock_match(self):
+        kings = [(8773, "古の七王・ミチナガ", 4, "character_53"),
+                 (8526, "古の七王・ツクヨミ", 3, "character_51"),
+                 (7630, "古の七王・アマテラス", 0, "character_46"),
+                 (7628, "古の七王・キヨモリ", 1, "character_37"),
+                 (7632, "古の七王・オシクマ", 3, "character_39"),
+                 (7634, "古の七王・ナガヤオウ", 4, "character_43")]
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=480000 - tx.wallet_balance("1")[1])
+        menu = self.post("request_exchange_anitama", exchange_type=0)
+        rows = menu["m_exchange_list"][:6]
+        self.assertEqual([(r["em_item_id"], r["name"], r["attribute"], r["em_picture_name"])
+                          for r in rows], kings)
+        with mock.patch.object(character_inventory.GrantBatch, "grant", side_effect=LookupError):
+            with self.assertRaises(LookupError):
+                play_actions.handle(self.db, "1", "exchange_anitama_execute",
+                                    {"em_id": rows[0]["em_id"]}, self.catalog)
+        self.assertEqual(self.post("request_exchange_anitama", exchange_type=0), menu)
+        for i, (row, (key, name, attr, _)) in enumerate(zip(rows, kings)):
+            self.assertEqual((row["em_price"], row["em_item_num"], row["rare"]), (80000, 1, 6))
+            info = self.post("request_exchange_anitama_chara_status", em_id=row["em_id"])
+            self.assertEqual((info["char_id"], info["param"]["em_name"], info["param"]["model_id"]),
+                             (key, name, key - 1))
+            receipt = self.post("request_exchange_anitama_execute", em_id=row["em_id"])
+            self.assertEqual((receipt["anitama"], receipt["new_anitama"]), (80000, (5 - i) * 80000))
+        self.post("request_exchange_anitama_execute", em_id=rows[0]["em_id"],
+                  expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_NOANITAMA)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertCountEqual([(u["char_id"], u["param"]["model_id"], u["param"]["em_attribute"],
+                                u["param"]["rarity_id"]) for u in stock if u["char_id"] != 1],
+                              [(key, key - 1, attr, 6) for key, _, attr, _ in kings])
+        updated = self.post("request_exchange_anitama", exchange_type=0)
+        self.assertEqual([r["item_exchange_num"] for r in updated["m_exchange_list"][:6]], [1] * 6)
+
+    def test_unpriced_four_star_offers_reject_old_ids_without_affecting_stock(self):
+        removed = {8155: "満天姫", 8412: "平岡円四郎", 8527: "一条美賀子"}
+        with core.connect(self.db) as db, db:
+            db.execute("UPDATE character_models SET model_id=CASE id WHEN 8527 THEN 8642 ELSE 8527 END "
+                       "WHERE id IN (8527,8642)")
+            db.executemany("UPDATE characters SET name=%s,star_id=4 WHERE id=%s",
+                           [(name, key) for key, name in removed.items()])
+        self.catalog = character_definitions.load(self.db)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=80000)
+            batch = character_inventory.GrantBatch(tx, "1", self.catalog)
+            for key in removed:
+                batch.grant(key)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertTrue(removed.keys() <= {r["char_id"] for r in stock})
+        menu = self.post("request_exchange_anitama", exchange_type=0)
+        self.assertTrue(removed.keys().isdisjoint(r["em_id"] for r in menu["m_exchange_list"]))
+        for key in removed:
+            for action in ("chara_status", "execute"):
+                self.post("request_exchange_anitama_" + action, em_id=key,
+                          expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
+        self.assertEqual(self.post("request_exchange_anitama", exchange_type=0), menu)
+        self.assertEqual(self.post("request_stock")["stock_array"], stock)
+
+    def test_kings_use_current_character_ids_not_banner_or_model_numbers(self):
+        bindings = [(8643, 8773), (8641, 8526), (7488, 7630),
+                    (7486, 7628), (7490, 7632), (7492, 7634)]
+        with core.connect(self.db) as db, db:
+            for key, model in bindings:
+                name, stars, attr = character_reference.base_fields(model)
+                db.execute("UPDATE character_models SET model_id=CASE id WHEN %s THEN %s ELSE %s END "
+                           "WHERE id IN (%s,%s)", (key, model, key, key, model))
+                db.execute("UPDATE characters SET name=%s,star_id=%s WHERE id=%s", (name, stars, key))
+                db.execute("UPDATE character_parameters SET em_attribute=%s WHERE id=%s", (attr, key))
+        self.catalog = character_definitions.load(self.db)
+        with core.transaction(self.db, Activities) as tx:
+            wallet.change(tx, "1", anitama=480000)
+        rows = self.post("request_exchange_anitama", exchange_type=0)["m_exchange_list"][:6]
+        self.assertEqual([(r["em_item_id"], r["icon_id"]) for r in rows], bindings)
+        for row, (key, model) in zip(rows, bindings):
+            info = self.post("request_exchange_anitama_chara_status", em_id=row["em_id"])
+            self.assertEqual((info["char_id"], info["param"]["model_id"]), (key, model - 1))
+            result = self.post("request_exchange_anitama_execute", em_id=row["em_id"])
+            self.assertEqual(result["anitama"], 80000)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertCountEqual([(u["char_id"], u["param"]["model_id"] + 1)
+                               for u in stock if u["char_id"] != 1], bindings)
+
     def test_crest_and_soul_price_tags_require_matching_icons(self):
         with core.connect(self.db) as db, db:
             db.executemany("INSERT INTO gift_materials(id,category,icon,price,anitama,name,description) "
@@ -195,6 +277,9 @@ class ExchangeAnitamaTests(unittest.TestCase):
     def test_picture_matches_model_and_missing_bundle_disables_exchange(self):
         unit = self.catalog[73]
         unit["model_id"] = unit["param"]["model_id"] = 7628
+        unit["star_level"] = unit["param"]["rarity_id"] = 6
+        unit["name"] = unit["param"]["em_name"] = "古の七王・キヨモリ"
+        unit["param"]["em_attribute"] = 1
         with core.transaction(self.db, Activities) as tx:
             tx.put("1", "exchange.165", 1)
         row, = self.offers(0)
@@ -211,8 +296,8 @@ class ExchangeAnitamaTests(unittest.TestCase):
         self.assertEqual(request("exchange_anitama")["m_exchange_list"], [row])
         self.assertTrue(all(not entry["em_picture_name"] for page in (1, 2) for entry in self.offers(page)))
 
-    @mock.patch.dict("game.shop_catalog._EXCHANGE_PICTURES", {28: "test_picture"})
-    def test_fresh_tabs_and_repeated_exchange_are_independent(self):
+    @mock.patch("game.shop_catalog._characters", return_value=[(41, 41, "test_picture", 80000, 1)])
+    def test_fresh_tabs_and_repeated_exchange_are_independent(self, _characters):
         pages = [self.offers(page) for page in range(3)]
         keys = set()
         for page, rows in enumerate(pages):

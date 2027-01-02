@@ -35,8 +35,9 @@ class GuideBootstrapTests(unittest.TestCase):
             entries = draw_pools.pools_for(db, "friend")
             self.assertEqual([r["id"] for r in entries["entries"]], [1, 5, 9, 13, 17])
             settings = database.gacha.configs(db)
-            self.assertTrue(all(settings[k].enabled for k in ("friend", "black", "boss", "rare", "rare_10")))
-            self.assertFalse(any(settings[k].enabled for k in ("paid", "absolute", "medal", "tough_medal")))
+            self.assertTrue(all(settings[k].enabled for k in ("friend", "black", "gold", "silver", "wonder",
+                                                             "boss", "rare", "rare_10", "tough_medal")))
+            self.assertFalse(any(settings[k].enabled for k in ("paid", "absolute", "medal")))
             empty = draw_pools.save_pools(db, "friend", [], entries["revision"], set())
             fixtures.open_pool(db, "black", [16])
             before = draw_pools.pools_for(db, "black")
@@ -118,6 +119,121 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
         self.config = (b"local-cipher", b"local-signature", 63000)
         self.catalog = character_definitions.load(self.db)
+
+    def test_scroll_rosters_and_campaign_costs(self):
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        silver = draw_pools.pools_for(self.db, "silver")["entries"]
+        names = {self.catalog[r["id"]]["name"] for r in silver}
+        self.assertTrue({"服部半蔵＋", "加藤清正＋"} <= names, names)
+        self.assertTrue(all(name.endswith("＋") for name in names))
+        for kind, item, single, batch in (("black", 22, 24, 999997), ("gold", 14, 16, 999999),
+                                          ("silver", 15, 17, 999998)):
+            with core.transaction(self.db, Activities) as tx:
+                player_fixtures.grant_item(tx, "1", item, "巻物", 11, 65)
+            for group, amount in ((single, 1), (batch, 10)):
+                panel = self.post("request_gacha_param2")[kind]
+                self.assertEqual((panel["num"], panel["nowCost"]), (11 if amount == 1 else 10, 1))
+                units = self.post("request_campaign_gacha", gacha_id=group)["chara_array"]
+                self.assertEqual(len(units), amount)
+                if kind == "silver":
+                    self.assertTrue(all(u["param"]["em_name"] in names for u in units))
+            self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 0)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 34)
+
+    def test_repair_existing_silver_keeps_plus_cards_and_only_changes_silver(self):
+        from game import draw_panels
+        from tools import pool_expansion
+        cards = pool_expansion.candidates()
+        plus = [k for k, (s, _, n) in cards.items() if s == 5 and n.endswith("＋")][:137]
+        ordinary = [k for k, (s, _, n) in cards.items() if s == 5 and not n.endswith("＋")][:145]
+        self.assertEqual((len(plus), len(ordinary)), (137, 145))
+        with core.connect(self.db) as db, db:
+            db.executemany("UPDATE characters SET name=%s,star_id=5 WHERE id=%s",
+                           [(cards[k][2], k) for k in plus + ordinary])
+        self.catalog = character_definitions.load(self.db)
+        fixtures.open_pool(self.db, "silver", plus + ordinary)
+        fixtures.open_pool(self.db, "gold", ordinary)
+        gold = draw_pools.pools_for(self.db, "gold")
+        before = draw_pools.pools_for(self.db, "silver")
+        legacy_offer, = draw_panels.public_offers(self.db, self.catalog, "silver")
+        self.assertCountEqual(legacy_offer.pool, plus)
+        preview = pool_expansion.repair_silver(self.db)
+        self.assertEqual(draw_pools.pools_for(self.db, "silver"), before)
+        self.assertEqual((preview["removed"], preview["added"]), (145, [393, 388]))
+        with core.connect(self.db) as db, db:
+            db.execute("UPDATE characters SET name='別名＋' WHERE id=%s", (plus[0],))
+        with self.assertRaisesRegex(ValueError, "版本"):
+            pool_expansion.repair_silver(self.db, expected=preview["revision"])
+        with core.connect(self.db) as db, db:
+            db.execute("UPDATE characters SET name=%s WHERE id=%s", (cards[plus[0]][2], plus[0]))
+            db.execute("UPDATE draw_pool_config SET enabled=1 WHERE kind='black'")
+        pool_expansion.repair_silver(self.db, expected=preview["revision"])
+        with core.read(self.db) as db:
+            self.assertTrue(draw_pools.config(db, "black").enabled)
+        with self.assertRaisesRegex(ValueError, "版本"):
+            pool_expansion.repair_silver(self.db, expected=preview["revision"])
+        current = draw_pools.pools_for(self.db, "silver")
+        self.assertEqual([e["id"] for e in current["entries"]], plus + [393, 388])
+        recheck = pool_expansion.repair_silver(self.db)
+        pool_expansion.repair_silver(self.db, expected=recheck["revision"])
+        self.assertEqual(draw_pools.pools_for(self.db, "silver"), current)
+        self.assertEqual(draw_pools.pools_for(self.db, "gold"), gold)
+        offer, = draw_panels.public_offers(self.db, self.catalog, "silver")
+        self.assertCountEqual(offer.pool, plus + [393, 388])
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        with core.transaction(self.db, Activities) as tx:
+            player_fixtures.grant_item(tx, "1", 15, "銀の巻物", 10, 58)
+        with mock.patch("game.gacha.random.choices", return_value=[393, 388] * 5) as pick:
+            units = self.post("request_campaign_gacha", gacha_id=999998)["chara_array"]
+        self.assertEqual(pick.call_args.args[0], offer.pool)
+        self.assertEqual(pick.call_args.kwargs["weights"], [offer.weights[k] for k in offer.pool])
+        self.assertEqual([u["param"]["em_name"] for u in units], ["服部半蔵＋", "加藤清正＋"] * 5)
+
+    def test_wonder_single_retries_after_failed_grant_and_preserves_element_forms(self):
+        from game import gacha
+        fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        with core.transaction(self.db, Activities) as tx:
+            player_fixtures.grant_item(tx, "1", 17, "不可思議な神符", 1099, 140)
+        panel = self.post("request_gacha_param2")["wonder"]
+        self.assertEqual((panel["num"], panel["nowCost"], panel["numExec"]), (1099, 100, 1))
+        roster = {r["id"] for r in draw_pools.pools_for(self.db, "wonder")["entries"]}
+        self.assertTrue({1666, 1668, 791} <= roster)
+        for start, name in ((200015, "ジョカ"), (200029, "八岐大蛇")):
+            for attr, label in enumerate("炎氷嵐聖魔"):
+                key = start + attr
+                self.assertIn(key, roster)
+                card = self.catalog[key]
+                self.assertEqual((card["name"], card["star_level"], card["param"]["em_attribute"]),
+                                 (name + "・" + label, 7, attr))
+        with mock.patch.object(character_inventory.GrantBatch, "grant", side_effect=LookupError):
+            with self.assertRaises(LookupError):
+                gacha.draw(self.db, "1", 1, "retry", catalog=self.catalog, mode="campaign", group=25)
+        self.assertEqual(self.post("request_gacha_param2")["wonder"], panel)
+        args = dict(gacha_id=25, local_request_id="retry")
+        result = self.post("request_campaign_gacha", **args)
+        self.assertEqual(len(result["chara_array"]), 1)
+        self.assertEqual(self.post("request_campaign_gacha", **args), result)
+        self.assertEqual(self.post("request_gacha_param2")["wonder"]["num"], 999)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 2)
+
+    def test_black_rechecks_named_six_star_forms_before_spending(self):
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        player_fixtures.mark_tutorial_complete(self.db, "1")
+        with core.transaction(self.db, Activities) as tx:
+            player_fixtures.grant_item(tx, "1", 22, "黒の巻物", 10, 65)
+        fixtures.open_pool(self.db, "black", [4, 3, 424])
+        self.assertEqual(self.post("request_gacha_param2")["black"]["numExec"], 10)
+        self.catalog[4]["star_level"] = 5
+        self.post("request_campaign_gacha", gacha_id=999997, expected=400)
+        self.catalog[4]["star_level"] = 6
+        self.assertEqual(self.post("request_gacha_param2")["black"]["num"], 10)
+        units = self.post("request_campaign_gacha", gacha_id=999997)["chara_array"]
+        self.assertEqual([u["char_id"] for u in units], [4] * 10)
 
     def test_starter_pools_keep_black_batch_and_daily_friend_draws_independent(self):
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)

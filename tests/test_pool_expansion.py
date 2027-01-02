@@ -15,10 +15,13 @@ class ExpansionTests(unittest.TestCase):
         self.assertIn(601, cards)
         for kind, baseline in (("friend", initial_data.GUIDE_POOLS["friend"]),
                                ("rare", initial_data.GUIDE_POOLS["rare"]),
+                               ("silver", initial_data.GUIDE_POOLS["silver"]),
                                ("gold", initial_data.GUIDE_POOLS["gold"]),
                                ("sengoku", initial_data.SENGOKU_ROSTER),
                                ("stepup", initial_data.STEPUP_ROSTER)):
             result = pools.expand(kind, baseline, cards)
+            if kind == "silver":
+                self.assertTrue(all(cards[k][2].endswith("＋") for k in result))
             self.assertGreater(len(result), len(baseline)*10)
             self.assertTrue(set(baseline) <= result.keys())
             self.assertEqual(len(set(result.values())), 1)

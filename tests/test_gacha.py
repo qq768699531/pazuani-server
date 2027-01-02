@@ -63,7 +63,7 @@ class GachaTests(unittest.TestCase):
         fixtures.seed_guide_pools(self.db, catalog)
         fixtures.seed_guide_pools(self.db, catalog)
         self.assertEqual(draw_pools.pools_for(self.db, "friend"), original)
-        for kind, count in (("black", 6), ("silver", 6), ("gold", 6), ("wonder", 15), ("rare", 14), ("rare_10", 14),
+        for kind, count in (("black", 6), ("silver", 5), ("gold", 6), ("wonder", 16), ("rare", 14), ("rare_10", 14),
                             ("medal", 13), ("tough_medal", 13)):
             state = draw_pools.pools_for(self.db, kind)
             self.assertEqual(state["revision"], 1)

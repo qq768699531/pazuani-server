@@ -3,7 +3,11 @@ from collections import Counter
 import csv
 from pathlib import Path
 
-from game import draw_pools, gacha
+from sqlalchemy import delete
+
+from database import core, definitions, gacha as store
+from database.tables import DrawMembers
+from game import character_definitions, draw_pools, gacha
 
 KINDS = ("friend", "rare", "silver", "gold", "black", "sengoku", "sengoku10", "stepup")
 
@@ -25,7 +29,9 @@ def expand(kind, original, cards):
         raise ValueError("unknown or empty roster")
     counts = Counter(original.values())
     groups = {star: [] for star in counts}
-    for key, (star, _, _) in cards.items():
+    for key, (star, _, name) in cards.items():
+        if kind == "silver" and not name.endswith(("＋", "+")):
+            continue
         if star in counts and key not in original:
             groups[star].append(key)
     copies = min(len(groups[s]) // n for s, n in counts.items())
@@ -38,6 +44,53 @@ def expand(kind, original, cards):
             keys.reverse()
         result.update(dict.fromkeys(keys[:counts[star]*copies], 1))
     return result
+
+
+def repair_silver(db, *, expected=None):
+    """不传 expected 只预览；用预览版本提交。仅修正有名单的等权银池，保留顺序和开关。"""
+    with core.transaction(db, write=expected is not None) as tx:
+        state = draw_pools.read_roster(tx, "silver")
+        original = state["entries"]
+        if not original or any(row["weight"] != 1 for row in original):
+            raise ValueError("银池为空或不是原等权名单，请人工核对")
+        records, indexes = definitions.read_connection(tx.reader(shared=expected is not None))
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        available = set(gacha.pool_ids(catalog))
+        if any(row["id"] not in available or catalog[row["id"]]["name"].startswith("Character ")
+               for row in original):
+            raise ValueError("银池存在未识别武将，请先核对定义")
+        eligible = set(gacha.eligible_ids(catalog, "silver"))
+        entries = [row for row in original if row["id"] in eligible]
+        removed = [row["id"] for row in original if row["id"] not in eligible]
+        added = []
+        for model, name in ((393, "服部半蔵＋"), (388, "加藤清正＋")):
+            matches = [key for key in eligible if catalog[key]["model_id"] == model]
+            if (len(matches) != 1 or catalog[matches[0]]["name"] != name
+                    or catalog[matches[0]]["star_level"] != 4):
+                raise ValueError(f"银池武将定义不符：{name}")
+            key, = matches
+            if not any(row["id"] == key for row in entries):
+                entries.append(dict(id=key, weight=1))
+                added.append(key)
+        identities = [(key, catalog[key]["model_id"], catalog[key]["name"], catalog[key]["star_level"])
+                      for key in [row["id"] for row in original] + added]
+        token = core.revision((state, entries, identities))
+        if expected is not None:
+            if token != expected:
+                raise ValueError("银池版本或候选已变更，请重新预览")
+            if entries != original:
+                # The general roster editor also disables unrelated empty pools.
+                if store.advance(tx, "silver", state["revision"]) != 1:
+                    raise ValueError("银池版本已变更，请重新预览")
+                if removed:
+                    tx.execute(delete(DrawMembers).where(
+                        DrawMembers.kind == "silver", DrawMembers.char_id.in_(removed)))
+                if added:
+                    tx.add_all(DrawMembers(None, "silver", key, 1) for key in added)
+                saved = draw_pools.read_roster(tx, "silver")
+                if saved != dict(revision=state["revision"] + 1, entries=entries):
+                    raise ValueError("银池写入回读不符")
+        return dict(revision=token, before=len(original), removed=len(removed), added=added, after=len(entries))
 
 
 def publish(tx, catalog, expected):

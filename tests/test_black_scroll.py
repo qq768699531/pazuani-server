@@ -13,6 +13,8 @@ from tests import fixtures, test_character_definitions, test_simulated_routes
 class BlackScrollTests(test_simulated_routes.SignedRequestCase):
     def setUp(self):
         super().setUp()
+        for key in (73, 89):
+            self.catalog[key]["star_level"] = 6
 
     def test_only_one_parallel_draw_can_spend_the_actual_tutorial_reward(self):
         self.tutorial_definitions = tutorial_catalog.parse(

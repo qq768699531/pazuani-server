@@ -25,6 +25,8 @@ class DrawPages(unittest.TestCase):
                                   param=dict(rarity_id=stars), awake_param={})
                         for roster in (*initial_data.GUIDE_POOLS.values(), initial_data.SENGOKU_ROSTER,
                                        initial_data.STEPUP_ROSTER) for key, stars in roster.items()}
+        for key in initial_data.GUIDE_POOLS["silver"]:
+            self.catalog[key]["name"] += "＋"
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
 
     def page(self, name):

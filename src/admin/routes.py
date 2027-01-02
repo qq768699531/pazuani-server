@@ -103,7 +103,8 @@ def _serve_gacha(self, parsed):
                 raise ValueError("无效的卡池查询")
             catalog = self.server.character_catalog
             result = pools.gacha_kinds(
-                self.server.db, set(gacha.pool_ids(catalog)), set(gacha.eligible_ids(catalog, "stepup")))
+                self.server.db, set(gacha.pool_ids(catalog)), set(gacha.eligible_ids(catalog, "stepup")),
+                {kind: set(gacha.eligible_ids(catalog, kind)) for kind in ("black", "silver")})
         else:
             if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
                 raise ValueError("无效的卡池查询")

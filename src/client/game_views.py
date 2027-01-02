@@ -58,7 +58,9 @@ def draw_parameters(db, user, catalog):
     for group, (kind, _, _) in gacha.BILL_TABS.items():
         if kind not in panels.tickets:
             continue
-        tab = panel(kind, defCost=0, nowCost=0, num=panels.tickets[kind])
+        # 「召集」留档：硬币价签与下方持券数独立，不改变本地订单结算。
+        price = {"rare": 300, "rare_10": 3000}.get(kind, 0)
+        tab = panel(kind, defCost=price, nowCost=price, num=panels.tickets[kind])
         tab["maturi_txt"] = ""
         if kind in ("rare", "rare_10"):
             tab["firstTimer"] = 0

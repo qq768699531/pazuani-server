@@ -396,7 +396,11 @@ class ShopLiveTests(SignedRequestCase):
             fixtures.open_pool(self.db, kind, [73])
             self.grant(item)
             args = dict(gacha_id=group, use_item=1, num=1, app_time=-1, local_request_id="ticket")
-            self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 1)
+            panel = self.post("request_gacha_param2")[kind]
+            self.assertEqual(panel["num"], 1)
+            if group in (3, 5):
+                price = 300 if group == 3 else 3000
+                self.assertEqual((panel["defCost"], panel["nowCost"]), (price, price))
             first = self.post("request_friend_gacha", **args)
             self.assertEqual(len(first["chara_array"]), size)
             self.assertEqual(self.post("request_friend_gacha", **args), first)
@@ -453,6 +457,7 @@ class ShopLiveTests(SignedRequestCase):
         self.assertEqual(self.count(25), 1)
 
     def test_campaign_draws_charge_their_own_material_and_box_refills_only_when_open(self):
+        self.catalog[73]["name"] = self.catalog[73]["param"]["em_name"] = "武将＋"
         for kind, group, item, price in (("gold", 16, 14, 1), ("silver", 17, 15, 1),
                                          ("wonder", 25, 17, 100)):
             fixtures.open_pool(self.db, kind, [73])

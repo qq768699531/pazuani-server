@@ -4,7 +4,6 @@
 # [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 from enum import IntEnum
-import re
 
 from database import core, gift_store
 from game import (
@@ -133,10 +132,15 @@ _TICKET_DRAWS = {3: 1, 4: 11, 14: 1, 15: 1, 22: 1, 24: 3, 29: 11}
 _MATERIAL_BASE = 1_000_000
 _ITEM_BASE = 2_000_000
 _EXCHANGE_ITEMS = (0, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 17, 22, 24, 25, 29, 37)
-_EXCHANGE_PICTURES = {
-    7628: "character_37", 7632: "character_39", 7634: "character_43",
-    8155: "character_44", 8412: "character_49", 8642: "character_50",
-}
+# docs/GUIDE_030.md：前三张有价签，后三张按用户决定以同系列普通六星推算。
+_KING_OFFERS = (
+    (8773, "古の七王・ミチナガ", 4, "character_53", 80000),
+    (8526, "古の七王・ツクヨミ", 3, "character_51", 80000),
+    (7630, "古の七王・アマテラス", 0, "character_46", 80000),
+    (7628, "古の七王・キヨモリ", 1, "character_37", 80000),
+    (7632, "古の七王・オシクマ", 3, "character_39", 80000),
+    (7634, "古の七王・ナガヤオウ", 4, "character_43", 80000),
+)
 # docs/BILIBILI.md P4 00:47。三只装与单只装共享武将，兑换记录按商品分开。
 _TRAINING_OFFERS = (
     (3_000_014, 788, 4, "character_14", 500, 3),
@@ -150,6 +154,18 @@ def _characters(catalog, resources):
     for key in sorted(gacha.pool_ids(catalog)):
         if key < _MATERIAL_BASE:
             by_model.setdefault(catalog[key]["model_id"], key)
+    for model, name, attribute, picture, price in _KING_OFFERS:
+        key = by_model.get(model)
+        if key is None:
+            continue
+        unit = catalog[key]
+        param = unit["param"]
+        if (unit["star_level"] != 6 or param["model_id"] != model
+                or param["em_name"] != name or param["em_attribute"] != attribute):
+            continue
+        if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
+            continue
+        yield key, key, picture, price, 1
     for offer, key, stars, picture, price, amount in _TRAINING_OFFERS:
         unit = (catalog or {}).get(key)
         if (not unit or by_model.get(key) != key or unit["star_level"] != stars
@@ -158,13 +174,6 @@ def _characters(catalog, resources):
         if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
             continue
         yield offer, key, picture, price, amount
-    for model, picture in _EXCHANGE_PICTURES.items():
-        key = by_model.get(model)
-        if key is None or re.fullmatch(r"Character [0-9]+", catalog[key]["param"]["em_name"]):
-            continue
-        if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
-            continue
-        yield key, key, picture, _PRICE + catalog[key]["param"]["anitama"], 1
 
 
 def exchange_character(catalog, key, resources=None):

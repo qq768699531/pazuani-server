@@ -45,7 +45,7 @@ def for_player(db, user, catalog):
         configs = gacha.visible_configs(tx, catalog, now, rosters=rosters)
         shared = gacha.active_panel_kind(configs, now)
         result = Panels(now, configs, {}, {}, [], shared)
-        for kind in (gacha.friend_kind(rosters), "gold", "silver", "black", "wonder", shared):
+        for kind in (gacha.friend_kind(rosters), "wonder", "black", "gold", "silver", shared):
             if kind in rosters and kind != "box":
                 result.materials[kind] = gacha.material_panel(tx, user, kind, now)
         for kind, _, item in gacha.BILL_TABS.values():
@@ -98,7 +98,7 @@ def public_offers(db, catalog, name):
         shared = gacha.active_panel_kind(configs, now)
         selected = {
             "friend": (gacha.friend_kind(rosters),),
-            "campaign": ("gold", "silver", "black", "wonder", "limited_friend", shared),
+            "campaign": ("wonder", "black", "gold", "silver", "limited_friend", shared),
             "steps": gacha.steps(rosters).values(),
             "shared": (shared,),
         }.get(name, (name,))

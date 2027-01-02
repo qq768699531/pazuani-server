@@ -92,15 +92,10 @@ GUIDE_POOLS = {
         163: 5,  # 織田信長
         179: 5,  # 徳川家康
     },
-    "silver": {
-        152: 5,  # 直江兼続
-        175: 5,  # 石田三成
-        474: 5,  # 明智光秀
-        828: 5,  # 浅井長政
-        831: 5,  # お市
-        1002: 5,  # 毛利元就
-    },
+    # 银券留档点名 393、388；原候选三人的＋形态见 character_data/shiny.csv。
+    "silver": {393: 4, 388: 4, 375: 5, 387: 5, 478: 5},
     "wonder": {
+        791: 7,  # 黒たぬき，https://www.bilibili.com/video/BV1MrreBmEvF/?p=2&t=127
         1664: 6,  # 朱雀
         1666: 6,  # 青龍
         1668: 6,  # 白虎
@@ -125,10 +120,10 @@ STEPUP_ROSTER = {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 
 CAMPAIGN_BOSSES = dict.fromkeys(gacha.CAMPAIGN_BOSSES, 5)
 _INITIAL_TABS = {
     "friend": ("フレンドガチャ", "１日１回無料"),
-    "black": ("黒ガチャ", "黒の巻物"),
+    "black": ("黒ガチャ", "名前付き★６武将が必ず当たる！"),
     "gold": ("金ガチャ", "金の巻物"),
-    "silver": ("銀ガチャ", "銀の巻物"),
-    "wonder": ("不可思議ガチャ", "不可思議な神符"),
+    "silver": ("銀ガチャ", "「服部半蔵＋」「加藤清正＋」を含む＋武将が当たる！"),
+    "wonder": ("不可思議ガチャ", "【不可思議な神符】100枚でまわせるガチャ"),
     "tough_medal": ("強敵幻玉ガチャ", "強敵幻玉で強化・覚醒用武将を獲得"),
     "rare": ("レアガチャ", "召集令状または無料で１回"),
     "rare_10": ("10連レアガチャ", "10回＋１回、★５武将１体確定"),
@@ -179,7 +174,7 @@ def seed_guide_pools(db, catalog, *, startup=False):
         # Only the verified forms are part of the starter pools. The larger
         # historical guide rosters remain available for separate review.
         rosters.update(black={i: 6 for i in (4, 8, 12, 16, 20)},
-                       gold={**CAMPAIGN_BOSSES, 179: 5}, silver={i: 5 for i in (152, 175, 474)},
+                       gold={**CAMPAIGN_BOSSES, 179: 5},
                        boss=CAMPAIGN_BOSSES, sengoku=SENGOKU_ROSTER, sengoku10=SENGOKU_ROSTER,
                        stepup=STEPUP_ROSTER)
     for kind, roster in rosters.items():

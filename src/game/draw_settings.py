@@ -106,13 +106,13 @@ def update(db, changes, expected, kind, eligible):
     return result
 
 
-def gacha_kinds(path, eligible, step_eligible):
+def gacha_kinds(path, eligible, step_eligible, scroll_eligible):
     """Use the same effective switch as the editor, including scheduled pools."""
     with core.transaction(path, write=False) as db:
         now = server_clock.unix_seconds()
         kinds = []
         for kind, config in read_configs(db).items():
-            allowed = step_eligible if is_step(kind) else eligible
+            allowed = step_eligible if is_step(kind) else scroll_eligible.get(kind, eligible)
             enabled = draw_pools.enabled_at(config, now) and not allowed.isdisjoint(store.draw_weights(db, roster_kind(kind)))
             if kind == "boss" and None in boss_offer(db):
                 enabled = False
